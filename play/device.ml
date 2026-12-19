@@ -61,6 +61,8 @@ type t =
     }
   | Hollow of { sends : string option; change : Formats.Volumes.swap option }
   | Mine
+  | Fence of { part : part; change : Formats.Volumes.swap }
+      (** a panel of wire, until it is cut *)
   | Ladder of { bottom : Place.t; top : Place.t; hangs : bool }
   | Relay of { to_ : string; reach : float }
   | Cell of { gate : string; entry : Place.t; inside : Place.t }
@@ -87,7 +89,12 @@ let hollow fields =
         Script.word fields "TILENUEVO" )
     with
     | Some volume, Some old, Some now ->
-        Some { Formats.Volumes.volume; pictures = [ (old, Some now) ] }
+        Some
+          {
+            Formats.Volumes.volume;
+            pictures = [ (old, Some now) ];
+            only = None;
+          }
     | _ -> None
   in
   Some (Hollow { sends = Fields.name fields "EVENTO"; change })
@@ -290,8 +297,8 @@ let part_of = function
   | Bridge { part; _ }
   | Petrol { part; _ } ->
       part
-  | Switch _ | Works _ | Telephone _ | Crossing _ | Hollow _ | Mine | Ladder _
-  | Relay _ | Cell _ | Panel ->
+  | Switch _ | Works _ | Telephone _ | Crossing _ | Hollow _ | Mine | Fence _
+  | Ladder _ | Relay _ | Cell _ | Panel ->
       None
 
 (* How long a picture of one takes to open is not read from it: a guess. *)
@@ -303,5 +310,5 @@ let takes = function
       let far = Float.hypot (down.x -. out.x) (down.y -. out.y) in
       Int.max 1 (Float.to_int (Float.ceil (far /. Float.max 0.1 speed)))
   | Petrol _ | Switch _ | Works _ | Telephone _ | Crossing _ | Hollow _ | Mine
-  | Relay _ | Cell _ ->
+  | Fence _ | Relay _ | Cell _ ->
       0

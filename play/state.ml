@@ -432,6 +432,14 @@ let decoy at =
     picked = None;
   }
 
+let gives_shock (trip : trip) = String.equal trip.line.event "ELEC"
+
+let has_current t =
+  List.exists (fun (trip : trip) -> trip.armed && gives_shock trip) t.trips
+
+(* The cables of mission 16 hurt nobody, and nothing turns them off. *)
+let has_sparks t = has_current t || not (List.exists gives_shock t.trips)
+
 (* Every gate, barrier and bridge begins shut, and so does the ground under it. *)
 let shut_all ground ones =
   List.fold_left

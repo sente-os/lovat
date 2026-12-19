@@ -386,8 +386,8 @@ let explode (t : State.t) n (body : State.body) =
             }
         | Gate { part = None; _ }
         | Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _ | Lock _
-        | Bridge _ | Petrol _ | Hollow _ | Mine | Ladder _ | Relay _ | Cell _
-        | Panel ->
+        | Bridge _ | Petrol _ | Hollow _ | Mine | Fence _ | Ladder _ | Relay _
+        | Cell _ | Panel ->
             t
       in
       blast

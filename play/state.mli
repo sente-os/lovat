@@ -277,6 +277,12 @@ val body_of : ?things:string list -> ?owns:string list -> Mission.one -> body
 val decoy : Formats.Place.t -> Mission.one
 (** One that the player has put down there. *)
 
+val has_current : t -> bool
+(** Whether the mission's fences give a shock. *)
+
+val has_sparks : t -> bool
+(** Whether sparks run along them, or what else has them. *)
+
 val make :
   Ground.t ->
   objectives:string list ->

@@ -112,7 +112,7 @@ let of_person animation (person : World.person) =
                     last (Float.to_int (part *. float_of_int (frames - 1))) )
             | Switch _ | Works _ -> Some (sequence, last person.worked)
             | Telephone _ | Crossing _ | Lock _ | Bridge _ | Hollow _ | Mine
-            | Relay _ | Cell _ | Panel ->
+            | Fence _ | Relay _ | Cell _ | Panel ->
                 Some (sequence, 0))
     | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
     | Thing _ | Dog _ | Wagon _ | Scenery ->

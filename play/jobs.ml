@@ -91,8 +91,8 @@ let keep_up (t : State.t) n (body : State.body) ~barriers ~control =
         | Some (Barrier { control = Some control; _ }) -> Some control
         | Some
             ( Barrier _ | Switch _ | Works _ | Telephone _ | Crossing _ | Gate _
-            | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Ladder _
-            | Relay _ | Cell _ | Panel )
+            | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Fence _
+            | Ladder _ | Relay _ | Cell _ | Panel )
         | None ->
             List.find_opt
               (fun at -> Option.is_some (Ground.stands t.ground at ~step:35.))
@@ -146,7 +146,7 @@ let answers (t : State.t) n (body : State.body) ~waits =
             ( Some
                 ( Telephone _ | Barrier _ | Switch _ | Works _ | Crossing _
                 | Gate _ | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine
-                | Ladder _ | Relay _ | Cell _ | Panel )
+                | Fence _ | Ladder _ | Relay _ | Cell _ | Panel )
             | None ) ) ->
             found)
       t.bodies None

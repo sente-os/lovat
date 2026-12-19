@@ -44,11 +44,18 @@ type error = Bad_line of { line : int; text : string } | No_size
 val error_to_string : error -> string
 val of_string : string -> (t, error) result
 
+type one_tile = {
+  x : int;  (** where it is on the map's picture *)
+  y : int;
+  mirrored : bool;  (** what it becomes is shown left for right *)
+}
+
 type swap = {
   volume : string;
   pictures : (string * string option) list;
       (** each picture to take away, and what to show in its place, if anything
       *)
+  only : one_tile option;  (** that tile alone, where one is named *)
 }
 
 val swap : t -> swap list -> t

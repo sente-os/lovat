@@ -348,10 +348,9 @@ let alarms (t : State.t) (noises : State.noise list) =
       in
       match List.find_opt raises noises with
       | None -> t
-      | Some noise ->
+      | Some (_ : State.noise) ->
           let t = State.send t alarm.event in
-          if Option.is_some t.siren then t
-          else State.cue { t with siren = Some 0 } "SIRENA" noise.place)
+          if Option.is_some t.siren then t else { t with siren = Some 0 })
     t t.mission.alarms
 
 (* A house that listens. *)

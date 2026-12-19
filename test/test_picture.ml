@@ -85,7 +85,11 @@ let test_ruin () =
       | Error (`No_picture name) -> Alcotest.fail name
       | Ok scene -> (
           let swap =
-            { Formats.Volumes.volume = "house"; pictures = [ ("A.RLE", None) ] }
+            {
+              Formats.Volumes.volume = "house";
+              pictures = [ ("A.RLE", None) ];
+              only = None;
+            }
           in
           match Picture.Scene.change scene [ swap ] with
           | Error (`No_picture name) -> Alcotest.fail name

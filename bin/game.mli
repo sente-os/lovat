@@ -48,6 +48,9 @@ val merit : t -> int
 val cues : t -> Play.World.cue list
 (** What is heard, as {!Play.World.cues}. *)
 
+val siren : t -> float option
+(** As {!Play.World.siren}. *)
+
 val said : t -> (string * Play.Voice.line) list
 (** What the player's men say in that time, each by his name: those who were
     chosen, and as {!Play.World.said}. *)

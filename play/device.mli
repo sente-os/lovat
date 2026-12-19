@@ -62,6 +62,8 @@ type t =
   | Hollow of { sends : string option; change : Formats.Volumes.swap option }
       (** breaks in a blast, the nearest alone of those it reaches *)
   | Mine
+  | Fence of { part : part; change : Formats.Volumes.swap }
+      (** a panel of wire, until it is cut *)
   | Ladder of { bottom : Formats.Place.t; top : Formats.Place.t; hangs : bool }
   | Relay of { to_ : string; reach : float }
       (** hands on to another what hits it *)

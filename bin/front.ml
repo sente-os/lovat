@@ -233,7 +233,8 @@ let heard t screen =
   let x, y = Screen.middle screen in
   if t.settings.speaks then Speaker.say t.speaker (Screen.said screen);
   Speaker.play t.speaker (Screen.cues screen) ~x ~y
-    ~width:(Screen.across screen)
+    ~width:(Screen.across screen);
+  Speaker.siren t.speaker (Game.siren (Screen.game screen))
 
 let credits = 25
 

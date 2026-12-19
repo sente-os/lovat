@@ -1,6 +1,7 @@
 module Mission = Play.Mission
 module State = Play.State
 module Volumes = Formats.Volumes
+module World = Play.World
 
 let place = Arena.place
 let one = Arena.one
@@ -232,6 +233,108 @@ let test_lower () =
       Alcotest.(check (list int))
         "and nothing else" (tops map) (lower [ "SHIP" ])
 
+(* {1 The wire of mission 3} *)
+
+let test_polygons () =
+  let text = "4 FRIE1 1 ALAM\r\n0 100\r\n0 20\n100 50\n100 130\n\n" in
+  match Formats.Polygons.of_string text with
+  | Error error -> Alcotest.fail (Formats.Polygons.error_to_string error)
+  | Ok [ part ] ->
+      Alcotest.(check (list bool))
+        "within its slanting sides"
+        [ true; false; true; false ]
+        (List.map
+           (Formats.Polygons.holds part)
+           [ (50, 60); (50, 20); (90, 120); (10, 120) ]);
+      Alcotest.(check bool)
+        "not where it ends early" true
+        (Result.is_error (Formats.Polygons.of_string "4 FRIE1 1 ALAM\n0 1\n"))
+  | Ok parts -> Alcotest.failf "%d of them" (List.length parts)
+
+(* A wall of shut ground between two fields, and a fence on it. *)
+let fence_map =
+  let fence x =
+    Printf.sprintf "TILE %d,0,85,140,0,0,0,\"ALAM0000.RLE\",\"   \"" x
+  in
+  Made.map [ fence 100; fence 185 ]
+
+let with_fences current =
+  match Volumes.of_string fence_map with
+  | Error error -> Alcotest.fail (Volumes.error_to_string error)
+  | Ok map ->
+      let all =
+        {
+          Formats.Polygons.name = "FRIE1";
+          kind = 1;
+          corners = [ (0, 0); (180, 0); (180, 200); (0, 200) ];
+        }
+      in
+      let mission =
+        Play.Fences.add map [ all ]
+          {
+            Mission.empty with
+            ones = [ { (Arena.green_beret 150. 50.) with name = "ARTIFIC" } ];
+            trips =
+              (if current then
+                 [
+                   {
+                     Mission.called = "TRP1";
+                     at = (0., 0.);
+                     whom = [];
+                     event = "ELEC";
+                     one_way = true;
+                     its_own = true;
+                   };
+                 ]
+               else []);
+          }
+      in
+      let t =
+        World.make Arena.open_field ~objectives:[]
+          ~knapsacks:
+            [ ("ARTIFIC", [ { Mission.kind = "IT_ALICATE"; at_hand = true } ]) ]
+          ~mission mission.ones
+      in
+      (map, t)
+
+let test_fence () =
+  let cut current ~with_ =
+    let map, t = with_fences current in
+    let t = World.work (World.take t 0 with_) 0 ~on:1 ~run:true in
+    (map, World.ruins (World.after 200. t))
+  in
+  let cutters = Some "IT_ALICATE" in
+  let _, t = with_fences false in
+  Alcotest.(check int)
+    "a panel is there, and the one beyond is not" 2
+    (List.length (World.people t));
+  Alcotest.(check int)
+    "not by hand" 0
+    (List.length (snd (cut false ~with_:None)));
+  Alcotest.(check int)
+    "nor with the current on" 0
+    (List.length (snd (cut true ~with_:cutters)));
+  let map, ruins = cut false ~with_:cutters in
+  Alcotest.(check (list string))
+    "a hole in that one alone"
+    [ "ALMR0000.RLE"; "ALAM0000.RLE" ]
+    (List.concat_map
+       (fun (volume : Volumes.volume) ->
+         List.map (fun (tile : Volumes.tile) -> tile.picture) volume.tiles)
+       (Volumes.swap map ruins).volumes)
+
+let test_siren () =
+  let shut = State.make Arena.open_field ~objectives:[] [] in
+  (* As a game that was kept when it began. *)
+  let kept = Play.Keep.write { shut with siren = Some 0 } ~from:shut in
+  match World.read kept ~from:(Arena.world []) with
+  | None -> Alcotest.fail "it can't be read"
+  | Some t ->
+      let sounds ticks = Option.is_some (World.siren (World.after ticks t)) in
+      Alcotest.(check (list bool))
+        "for 25 seconds" [ true; true; false ]
+        (List.map sounds [ 1.; 490.; 510. ])
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "machines"
@@ -246,4 +349,6 @@ let () =
           case "where its file says" test_place_of_its_kind;
         ] );
       ("the ship", [ case "its end" test_ship; case "goes down" test_lower ]);
+      ("wire", [ case "where it is" test_polygons; case "is cut" test_fence ]);
+      ("the siren", [ case "dies away" test_siren ]);
     ]

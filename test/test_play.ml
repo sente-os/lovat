@@ -151,6 +151,7 @@ let test_mission () =
         alarms = _;
         trips = _;
         strong = _;
+        sparks = _;
         falls = _;
       } ->
       Alcotest.(check (option (pair string (list (float 0.)))))

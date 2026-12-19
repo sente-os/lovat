@@ -24,6 +24,9 @@ val change :
 (** The scene once the map has changed so, and those volumes are so many pixels
     lower. *)
 
+val volumes : t -> Formats.Volumes.t
+(** What the map is made of now. *)
+
 val map : t -> Canvas.t
 (** The map with nobody on it. Not a copy. *)
 

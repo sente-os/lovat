@@ -208,6 +208,7 @@ type t = {
   alarms : alarm list;
   trips : trip list;
   strong : string list;
+  sparks : string list;
   falls : Formats.Volumes.swap list;
   knapsacks : (string * item list) list;
   notebook : notebook option;
@@ -231,6 +232,7 @@ let empty =
     alarms = [];
     trips = [];
     strong = [];
+    sparks = [];
     falls = [];
     knapsacks = [];
     notebook = None;
@@ -352,7 +354,11 @@ let station items fields ~building =
   let swap fields =
     Option.map
       (fun volume ->
-        { Formats.Volumes.volume; pictures = Fields.pictures fields "TILES" })
+        {
+          Formats.Volumes.volume;
+          pictures = Fields.pictures fields "TILES";
+          only = None;
+        })
       (Script.word fields "MAPA")
   in
   let stands = Option.value (Script.list items "VOLCOLISION") ~default:[] in
@@ -1319,7 +1325,11 @@ let trip fields =
 let swap fields =
   Option.map
     (fun volume ->
-      { Formats.Volumes.volume; pictures = Fields.pictures fields "TILES" })
+      {
+        Formats.Volumes.volume;
+        pictures = Fields.pictures fields "TILES";
+        only = None;
+      })
     (Fields.name fields "MAP")
 
 let of_string ~macro text =
@@ -1367,6 +1377,9 @@ let of_string ~macro text =
         List.filter_map
           (fun fields -> Fields.name fields "MAP")
           (lists mission "CASASFUERTES");
+      sparks =
+        Option.fold (Script.list mission "CHISPAS") ~none:[]
+          ~some:(fun fields -> Fields.names fields "VOLMAPA");
       falls = List.filter_map swap (lists mission "AUTOEXPCASAS");
       knapsacks = List.filter_map knapsack (lists interface "SUBINTERFACES");
       notebook = Option.bind (Script.list mission "MAP") notebook;

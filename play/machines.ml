@@ -37,6 +37,8 @@ let can_work (body : State.body) (target : State.body) =
     ->
       true
   | Some (Gate { opens = None; _ }) -> true
+  | Some (Fence _) ->
+      Option.equal String.equal body.held (Some Kit.cutters) && not target.on
   | Some (Gate { opens = Some _; _ })
   | Some (Crossing _ | Bridge _ | Petrol _ | Hollow _ | Mine | Relay _ | Panel)
     ->
@@ -63,13 +65,14 @@ let throw_switch (t : State.t) n (its : State.body) =
           | Some (Petrol _) -> t
           | Some
               ( Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _
-              | Gate _ | Lock _ | Bridge _ | Hollow _ | Mine | Ladder _
-              | Relay _ | Cell _ | Panel )
+              | Gate _ | Lock _ | Bridge _ | Hollow _ | Mine | Fence _
+              | Ladder _ | Relay _ | Cell _ | Panel )
           | None ->
               turn t other ~open_:(not thing.wants)))
   | Some
       ( Telephone _ | Barrier _ | Crossing _ | Gate _ | Lock _ | Bridge _
-      | Petrol _ | Hollow _ | Mine | Ladder _ | Relay _ | Cell _ | Panel )
+      | Petrol _ | Hollow _ | Mine | Fence _ | Ladder _ | Relay _ | Cell _
+      | Panel )
   | None ->
       t
 
@@ -101,6 +104,17 @@ let climb (t : State.t) n (body : State.body) ~(bottom : Place.t)
         held = None;
       })
 
+(* With the current on, nothing is cut. *)
+let cut (t : State.t) on (its : State.body) (x, y) =
+  if State.has_current t then t
+  else
+    let at = State.place its in
+    let t = State.change t on (fun its -> { its with on = true }) in
+    {
+      (State.cue t "SWITCH" at) with
+      ground = Ground.opened t.ground { at with x; y } ~open_:true;
+    }
+
 let work (t : State.t) n ~on =
   match (State.find t n, State.find t on) with
   | Some body, Some its -> (
@@ -119,8 +133,8 @@ let work (t : State.t) n ~on =
             | Some (Gate { unmasks; _ }) -> unmasks
             | Some
                 ( Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _
-                | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Ladder _
-                | Relay _ | Cell _ | Panel )
+                | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Fence _
+                | Ladder _ | Relay _ | Cell _ | Panel )
             | None ->
                 false
           in
@@ -133,6 +147,7 @@ let work (t : State.t) n ~on =
                 })
           else t
       | Some (Cell { gate; _ }) -> turn_named t gate ~open_:true
+      | Some (Fence { part; _ }) -> cut t on its part
       | Some (Ladder { bottom; top; hangs }) ->
           if hangs || its.on then climb t n body ~bottom ~top
           else if (State.place body).z > (bottom.z +. top.z) /. 2. then
@@ -173,6 +188,8 @@ let places (t : State.t) (its : State.body) =
       (* The nearer may be one he cannot walk to. *)
       (bottom :: round bottom 15.) @ (top :: round top 15.)
   | Some (Barrier { control = Some control; _ }) -> control :: round control 15.
+  (* In front of it, or behind, as near as its wire lets him. *)
+  | Some (Fence _) -> round at 25. @ round at 33. @ round at 41.
   | Some
       ( Switch _ | Works _ | Telephone _
       | Barrier { control = None; _ }
@@ -194,7 +211,7 @@ let within_reach (body : State.body) (its : State.body) =
       ( Switch _ | Works _ | Telephone _
       | Barrier { control = None; _ }
       | Crossing _ | Gate _ | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine
-      | Relay _ | Cell _ | Panel )
+      | Fence _ | Relay _ | Cell _ | Panel )
   | None ->
       near (State.place its) 45.
 
@@ -207,8 +224,8 @@ let slide_on (t : State.t) n (its : State.body) does part =
     match (does : Device.t) with
     | Gate { sends; deadly; _ } -> (sends, deadly)
     | Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _ | Lock _
-    | Bridge _ | Petrol _ | Hollow _ | Mine | Ladder _ | Relay _ | Cell _
-    | Panel ->
+    | Bridge _ | Petrol _ | Hollow _ | Mine | Fence _ | Ladder _ | Relay _
+    | Cell _ | Panel ->
         (None, false)
   in
   let open_ground t ~open_ =
@@ -225,8 +242,8 @@ let slide_on (t : State.t) n (its : State.body) does part =
             { x = on out.x down.x; y = on out.y down.y; z = on out.z down.z }
             ~angle:(Walk.angle its.man.walk)
       | Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _ | Lock _
-      | Gate _ | Petrol _ | Hollow _ | Mine | Ladder _ | Relay _ | Cell _
-      | Panel ->
+      | Gate _ | Petrol _ | Hollow _ | Mine | Fence _ | Ladder _ | Relay _
+      | Cell _ | Panel ->
           its.man.walk
     in
     { its with moves; man = { its.man with walk } }
@@ -369,7 +386,8 @@ let on (t : State.t) n (its : State.body) =
       | Ladder { hangs = false; _ } when its.on && its.moves < Device.takes does
         ->
           State.change t n (fun its -> { its with moves = its.moves + 1 })
-      | Petrol _ | Switch _ | Works _ | Hollow _ | Ladder _ | Relay _ | Panel ->
+      | Petrol _ | Switch _ | Works _ | Hollow _ | Fence _ | Ladder _ | Relay _
+      | Panel ->
           t)
 
 let told (t : State.t) event =
@@ -381,8 +399,8 @@ let told (t : State.t) event =
       | Some (Gate { shuts; _ }) when is shuts -> turn t n ~open_:false
       | Some
           ( Gate _ | Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _
-          | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Ladder _ | Relay _
-          | Cell _ | Panel )
+          | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Fence _ | Ladder _
+          | Relay _ | Cell _ | Panel )
       | None ->
           t)
     t.bodies t
@@ -402,8 +420,8 @@ let break_barrier (t : State.t) at ~reach =
             (x, y) ~open_:true
       | Some
           ( Barrier _ | Gate _ | Switch _ | Works _ | Telephone _ | Crossing _
-          | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Ladder _ | Relay _
-          | Cell _ | Panel )
+          | Lock _ | Bridge _ | Petrol _ | Hollow _ | Mine | Fence _ | Ladder _
+          | Relay _ | Cell _ | Panel )
       | None ->
           t)
     t.bodies t

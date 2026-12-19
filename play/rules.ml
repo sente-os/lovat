@@ -153,8 +153,8 @@ let is_done (body : State.body) =
   | Some (Hollow _) -> body.on
   | Some
       ( Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _ | Gate _
-      | Lock _ | Bridge _ | Petrol _ | Mine | Ladder _ | Relay _ | Cell _
-      | Panel )
+      | Lock _ | Bridge _ | Petrol _ | Mine | Fence _ | Ladder _ | Relay _
+      | Cell _ | Panel )
   | None ->
       false
 

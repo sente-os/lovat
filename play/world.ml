@@ -328,6 +328,8 @@ let ruins (t : State.t) =
       | Device { does = Hollow { change = Some change; _ }; _ }, _ when body.on
         ->
           change :: ruins
+      | Device { does = Fence { change; _ }; _ }, _ when body.on ->
+          change :: ruins
       | ( ( Station _ | Commando | Soldier _ | Barrel | Vehicle _ | House _
           | Decoy | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
           _ ) ->
@@ -525,6 +527,7 @@ let tick (t : State.t) =
   let t = Judge.on (unmark (each (with_acting burn) t)) in
   {
     t with
+    siren = Option.map (fun since -> since + 1) t.siren;
     tracks =
       (* Newest first, so the old are all at the end. *)
       (if t.clock mod 20 > 0 then t.tracks
@@ -650,7 +653,7 @@ let worked (t : State.t) (body : State.body) =
                   found)
             t.bodies 0
       | Telephone _ | Barrier _ | Crossing _ | Gate _ | Lock _ | Bridge _
-      | Petrol _ | Hollow _ | Mine
+      | Petrol _ | Hollow _ | Mine | Fence _
       | Ladder { hangs = false; _ }
       | Relay _ | Cell _ ->
           body.moves)
@@ -711,3 +714,11 @@ let sees (t : State.t) n at =
       Watch.sees t.ground watch ~at:(Walk.at walk) ~body:(Walk.angle walk)
         { at; lying = false; stoops = false }
   | Some _ | None -> false
+
+(* 25 seconds of it. *)
+let siren (t : State.t) =
+  Option.bind t.siren (fun since ->
+      let loud = 0.75 -. (0.0015 *. float_of_int since) in
+      if loud > 0. && Option.is_none t.verdict then Some loud else None)
+
+let sparks (t : State.t) = if State.has_sparks t then t.mission.sparks else []

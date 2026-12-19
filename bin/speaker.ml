@@ -99,6 +99,18 @@ let play t cues ~x ~y ~width =
   in
   Option.iter (fun device -> List.iter (one device) cues) t
 
+(* Over the whole map. It begins again where it ends, fainter each time. *)
+let siren t loud =
+  Option.iter
+    (fun device ->
+      match (loud, sound device "SIRENA") with
+      | Some loud, Some sound when not (Sound.sounds device.device sound) ->
+          Sound.play device.device sound ~left:loud ~right:loud
+      | None, Some sound when Sound.sounds device.device sound ->
+          Sound.stop device.device sound
+      | (Some _ | None), (Some _ | None) -> ())
+    t
+
 let volume t part = Option.iter (fun t -> Sound.volume t.device part) t
 
 (* One after another, so that the old one is gone before the new begins. *)

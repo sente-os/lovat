@@ -17,7 +17,7 @@ let volume ?(x = 250) ?(y = 150) name =
   }
 
 let map volumes = { Volumes.width = 400; height = 300; volumes }
-let swap volume = { Volumes.volume; pictures = [] }
+let swap volume = { Volumes.volume; pictures = []; only = None }
 
 let buildings ?(mission = Mission.empty) volumes =
   List.filter_map

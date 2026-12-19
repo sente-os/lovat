@@ -9,3 +9,6 @@ val projected : t -> float * float
 val on_map : t -> int * int
 (** Where the map's picture shows it. The original looks down at 40 degrees: in
     its maps, a tree's foot is drawn 0.643 of its [y] down, the sine of that. *)
+
+val on_ground : int * int -> t
+(** The place at height 0 that the map's picture shows there. *)

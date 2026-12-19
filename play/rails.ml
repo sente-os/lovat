@@ -67,8 +67,8 @@ let broken_ahead (t : State.t) at ~angle =
           along > 0. && along < looks_ahead && Float.abs across < 60.
       | Some
           ( Hollow _ | Switch _ | Works _ | Telephone _ | Barrier _ | Crossing _
-          | Gate _ | Lock _ | Bridge _ | Petrol _ | Mine | Ladder _ | Relay _
-          | Cell _ | Panel )
+          | Gate _ | Lock _ | Bridge _ | Petrol _ | Mine | Fence _ | Ladder _
+          | Relay _ | Cell _ | Panel )
       | None ->
           false)
     t.bodies

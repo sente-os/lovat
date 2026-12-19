@@ -17,6 +17,9 @@ val play : t -> Play.World.cue list -> x:int -> y:int -> width:int -> unit
 (** Heard from the middle of the view, which is at [x], [y] on the map's picture
     and [width] wide. *)
 
+val siren : t -> float option -> unit
+(** Sounds so loud, or no longer. *)
+
 val volume : t -> float -> unit
 (** From 0 to 1, for everything. *)
 

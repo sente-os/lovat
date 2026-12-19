@@ -1,6 +1,7 @@
 (** What the men carry, by the names the missions give it, and their weapons. *)
 
 val knife : string
+val cutters : string
 val hand : string
 val syringe : string
 val insignia : string

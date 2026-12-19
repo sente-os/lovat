@@ -132,7 +132,7 @@ let add (map : Volumes.t) (mission : Mission.t) =
       ~swaps:
         (List.map
            (fun (volume : Volumes.volume) ->
-             { Volumes.volume = volume.name; pictures = [] })
+             { Volumes.volume = volume.name; pictures = []; only = None })
            volumes)
   in
   {

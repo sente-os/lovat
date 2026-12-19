@@ -157,25 +157,38 @@ let of_string s =
       in
       Ok { width; height; volumes }
 
-type swap = { volume : string; pictures : (string * string option) list }
+type one_tile = { x : int; y : int; mirrored : bool }
+
+type swap = {
+  volume : string;
+  pictures : (string * string option) list;
+  only : one_tile option;
+}
 
 let swap t swaps =
   let same a b =
     String.equal (String.uppercase_ascii a) (String.uppercase_ascii b)
   in
+  let shown swap (tile : tile) =
+    let old =
+      List.find_opt (fun (old, _) -> same old tile.picture) swap.pictures
+    in
+    match (swap.only, old) with
+    | None, Some (_, None) -> None
+    | None, Some (_, Some picture) -> Some { tile with picture; hidden = false }
+    | None, None -> Some { tile with hidden = false }
+    | Some { x; y; mirrored }, Some (_, picture) when tile.x = x && tile.y = y
+      ->
+        Option.map (fun picture -> { tile with picture; mirrored }) picture
+    | Some _, (Some _ | None) -> Some tile
+  in
   let change (volume : volume) =
-    match List.find_opt (fun swap -> same swap.volume volume.name) swaps with
-    | None -> volume
-    | Some { pictures; volume = _ } ->
-        let tile (tile : tile) =
-          match
-            List.find_opt (fun (old, _) -> same old tile.picture) pictures
-          with
-          | Some (_, None) -> None
-          | Some (_, Some picture) -> Some { tile with picture; hidden = false }
-          | None -> Some { tile with hidden = false }
-        in
-        { volume with tiles = List.filter_map tile volume.tiles }
+    List.fold_left
+      (fun (volume : volume) swap ->
+        if same swap.volume volume.name then
+          { volume with tiles = List.filter_map (shown swap) volume.tiles }
+        else volume)
+      volume swaps
   in
   { t with volumes = List.map change t.volumes }
 
@@ -209,7 +222,7 @@ let lower t names ~by =
 
 (* How far up and down the ground the volume reaches at [x], or at its side
    nearest to [x]. *)
-let reach volume x =
+let reach (volume : volume) x =
   let x = x -. float_of_int volume.x and middle = float_of_int volume.y in
   match volume.outline with
   | Corners [] -> (middle, middle)
@@ -243,7 +256,7 @@ let reach volume x =
       in
       sides Float.infinity Float.neg_infinity (corners @ [ real first ])
 
-let hides volume (place : Place.t) =
+let hides (volume : volume) (place : Place.t) =
   let top = float_of_int (volume.bottom + volume.height) in
   let far, near = reach volume place.x in
   volume.bottom >= 0 && volume.height > 0 && place.z < top

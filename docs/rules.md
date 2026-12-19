@@ -270,6 +270,26 @@ tick, and fires within 2 of its mark.
 - A station burns for `TIEMPO` ticks and so does a truck: a flame, `FUEGO`,
   begins in each, and burns for 20. Where each is, is a guess.
 
+## The wire of mission 3
+
+Three fences have a current, which one switch turns off and on. While it is on
+sparks run along them, and one of the player's men who crosses takes 20.
+Soldiers are never hurt.
+
+`MAPA0003.POL` holds the parts of the map's picture where a fence can be cut,
+each with its kind, 1. With the cutters in hand the Sapper goes to the piece of
+fence that is clicked and cuts it at once, for good, if the current is off; if
+not, nothing happens. Under each piece the ground has a small sector of its own,
+shut until then, where the picture `ALMR0000` has its hole. That picture is
+drawn for a fence that rises to the right. Ours turns it round for the others.
+
+How sparks look is a guess, there and along the cables of mission 16.
+
+## The siren
+
+The first alarm of a mission starts it, once: at 0.75 of full volume, 0.0015
+less each tick, so for 25 seconds, and as loud wherever one looks.
+
 ## Footprints
 
 - A man on foot leaves a print in snow every 5 of his way, and a truck under

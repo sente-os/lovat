@@ -79,6 +79,15 @@ let slides files ~number =
   | None -> Ok None
   | Some bytes -> Result.map Option.some (wad bytes)
 
+let fences files ~number =
+  match
+    Files.find files (Printf.sprintf "DATOS/MISIONES/MAPA%04d.POL" number)
+  with
+  | None -> Ok []
+  | Some text ->
+      Result.map_error Formats.Polygons.error_to_string
+        (Formats.Polygons.of_string text)
+
 let ground files ~number (mission : Mission.t) =
   let* sectors =
     Files.read files
@@ -130,7 +139,8 @@ let load files ~mission =
   let number = mission in
   let* mission = people files ~mission in
   let* map, scene = scene files ~number mission in
-  let mission = Play.Houses.add map mission in
+  let* fences = fences files ~number in
+  let mission = Play.Fences.add map fences (Play.Houses.add map mission) in
   let* slides = slides files ~number in
   let* ground = ground files ~number mission in
   let* desk = Desk.load mission ~file:(Files.read files) in
@@ -240,6 +250,7 @@ let read value t =
 let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
 let outcome t = World.outcome t.world
+let siren t = World.siren t.world
 let merit t = World.merit t.world
 let words t = Desk.text t.desk
 
@@ -1066,8 +1077,7 @@ let click t ~x ~y ~double ~too =
   let on people = not (List.is_empty (under t people ~x ~y)) in
   match t.reach with
   | None -> act t ~x ~y ~double ~too
-  | Some Look ->
-      if on (guards t) then { (show_view t ~x ~y) with reach = None } else t
+  | Some Look -> { (show_view t ~x ~y) with reach = None }
   | Some Film ->
       if on (World.people t.world) then { (follow t ~x ~y) with reach = None }
       else t
@@ -1195,6 +1205,10 @@ let aiming t ~x ~y =
         Some
           (if Float.rem t.clock 10. < 5. then "C_GORRA1.RLE" else "C_GORRA2.RLE")
     | Some "IT_INSIGNIA", _ -> Some "C_GORRA1.RLE"
+    | Some "IT_ALICATE", Works_at _ ->
+        Some
+          (if Float.rem t.clock 10. < 5. then "C_GONZO1.RLE" else "C_GONZO2.RLE")
+    | Some "IT_ALICATE", _ -> Some "C_NGONZO.RLE"
     | Some "IT_MANO", Target _ -> Some "C_MANO1.RLE"
     | ( Some "IT_MANO",
         ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
@@ -1266,6 +1280,47 @@ let draw_mark canvas x y =
       [ 0; 1 ]
   done
 
+(* Here and there along them, each for a moment. How they look is a guess. *)
+let draw_sparks t canvas ~x ~y =
+  let moment = Float.to_int (t.clock /. 3.) in
+  let spark (volume : Volumes.volume) n =
+    let random = Hashtbl.hash (volume.name, moment, n) in
+    match volume.outline with
+    | Corners ((x0, y0) :: _ :: (x1, y1) :: _) when random land 3 = 0 ->
+        let part = float_of_int ((random lsr 2) land 1023) /. 1023. in
+        let between a b = float_of_int a +. (part *. float_of_int (b - a)) in
+        let at =
+          {
+            Formats.Place.x = float_of_int volume.x +. between x0 x1;
+            y = float_of_int volume.y +. between y0 y1;
+            z =
+              float_of_int
+                (volume.bottom + ((random lsr 12) mod Int.max 1 volume.height));
+          }
+        in
+        let across, down = Formats.Place.on_map at in
+        let dot dx dy colour =
+          Canvas.set canvas ~x:(across - x + dx) ~y:(down - y + dy) colour
+        in
+        List.iter
+          (fun (dx, dy) ->
+            dot dx dy 0xffff;
+            dot (2 * dx) (2 * dy) 0x9eff)
+          [ (0, 0); (1, 0); (-1, 0); (0, 1); (0, -1); (1, 1); (-1, -1) ]
+    | Corners _ | Round _ -> ()
+  in
+  let volumes = Scene.volumes t.scene in
+  List.iter
+    (fun name ->
+      List.iter
+        (fun (volume : Volumes.volume) ->
+          if String.equal (String.uppercase_ascii volume.name) name then
+            for n = 1 to Int.max 1 (List.length volume.tiles / 3) do
+              spark volume n
+            done)
+        volumes.volumes)
+    (World.sparks t.world)
+
 let draw t canvas ~x ~y =
   Scene.draw t.scene canvas ~x ~y ~patches:(view t)
     ~rings:
@@ -1282,6 +1337,7 @@ let draw t canvas ~x ~y =
     @ List.filter_map (torpedo t) (World.torpedoes t.world)
     @ List.filter_map (burning t flame_look) (World.flames t.world)
     @ List.filter_map (burning t blast_look) (World.blasts t.world));
+  draw_sparks t canvas ~x ~y;
   Option.iter
     (fun (at, _) ->
       let across, down = Formats.Place.on_map at in

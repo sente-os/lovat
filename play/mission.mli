@@ -262,6 +262,9 @@ type t = {
   alarms : alarm list;
   trips : trip list;
   strong : string list;  (** the buildings that only a bomb brings down *)
+  sparks : string list;
+      (** the parts of the map along which sparks run, while they have current
+      *)
   falls : Formats.Volumes.swap list;
       (** what falls besides the houses of the map, and what it becomes *)
   knapsacks : (string * item list) list;

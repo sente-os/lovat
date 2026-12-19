@@ -180,6 +180,12 @@ val torpedoes : t -> State.torpedo list
 val blasts : t -> blast list
 (** Those still to be seen. *)
 
+val siren : t -> float option
+(** How loud it is, up to 1, while it sounds. *)
+
+val sparks : t -> string list
+(** The parts of the map along which sparks run now. *)
+
 (** {1 A kept game} *)
 
 val write : t -> from:t -> Form.value
