@@ -52,7 +52,7 @@ type t = {
 
 let ( let* ) = Result.bind
 let folder = "DATOS/RECURSOS/BMPS/SYSTEM/"
-let complain message = prerr_endline ("commandos: " ^ message)
+let complain message = prerr_endline ("lovat: " ^ message)
 
 (* What the game can be played without. *)
 let optional = function

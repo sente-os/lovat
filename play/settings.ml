@@ -104,7 +104,7 @@ let arrived t ~mission ~merit =
   |> List.fold_left (fun t (mission, merit) -> won t ~mission ~merit) t
 
 let folder ~home =
-  List.fold_left Filename.concat home [ "config"; "settings"; "Commandos" ]
+  List.fold_left Filename.concat home [ "config"; "settings"; "Lovat" ]
 
 let file folder = Filename.concat folder "settings"
 

@@ -59,7 +59,7 @@ static void mix(void *unused, Uint8 *bytes, int size) {
   }
 }
 
-value commandos_sound_open(value unit) {
+value lovat_sound_open(value unit) {
   CAMLparam1(unit);
   SDL_AudioSpec wanted = {0};
   if (device) CAMLreturn(result(Val_unit, 0));
@@ -79,7 +79,7 @@ value commandos_sound_open(value unit) {
   CAMLreturn(result(Val_unit, 0));
 }
 
-value commandos_sound_close(value unit) {
+value lovat_sound_close(value unit) {
   CAMLparam1(unit);
   if (device) {
     SDL_CloseAudioDevice(device);
@@ -137,7 +137,7 @@ static struct sound *converted(const void *bytes, size_t size) {
   return sound;
 }
 
-value commandos_sound_load(value bytes) {
+value lovat_sound_load(value bytes) {
   CAMLparam1(bytes);
   struct sound **more;
   struct sound *sound = NULL;
@@ -158,7 +158,7 @@ value commandos_sound_load(value bytes) {
   CAMLreturn(result(Val_int(sound_count++), 0));
 }
 
-value commandos_sound_play(value number, value left, value right) {
+value lovat_sound_play(value number, value left, value right) {
   CAMLparam3(number, left, right);
   const int n = Int_val(number);
   if (device && n >= 0 && n < sound_count && sounds[n]->length > 0) {
@@ -180,7 +180,7 @@ static int is_of(const struct voice *voice, int n) {
   return n >= 0 && n < sound_count && voice->sound == sounds[n];
 }
 
-value commandos_sound_sounds(value number) {
+value lovat_sound_sounds(value number) {
   CAMLparam1(number);
   int found = 0;
   if (device) {
@@ -192,7 +192,7 @@ value commandos_sound_sounds(value number) {
   CAMLreturn(Val_bool(found));
 }
 
-value commandos_sound_stop(value number) {
+value lovat_sound_stop(value number) {
   CAMLparam1(number);
   if (device) {
     SDL_LockAudioDevice(device);
@@ -203,7 +203,7 @@ value commandos_sound_stop(value number) {
   CAMLreturn(Val_unit);
 }
 
-value commandos_sound_volume(value part) {
+value lovat_sound_volume(value part) {
   CAMLparam1(part);
   if (device) {
     SDL_LockAudioDevice(device);
@@ -213,7 +213,7 @@ value commandos_sound_volume(value part) {
   CAMLreturn(Val_unit);
 }
 
-value commandos_sound_playing(value unit) {
+value lovat_sound_playing(value unit) {
   CAMLparam1(unit);
   int count = 0;
   if (device) {

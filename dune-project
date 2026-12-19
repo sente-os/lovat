@@ -1,5 +1,5 @@
 (lang dune 3.19)
-(name commandos)
+(name lovat)
 
 (implicit_transitive_deps false)
 
@@ -12,7 +12,7 @@
 (license MIT)
 
 (package
- (name commandos)
+ (name lovat)
  (allow_empty)
  (synopsis "Plays Commandos: Behind Enemy Lines from the original game's files")
  (depends

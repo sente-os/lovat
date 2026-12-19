@@ -4,14 +4,14 @@ type error = Sdl of string
 
 let error_to_string (Sdl message) = message
 
-external raw_open : unit -> (unit, string) result = "commandos_sound_open"
-external raw_close : unit -> unit = "commandos_sound_close"
-external raw_load : string -> (int, string) result = "commandos_sound_load"
-external raw_play : int -> float -> float -> unit = "commandos_sound_play"
-external raw_sounds : int -> bool = "commandos_sound_sounds"
-external raw_stop : int -> unit = "commandos_sound_stop"
-external raw_volume : float -> unit = "commandos_sound_volume"
-external raw_playing : unit -> int = "commandos_sound_playing"
+external raw_open : unit -> (unit, string) result = "lovat_sound_open"
+external raw_close : unit -> unit = "lovat_sound_close"
+external raw_load : string -> (int, string) result = "lovat_sound_load"
+external raw_play : int -> float -> float -> unit = "lovat_sound_play"
+external raw_sounds : int -> bool = "lovat_sound_sounds"
+external raw_stop : int -> unit = "lovat_sound_stop"
+external raw_volume : float -> unit = "lovat_sound_volume"
+external raw_playing : unit -> int = "lovat_sound_playing"
 
 let sdl result = Result.map_error (fun message -> Sdl message) result
 let open_ () = sdl (raw_open ())

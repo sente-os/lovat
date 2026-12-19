@@ -121,7 +121,7 @@ let people files ~mission =
   in
   if packed script then (
     prerr_endline
-      "commandos: the demo's missions are packed: the map is shown empty";
+      "lovat: the demo's missions are packed: the map is shown empty";
     Ok Mission.empty)
   else
     let macro name =
@@ -349,7 +349,7 @@ let changed t =
     match missing (Scene.change t.whole ruins ~sunk:(parts, deep)) with
     | Ok scene -> { t with scene; ruins = count }
     | Error message ->
-        prerr_endline ("commandos: " ^ message);
+        prerr_endline ("lovat: " ^ message);
         { t with ruins = count }
 
 (* A guess. *)

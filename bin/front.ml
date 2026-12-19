@@ -38,9 +38,9 @@ type t = {
   left : bool;
 }
 
-let title _ = "Commandos"
+let title _ = "Lovat"
 let left t = t.left
-let complain message = prerr_endline ("commandos: " ^ message)
+let complain message = prerr_endline ("lovat: " ^ message)
 let music name = "DATOS/MUSICA/" ^ name ^ ".WAV"
 
 (* As they are when the menu opens, which draws them all the time. *)

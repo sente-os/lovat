@@ -1,4 +1,4 @@
-resource app_signature "application/x-vnd.sente-commandos";
+resource app_signature "application/x-vnd.sente-lovat";
 resource app_flags B_SINGLE_LAUNCH;
 resource app_version {
 	major = 0,
@@ -6,6 +6,6 @@ resource app_version {
 	minor = 0,
 	variety = B_APPV_DEVELOPMENT,
 	internal = 0,
-	short_info = "Commandos",
+	short_info = "Lovat",
 	long_info = "Plays Commandos: Behind Enemy Lines."
 };

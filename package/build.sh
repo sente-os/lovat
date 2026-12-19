@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=commandos VERSION=0.1.0 REVISION=1
+NAME=lovat VERSION=0.1.0 REVISION=1
 SUMMARY="An engine for Commandos: Behind Enemy Lines"
 DESCRIPTION="Plays Commandos: Behind Enemy Lines, with its training, films and \
 saved games, from the files of an installed copy: in a window or full screen. A \
@@ -10,7 +10,7 @@ HOMEPAGE="https://getsente.io"
 . "$(dirname "$0")/../lib.sh"
 
 # Run from a repository of packages, which has lib.sh: this folder is its
-# packages/commandos, and this repository its src/commandos.
+# packages/lovat, and this repository its src/lovat.
 #
 # Built on Linux, where no pkg-config knows of Haiku's libraries, it takes SDL
 # from what that has for it: a static library, part of which is in C++.
@@ -23,8 +23,8 @@ if [ -n "${TARGET:-}" ]; then
 fi
 
 # Where Games looks for its native games: it is in no menu of its own.
-PROGRAM=data/Games/games/commandos/Commandos
-ocaml_program bin/commandos.exe $PROGRAM Commandos.rdef Icon.rdef
+PROGRAM=data/Games/games/lovat/Lovat
+ocaml_program bin/lovat.exe $PROGRAM Lovat.rdef Icon.rdef
 
 # SDL 2 is within it where its library is static, and a package where it isn't.
 if objdump -p "$STAGE$PREFIX/$PROGRAM" | grep -q 'NEEDED.*SDL2'; then

@@ -4,7 +4,7 @@ type t = { mission : int; name : string; rest : Form.value }
 let ( let* ) = Option.bind
 
 (* What a file of these begins with, and which of their kinds it is. *)
-let sign = "commandos-kept-1"
+let sign = "lovat-kept-1"
 
 let first_line ~mission ~name =
   Form.to_string

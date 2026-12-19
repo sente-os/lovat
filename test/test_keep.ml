@@ -124,7 +124,7 @@ let test_other () =
 (* {1 Its file} *)
 
 let test_file () =
-  let folder = Filename.temp_dir "commandos" "" in
+  let folder = Filename.temp_dir "lovat" "" in
   let kept = { Kept.mission = 7; name = "the (second) tank"; rest = List [] } in
   Alcotest.(check (option string)) "none yet" None (Kept.name ~folder (Slot 2));
   Alcotest.(check (result unit string))

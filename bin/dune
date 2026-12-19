@@ -1,3 +1,3 @@
 (executable
- (name commandos)
+ (name lovat)
  (libraries formats party picture play sound window))

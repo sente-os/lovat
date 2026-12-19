@@ -75,15 +75,15 @@ external raw_open :
   int * int ->
   int * int ->
   int * int ->
-  (handle, string) result = "commandos_window_open"
+  (handle, string) result = "lovat_window_open"
 
-external raw_close : handle -> unit = "commandos_window_close"
-external raw_input : handle -> raw_input = "commandos_window_input"
+external raw_close : handle -> unit = "lovat_window_close"
+external raw_input : handle -> raw_input = "lovat_window_input"
 
 external raw_show : handle -> pixels -> int -> int -> (unit, string) result
-  = "commandos_window_show"
+  = "lovat_window_show"
 
-external seconds : unit -> float = "commandos_window_seconds"
+external seconds : unit -> float = "lovat_window_seconds"
 
 let sdl result = Result.map_error (fun message -> Sdl message) result
 

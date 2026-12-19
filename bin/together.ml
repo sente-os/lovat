@@ -29,7 +29,7 @@ type t = {
 
 type event = Stays | Left of string list
 
-let complain message = prerr_endline ("commandos: " ^ message)
+let complain message = prerr_endline ("lovat: " ^ message)
 
 let make files art ~address session =
   {

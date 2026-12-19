@@ -18,10 +18,10 @@ struct window {
 
 #define Window_val(v) ((struct window *)Data_custom_val(v))
 
-/* Closed by commandos_window_close, never by the collector: SDL2 is only to be
+/* Closed by lovat_window_close, never by the collector: SDL2 is only to be
    called from the main thread. */
 static struct custom_operations window_operations = {
-    "sente.commandos.window",   custom_finalize_default,
+    "sente.lovat.window",   custom_finalize_default,
     custom_compare_default,     custom_hash_default,
     custom_serialize_default,   custom_deserialize_default,
     custom_compare_ext_default, custom_fixed_length_default};
@@ -52,7 +52,7 @@ static int at_most(int wanted, int room, int smallest) {
   return wanted < smallest ? smallest : wanted;
 }
 
-value commandos_window_open(value title, value full, value size,
+value lovat_window_open(value title, value full, value size,
                             value smallest, value largest) {
   CAMLparam5(title, full, size, smallest, largest);
   CAMLlocal1(v);
@@ -90,7 +90,7 @@ value commandos_window_open(value title, value full, value size,
   CAMLreturn(result(v, 1));
 }
 
-value commandos_window_close(value window) {
+value lovat_window_close(value window) {
   CAMLparam1(window);
   destroy(Window_val(window));
   SDL_Quit();
@@ -133,7 +133,7 @@ static char key_typed(const SDL_Keysym *key) {
   return 0;
 }
 
-value commandos_window_input(value window) {
+value lovat_window_input(value window) {
   CAMLparam1(window);
   CAMLlocal2(input, text);
   struct window *w = Window_val(window);
@@ -231,7 +231,7 @@ static int fit(struct window *w, int width, int height) {
   return w->texture ? 0 : -1;
 }
 
-value commandos_window_show(value window, value pixels, value width,
+value lovat_window_show(value window, value pixels, value width,
                             value height) {
   CAMLparam4(window, pixels, width, height);
   struct window *w = Window_val(window);
@@ -250,7 +250,7 @@ value commandos_window_show(value window, value pixels, value width,
   CAMLreturn(result(Val_unit, 0));
 }
 
-value commandos_window_seconds(value unit) {
+value lovat_window_seconds(value unit) {
   CAMLparam1(unit);
   CAMLreturn(caml_copy_double((double)SDL_GetPerformanceCounter() /
                               (double)SDL_GetPerformanceFrequency()));

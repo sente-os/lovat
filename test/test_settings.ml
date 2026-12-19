@@ -87,7 +87,7 @@ let test_rank () =
     [ is_given (before_last 29); is_given (before_last 30) ]
 
 let test_users () =
-  let home = Filename.temp_dir "commandos" "users" in
+  let home = Filename.temp_dir "lovat" "users" in
   let module Users = Play.Users in
   let last () = Users.name (Users.last ~home) in
   Alcotest.(check string) "nobody yet" "" (last ());

@@ -62,7 +62,7 @@ let load files game ~script ~size =
     }
 
 let over t = List.is_empty t.steps
-let complain message = prerr_endline ("commandos: " ^ message)
+let complain message = prerr_endline ("lovat: " ^ message)
 
 let picture t name =
   let path = "DATOS/BRIEFING/" ^ name in

@@ -1,7 +1,9 @@
 # AGENTS.md
 
-Commandos is in OCaml: an engine that plays Commandos: Behind Enemy Lines from
-the original game's files. Its name is a stand-in.
+Lovat is in OCaml: an engine that plays Commandos: Behind Enemy Lines from the
+original game's files. It is named after Lord Lovat, who led commandos ashore on
+D-Day: the game's name is its owners', so the engine has one of its own, and
+says the game's only to name what it plays.
 
 ## Commands
 

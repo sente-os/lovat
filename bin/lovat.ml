@@ -12,7 +12,7 @@ let largest = (7680, 4320)
 let play files ~folder ~full ~mission ~frames =
   let sdl result = Result.map_error Window.error_to_string result in
   let* window =
-    sdl (Window.open_ ~title:"Commandos" ~full ~smallest ~largest first_size)
+    sdl (Window.open_ ~title:"Lovat" ~full ~smallest ~largest first_size)
   in
   let began = Window.seconds () in
   let rec frame front ~count ~last ~slowest =
@@ -61,9 +61,8 @@ let save game path =
   | exception Sys_error message -> Error message
 
 let usage =
-  "commandos <the game's folder> [--windowed | --fullscreen] [--mission N \
-   [--after SECONDS] [--view N] [--picture FILE.ppm]] [--settings FOLDER] \
-   [--frames N]"
+  "lovat <the game's folder> [--windowed | --fullscreen] [--mission N [--after \
+   SECONDS] [--view N] [--picture FILE.ppm]] [--settings FOLDER] [--frames N]"
 
 let () =
   (* A line to another computer that broke is found where it is used. *)
@@ -126,5 +125,5 @@ let () =
   match outcome with
   | Ok () -> ()
   | Error message ->
-      prerr_endline ("commandos: " ^ message);
+      prerr_endline ("lovat: " ^ message);
       exit 1

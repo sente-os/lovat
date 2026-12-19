@@ -12,7 +12,7 @@ type device = {
 
 type t = device option
 
-let complain message = prerr_endline ("commandos: no sound: " ^ message)
+let complain message = prerr_endline ("lovat: no sound: " ^ message)
 
 let open_ files ~volume =
   match Sound.open_ () with

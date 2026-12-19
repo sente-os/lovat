@@ -1,4 +1,4 @@
-# Commandos
+# Lovat
 
 Plays Commandos: Behind Enemy Lines, from the files of your own copy: its menus,
 its training, its briefings and films, and its twenty missions, each of which
@@ -72,7 +72,7 @@ All have to have the same version of this program. The host's computer is found
 at TCP port 21998, which its firewall has to let through, if it has one.
 
 ```sh
-dune exec bin/commandos.exe -- <the game's folder> --mission 0
+dune exec bin/lovat.exe -- <the game's folder> --mission 0
 ```
 
 The folder is the one the game is installed in, which holds `WARGAME.DIR` and

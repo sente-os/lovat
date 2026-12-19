@@ -1,6 +1,6 @@
-package	commandos
-program	games/commandos/Commandos
-signature	application/x-vnd.sente-commandos
+package	lovat
+program	games/lovat/Lovat
+signature	application/x-vnd.sente-lovat
 data	Commandos Behind Enemy Lines
 data-check	WARGAME.DIR
 window	--windowed
