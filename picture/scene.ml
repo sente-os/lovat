@@ -12,6 +12,7 @@ type figure = {
 }
 
 type patch = { outline : Place.t list; colour : int }
+type print = { foot : Place.t; way : float; age : float }
 
 type standing = {
   volume : Volumes.volume;
@@ -132,9 +133,45 @@ let draw_patch canvas ~x ~y { outline; colour } =
   in
   Canvas.mix_within canvas (List.map corner outline) colour
 
-let draw t canvas ~x ~y ~patches ~rings figures =
+(* The colours are the original's, from grey to the white of snow: a hollow, its
+   shade and its lit rim. How these lie is a guess. *)
+let draw_print t canvas ~x ~y { foot; way; age } =
+  let map_x, map_y = Place.on_map foot in
+  let grey = 177 + Float.to_int (63. *. age) in
+  let colour red green blue = Formats.Colour.on_screen { red; green; blue } in
+  let hollow = colour (grey - 30) (grey - 20) (grey - 40)
+  and shade = colour (grey - 20) (grey - 20) (grey - 20)
+  and rim = colour grey grey grey in
+  let across = Float.abs (cos (way *. Float.pi /. 180.)) > 0.7 in
+  let second, third = if across then ((1, 0), (0, 1)) else ((0, 1), (1, 0)) in
+  let hides { volume; shown } (map_x, map_y) =
+    List.exists
+      (fun (sprite, (tile : Volumes.tile)) ->
+        overlaps tile ~left:map_x ~top:map_y ~width:1 ~height:1
+        &&
+        match Map.pixel sprite tile ~x:map_x ~y:map_y with
+        | Clear -> false
+        | Half _ | Whole _ -> true)
+      shown
+    && Volumes.hides volume foot
+  in
+  List.iter
+    (fun ((right, down), colour) ->
+      let map_x = map_x + right and map_y = map_y + down in
+      if not (List.exists (fun one -> hides one (map_x, map_y)) t.standing) then
+        Canvas.set canvas ~x:(map_x - x) ~y:(map_y - y) colour)
+    [ ((0, 0), hollow); (second, shade); (third, rim) ]
+
+let draw t canvas ~x ~y ~patches ~prints ~rings figures =
   Canvas.copy_part ~from:t.map ~x ~y canvas;
   List.iter (draw_patch canvas ~x ~y) patches;
+  let near { foot; _ } =
+    let map_x, map_y = Place.on_map foot in
+    map_x >= x && map_y >= y
+    && map_x < x + Canvas.width canvas
+    && map_y < y + Canvas.height canvas
+  in
+  List.iter (draw_print t canvas ~x ~y) (List.filter near prints);
   List.iter (draw_ring canvas ~x ~y) rings;
   let in_view figure =
     let foot_x, foot_y = Place.on_map figure.at in

@@ -34,6 +34,7 @@ type vehicle = {
 
 and explosion = {
   shots : int;  (** that set it off; one blast does *)
+  burning : int;  (** for so many ticks after *)
   reach : float;
   harm : int;
 }

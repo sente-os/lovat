@@ -10,6 +10,7 @@ let quiet =
     heard = None;
     decoy = false;
     body = None;
+    print = None;
     hurt = false;
     way = `Going;
   }
@@ -51,6 +52,7 @@ let ran did =
 let faced did =
   List.filter_map (function n, Mind.Face a -> Some (n, a) | _, _ -> None) did
 
+let near = Alcotest.float 0.001
 let ticks = Alcotest.(list int)
 let said = Alcotest.(list (pair int string))
 let lone ?(leaves = true) () = Mind.make (Nervous 50) ~leaves
@@ -166,6 +168,32 @@ let test_patrol () =
     "and shoots there" (Some 6)
     (first (patrol true) [ man 20. ])
 
+(* He goes 50 on from it, or only looks that way; a newer one draws him on, and a
+   sound more than either. *)
+let test_prints () =
+  let at x = { quiet with print = Some (place x 0., 0.); way = `Going } in
+  let walks (_, did) =
+    List.filter_map
+      (function _, Mind.Walk_to to_ -> Some to_.x | _, _ -> None)
+      did
+  in
+  let first = Mind.tick ~random:0 (at 100.) (lone ()) in
+  Alcotest.(check (list near))
+    "on from it" [ 150. ]
+    (walks (lives 1 (at 100.) (lone ())));
+  Alcotest.(check (list near))
+    "and from a newer" [ 190. ]
+    (walks (lives 1 (at 140.) (fst first)));
+  Alcotest.(check (list (pair int near)))
+    "from his post he looks"
+    [ (1, 0.) ]
+    (faced (snd (lives 1 (at 100.) (lone ~leaves:false ()))));
+  let heard = { (at 140.) with heard = Some (place 0. 300.) } in
+  Alcotest.(check (list (pair int near)))
+    "a sound draws him more"
+    [ (1, 0.) ]
+    (ran (snd (lives 1 heard (fst first))))
+
 let test_at_sight () =
   let gunner = Mind.make (At_sight { settles = 20 }) ~leaves:false in
   let _, did = lives 62 (sees [ man 200. ]) gunner in
@@ -185,6 +213,7 @@ let () =
           case "looks for one he lost" test_lost;
           case "hears" test_sounds;
           case "finds a comrade dead" test_body;
+          case "follows footprints" test_prints;
         ] );
       ("a patrol", [ case "has patience" test_patrol ]);
     ]

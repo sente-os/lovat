@@ -112,7 +112,21 @@ val cues : t -> cue list
 val said : t -> (int * Voice.line) list
 (** What the player's men say in that time, in turn. *)
 
+type print = {
+  foot : Formats.Place.t;
+  way : float;  (** whoever left it went, in degrees *)
+  age : float;  (** from 0, fresh, to 1, gone *)
+}
+
+val prints : t -> print list
+(** In the snow, of feet and of wheels. *)
+
+val craters : t -> Formats.Place.t list
+
 type blast = { at : Formats.Place.t; since : float }
+
+val flames : t -> blast list
+(** Those still burning. *)
 
 val blasts : t -> blast list
 (** Those still to be seen. *)

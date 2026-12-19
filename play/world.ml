@@ -8,6 +8,10 @@ type errand = Stab | Lift | Board | Heal | Enter
 type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
 type cue = { sound : string; at : Place.t }
 type blast = { at : Place.t; since : float }
+type print = { foot : Place.t; way : float; age : float }
+
+(* One that a soldier can follow: many others lie between it and the next. *)
+type track = { whose : int; spot : Place.t; points : float; left_at : int }
 
 (* What soldiers hear. *)
 type noise = { place : Place.t; radius : float; by : int; decoy : bool }
@@ -64,6 +68,9 @@ type body = {
   follows : int option;  (** the house he saw someone go into *)
   door : int;  (** a house's: how far it is open, of {!door_open} *)
   unused : int;  (** for how many ticks nobody has gone through it *)
+  trod : Place.t;  (** where he left his last print *)
+  noticed : (int * int) list;
+      (** by whose they were, when the last track he saw was left *)
 }
 
 type outcome = Won | Lost
@@ -81,6 +88,10 @@ type t = {
   says : (int * Voice.line) list;  (** since the last {!after}, last first *)
   said : (int * Voice.line) list;  (** up to its end, in turn *)
   blasts : blast list;
+  flames : blast list;
+  craters : Place.t list;
+  prints : print list;  (** the newest first, as [tracks] *)
+  tracks : track list;
 }
 
 type person = {
@@ -233,6 +244,8 @@ let body_of ?(things = []) (man : Mission.one) =
     follows = None;
     door = 0;
     unused = 0;
+    trod = Walk.at man.walk;
+    noticed = [];
   }
 
 let make ground ~objectives ?(knapsacks = []) ones =
@@ -261,6 +274,10 @@ let make ground ~objectives ?(knapsacks = []) ones =
     says = [];
     said = [];
     blasts = [];
+    flames = [];
+    craters = [];
+    prints = [];
+    tracks = [];
   }
 
 let ground t = t.ground
@@ -495,7 +512,8 @@ let wreck t n =
         | Some _ | None -> t)
       t.bodies t
   in
-  change t n (fun body -> { body with dead = true; bound = None })
+  change t n (fun body ->
+      { body with dead = true; bound = None; burns = Some 0 })
 
 let explode t n body =
   let at = place body in
@@ -508,9 +526,12 @@ let explode t n body =
   | Barrel | Commando | Soldier _
   | Vehicle { explodes = None; _ }
   | House _ | Decoy | Scenery ->
-      blast
-        (change t n (fun body -> { body with gone = true }))
-        n at ~radius:100. ~damage:20000
+      let t = change t n (fun body -> { body with gone = true }) in
+      let t =
+        if Ground.afloat t.ground at then t
+        else { t with craters = at :: t.craters }
+      in
+      blast t n at ~radius:100. ~damage:20000
 
 (* {1 The player's men} *)
 
@@ -1783,6 +1804,26 @@ let dead_seen t body mind =
         t.bodies None
   | Some _, false | None, _ -> None
 
+(* The newest one he sees, where it is newer than all he has seen of that man. *)
+let track_seen t body =
+  match body.man.watch with
+  | None -> None
+  | Some watch ->
+      let at = place body and facing = Walk.angle body.man.walk in
+      List.find_opt
+        (fun track ->
+          let seen =
+            Option.value ~default:(-1)
+              (List.find_map
+                 (fun (whose, left_at) ->
+                   if Int.equal whose track.whose then Some left_at else None)
+                 body.noticed)
+          in
+          track.left_at > seen
+          && Watch.sees t.ground watch ~at ~body:facing
+               { at = track.spot; lying = true })
+        t.tracks
+
 let heard noises n at =
   let reaches noise =
     noise.by <> n && distance noise.place at <= noise.radius
@@ -1842,6 +1883,7 @@ let think noises sights t n =
       let seen = shared sights t body own in
       let at = place body in
       let heard = heard noises n at in
+      let track = track_seen t body in
       let senses =
         {
           Mind.at;
@@ -1849,6 +1891,7 @@ let think noises sights t n =
           heard = Option.map (fun noise -> noise.place) heard;
           decoy = Option.fold heard ~none:false ~some:(fun noise -> noise.decoy);
           body = dead_seen t body mind;
+          print = Option.map (fun track -> (track.spot, track.points)) track;
           hurt = body.hurt;
           way =
             (if body.blocked then `Blocked
@@ -1873,6 +1916,11 @@ let think noises sights t n =
               body with
               mind = Some mind;
               hurt = false;
+              noticed =
+                (match track with
+                | Some { whose; left_at; _ } ->
+                    (whose, left_at) :: List.remove_assoc whose body.noticed
+                | None -> body.noticed);
               (* Whom he sees draws him more than where one went. *)
               follows =
                 (if List.is_empty own && not (Mind.calm mind) then body.follows
@@ -2072,11 +2120,92 @@ let unmark t =
 let burn t n body =
   match (body.man.role, body.burns) with
   | Mission.Station { lasts; _ }, Some burnt ->
-      change t n (fun body ->
-          { body with burns = Some (burnt + 1); gone = burnt + 1 >= lasts })
+      change t n (fun body -> { body with gone = burnt >= lasts })
   | ( ( Station _ | Commando | Soldier _ | Barrel | Vehicle _ | House _ | Decoy
       | Scenery ),
       _ ) ->
+      t
+
+(* A flame a tick for as long as it burns: where, is a guess. *)
+let set_alight t n body =
+  let flame ~lasts ~wide =
+    let t =
+      change t n (fun body ->
+          { body with burns = Option.map (Int.add 1) body.burns })
+    in
+    match body.burns with
+    | Some burnt when burnt < lasts ->
+        let some what most =
+          float_of_int (Hashtbl.hash (what, n, t.clock) mod 1000)
+          /. 1000. *. most
+        in
+        let at =
+          towards (place body) ~angle:(some `Way 360.) ~far:(some `Far wide)
+        in
+        { t with flames = { at; since = 0. } :: t.flames }
+    | Some _ | None -> t
+  in
+  match body.man.role with
+  | Mission.Station { lasts; _ } when Option.is_some body.burns ->
+      flame ~lasts ~wide:70.
+  | Vehicle { explodes = Some { burning; _ }; _ } when body.dead ->
+      flame ~lasts:burning ~wide:45.
+  | Station _ | Vehicle _ | Commando | Soldier _ | Barrel | House _ | Decoy
+  | Scenery ->
+      t
+
+(* {2 In the snow} *)
+
+let prints_last = 500
+
+(* Not on foot, his are only those of what he drives. *)
+let leave_prints t n body =
+  let at = place body in
+  let far = distance body.trod at in
+  let angle = Walk.angle body.man.walk in
+  let leave feet =
+    let foot (at : Place.t) =
+      (* None is quite in line with the last. *)
+      let off what =
+        float_of_int ((Hashtbl.hash (what, n, t.clock) mod 3) - 1)
+      in
+      if Ground.snow t.ground at then
+        Some
+          {
+            foot = { at with x = at.x +. off `X; y = at.y +. off `Y };
+            way = facing body.trod at;
+            age = 0.;
+          }
+      else None
+    in
+    let t = { t with prints = List.filter_map foot feet @ t.prints } in
+    change t n (fun body -> { body with trod = at })
+  in
+  match body.man.role with
+  | (Mission.Commando | Soldier _)
+    when far >= 5. && outside body && Option.is_none body.rides ->
+      let t = leave [ at ] in
+      let last =
+        List.find_opt (fun track -> Int.equal track.whose n) t.tracks
+      in
+      let is_new =
+        match last with
+        | None -> true
+        | Some { spot; points; _ } ->
+            let gone = distance spot at in
+            gone >= 80.
+            || (gone >= 40. && Float.abs (off_by (angle -. points)) > 10.)
+      in
+      if is_ours body && is_new && Ground.snow t.ground at then
+        let track =
+          { whose = n; spot = at; points = angle; left_at = t.clock }
+        in
+        { t with tracks = track :: t.tracks }
+      else t
+  | Vehicle ({ drive = Driven _; _ } as vehicle) when far >= 5. ->
+      leave (edges vehicle ~angle at)
+  | Commando | Soldier _ | Vehicle _ | Barrel | Station _ | House _ | Decoy
+  | Scenery ->
       t
 
 (* Once it is over it stays as it ended. *)
@@ -2193,9 +2322,23 @@ let tick t =
   let t = each (with_acting travel) t in
   let t = each (with_acting climb_on) t in
   let t = each (with_acting carry_along) t in
+  let t = each (with_acting leave_prints) t in
+  let t =
+    each
+      (fun t n ->
+        Option.fold (find t n) ~none:t ~some:(fun body -> set_alight t n body))
+      t
+  in
   let t = judge (unmark (each (with_acting burn) t)) in
   {
     t with
+    tracks =
+      (* Newest first, so the old are all at the end. *)
+      (if t.clock mod 20 > 0 then t.tracks
+       else
+         List.filter
+           (fun track -> t.clock - track.left_at < prints_last)
+           t.tracks);
     bodies =
       People.map
         (fun body ->
@@ -2227,7 +2370,29 @@ let pass_for ticks t =
         if since > 40. then None else Some { blast with since })
       t.blasts
   in
-  { t with bodies = People.map on t.bodies; blasts; part = t.part +. ticks }
+  let flames =
+    List.filter_map
+      (fun (flame : blast) ->
+        let since = flame.since +. ticks in
+        if since > 20. then None else Some { flame with since })
+      t.flames
+  in
+  let older = ticks /. float_of_int prints_last in
+  let prints =
+    List.filter_map
+      (fun print ->
+        let age = print.age +. older in
+        if age >= 1. then None else Some { print with age })
+      t.prints
+  in
+  {
+    t with
+    bodies = People.map on t.bodies;
+    blasts;
+    flames;
+    prints;
+    part = t.part +. ticks;
+  }
 
 let rec pass ticks t =
   let left = 1. -. t.part in
@@ -2241,6 +2406,9 @@ let after ticks t =
 let cues t = t.heard
 let said t = t.said
 let blasts t = t.blasts
+let flames t = t.flames
+let craters t = t.craters
+let prints t = t.prints
 
 let at_hand t (body : body) =
   match (body.indoors, vehicle_of t body) with

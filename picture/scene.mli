@@ -29,16 +29,24 @@ type patch = {
 }
 (** A piece of the ground that is tinted. *)
 
+type print = {
+  foot : Formats.Place.t;
+  way : float;  (** it points, in degrees *)
+  age : float;  (** from 0 to 1, when it is as white as the snow *)
+}
+
 val draw :
   t ->
   Canvas.t ->
   x:int ->
   y:int ->
   patches:patch list ->
+  prints:print list ->
   rings:Formats.Place.t list ->
   figure list ->
   unit
 (** Fills the canvas with the part of the map whose top left corner is at [x],
-    [y], the patches, and the figures, each behind what hides it, and each ring
-    round the feet of whoever stands there, hidden by nothing but them.
+    [y], the patches, the prints in the snow, and the figures, each behind what
+    hides it, and each ring round the feet of whoever stands there, hidden by
+    nothing but them.
     @raise Invalid_argument where that part is not all within the map. *)

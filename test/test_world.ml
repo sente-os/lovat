@@ -320,7 +320,7 @@ let truck =
          outline = Box { ahead = 70.; behind = 90.; aside = 30. };
          covered = true;
          crushes = Some 150;
-         explodes = Some { shots = 3; reach = 200.; harm = 180 };
+         explodes = Some { shots = 3; burning = 200; reach = 200.; harm = 180 };
          seats =
            [
              { ahead = 35.; aside = -30.; out = 0. };
@@ -420,6 +420,64 @@ let test_wreck () =
   Alcotest.(check bool) "a barrel wrecks it" false (whole after 2);
   let tried = World.after 60. (World.embark after 0 ~vehicle:2 ~run:false) in
   Alcotest.(check bool) "nobody gets into that" false (aboard tried 0)
+
+let white = ground ~side:300 (List.init 12 (fun _ -> ("0 0 0", 2, 384)))
+
+let test_prints () =
+  let walked ground =
+    World.after 100.
+      (World.go
+         (world ~ground [ green_beret 300. 300. ])
+         [ 0 ] ~run:false
+         [ place 500. 300. ])
+  in
+  let count world = List.length (World.prints world) in
+  Alcotest.(check int) "none on grass" 0 (count (walked wide_field));
+  Alcotest.(check int) "one in five" 40 (count (walked white));
+  Alcotest.(check int) "they fade" 0 (count (World.after 500. (walked white)));
+  (* He runs across behind a soldier, who then turns and finds his track. *)
+  let soldier_then ground =
+    let guard =
+      let stop x angle =
+        { Walk.at = place x 300.; wait = 110.; angle = Some angle }
+      in
+      {
+        (soldier 600. 300.) with
+        walk =
+          Walk.along
+            [ stop 600. 0.; stop 601. 180. ]
+            Round ~speed:1. ~from:(place 600. 300.) ~angle:0.;
+      }
+    in
+    let began = world ~ground [ green_beret 480. 180.; guard ] in
+    let gone = World.go began [ 0 ] ~run:true [ place 480. 800. ] in
+    match person (World.after 190. gone) 1 with
+    | Some { one; aims_at; _ } -> (Walk.angle one.walk, aims_at)
+    | None -> (0., None)
+  in
+  let way = Alcotest.(pair (float 1.) (option int)) in
+  Alcotest.check way "he looks on where there are none" (180., None)
+    (soldier_then wide_field);
+  Alcotest.check way "in snow he finds who left them" (104., Some 0)
+    (soldier_then white)
+
+(* What burns, and what is left of it. *)
+let test_fire () =
+  let wrecked =
+    World.after 20.
+      (World.use
+         (holding "IT_PISTOLA"
+            (world ~ground:wide_field
+               [ green_beret 300. 600.; barrel 300. 400.; truck 300. 300. ]))
+         0 ~on:1 ~run:false)
+  in
+  Alcotest.(check int) "a crater" 1 (List.length (World.craters wrecked));
+  Alcotest.(check bool)
+    "the truck burns" true
+    (List.length (World.flames wrecked) > 5);
+  Alcotest.(check int)
+    "and goes out" 0
+    (List.length (World.flames (World.after 250. wrecked)))
 
 (* Its door at 250, 150. *)
 let house ?(hides = true) ?building () =
@@ -837,6 +895,8 @@ let () =
           case "drive a truck" test_truck;
           case "run people over" test_run_over;
           case "wreck it" test_wreck;
+          case "leave prints" test_prints;
+          case "leave fires" test_fire;
           case "hide in a house" test_house;
           case "answer" test_said;
           case "in their own words" test_lines;

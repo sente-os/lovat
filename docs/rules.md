@@ -195,6 +195,23 @@ its places, the first the driver's.
 - The station blows up of one blast. Its own reaches 150 and takes 200.
 - In the 4th tick the map's pictures change for the ruin's. A picture whose
   name begins with a dash is hidden until then.
+- A barrel leaves a crater, `BOQUETET`, but not on water.
+- A station burns for `TIEMPO` ticks and so does a truck: a flame, `FUEGO`,
+  begins in each, and burns for 20. Where each is, is a guess.
+
+## Footprints
+
+- A man on foot leaves a print in snow every 5 of his way, and a truck under
+  each wheel. They fade to white over 500 ticks.
+- A soldier follows those of the player's men. He sees one for every 80 of the
+  way, or after 40 where it bends by more than 10 degrees, and heeds it only if
+  it is newer than all he has seen of that man.
+- One who leaves his round goes 50 on from it the way it points, then looks to
+  four sides. Another looks that way for 125 ticks. A body, a sound or an enemy
+  draws either more.
+
+A print here is three pixels, in the original's colours. How they lie is a
+guess, and so is that he walks there and does not run.
 
 ## Winning
 
@@ -409,7 +426,7 @@ prisoner is among them, and patrols that should still be indoors may be.
 
 ## Not in the engine yet
 
-Of the first mission: footprints in the snow, folding the dinghy, the flames and the crater of an explosion.
+Of the first mission: nothing known is missing but what is below.
 
 Of houses: the soldiers who come out of a barracks, prisons, the door's own
 picture where a map has one.

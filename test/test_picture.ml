@@ -90,7 +90,8 @@ let test_scene () =
       | Ok scene ->
           let shown at =
             let canvas = Canvas.create ~width:2 ~height:1 in
-            Picture.Scene.draw scene canvas ~x:1 ~y:0 ~patches:[] ~rings:[]
+            Picture.Scene.draw scene canvas ~x:1 ~y:0 ~patches:[] ~prints:[]
+              ~rings:[]
               [
                 {
                   at;
@@ -134,7 +135,8 @@ let test_beneath () =
                 beneath;
               }
             in
-            Picture.Scene.draw scene canvas ~x:0 ~y:0 ~patches:[] ~rings:[]
+            Picture.Scene.draw scene canvas ~x:0 ~y:0 ~patches:[] ~prints:[]
+              ~rings:[]
               [ figure 2. 7 beneath; figure 1. 9 false ];
             (Canvas.pixels canvas).{0}
           in

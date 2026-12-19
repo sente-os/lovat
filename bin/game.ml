@@ -131,6 +131,8 @@ let look archive name =
   Ok { animation; pictures }
 
 let blast_look = "EXPLOS1"
+let flame_look = "FUEGO"
+let crater_look = "BOQUETET"
 
 let load ~folder ~mission =
   let* path = in_folder folder [ "WARGAME.DIR" ] in
@@ -162,7 +164,8 @@ let load ~folder ~mission =
         else
           let* look = look archive name in
           Ok (Looks.add name look looks))
-      (Ok Looks.empty) (blast_look :: names)
+      (Ok Looks.empty)
+      ([ blast_look; flame_look; crater_look ] @ names)
   in
   Ok
     ( {
@@ -311,14 +314,18 @@ let figure t (person : World.person) =
       ~angle:(Walk.angle person.one.walk) ~beneath (fun animation ->
         Play.Pose.of_person animation person)
 
-let blast t (blast : World.blast) =
-  drawn t blast_look ~at:blast.at ~angle:0. ~beneath:false (fun animation ->
+let burning t look (blast : World.blast) =
+  drawn t look ~at:blast.at ~angle:0. ~beneath:false (fun animation ->
       Option.bind (Animation.first animation) (fun sequence ->
           let part = blast.since /. Animation.ticks sequence in
           if part < 1. then
             let frames = float_of_int (Animation.frames sequence) in
             Some (sequence, Float.to_int (part *. frames))
           else None))
+
+let crater t at =
+  drawn t crater_look ~at ~angle:0. ~beneath:true (fun animation ->
+      Option.map (fun one -> (one, 0)) (Animation.find animation "GRANDE"))
 
 (* Whose face is at that place in the panel. *)
 let of_face t number =
@@ -854,5 +861,11 @@ let draw t canvas ~x ~y =
          (List.filter
             (fun (person : World.person) -> not person.indoors)
             (led t)))
-    (List.filter_map (figure t) (World.people t.world)
-    @ List.filter_map (blast t) (World.blasts t.world))
+    ~prints:
+      (List.map
+         (fun { World.foot; way; age } -> { Scene.foot; way; age })
+         (World.prints t.world))
+    (List.filter_map (crater t) (World.craters t.world)
+    @ List.filter_map (figure t) (World.people t.world)
+    @ List.filter_map (burning t flame_look) (World.flames t.world)
+    @ List.filter_map (burning t blast_look) (World.blasts t.world))

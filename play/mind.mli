@@ -26,6 +26,8 @@ type senses = {
   heard : Formats.Place.t option;  (** where a sound came from *)
   decoy : bool;  (** that is the player's decoy *)
   body : Formats.Place.t option;  (** a dead comrade he sees *)
+  print : (Formats.Place.t * float) option;
+      (** a footprint of theirs that is new to him, and the way it points *)
   hurt : bool;  (** he was hit *)
   way : [ `Going | `There | `Blocked ];  (** where his last {!act} took him *)
 }

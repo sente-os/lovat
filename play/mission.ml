@@ -23,7 +23,7 @@ type vehicle = {
   called : string;
 }
 
-and explosion = { shots : int; reach : float; harm : int }
+and explosion = { shots : int; burning : int; reach : float; harm : int }
 
 type role =
   | Commando
@@ -268,6 +268,7 @@ let vehicle items =
     in
     {
       shots = Float.to_int (Option.value shots ~default:30.);
+      burning = Float.to_int (number "TIEMPO" ~usual:48.);
       reach = number "RADIO" ~usual:100.;
       harm = Float.to_int (number "DANO" ~usual:0.);
     }

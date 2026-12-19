@@ -13,6 +13,7 @@ type senses = {
   heard : Place.t option;
   decoy : bool;
   body : Place.t option;
+  print : (Place.t * float) option;
   hurt : bool;
   way : [ `Going | `There | `Blocked ];
 }
@@ -29,7 +30,7 @@ type act =
   | Fire_at of int
 
 (* What drew him: a weaker thing never takes him from a stronger. *)
-type lure = Body | Sound | Decoy | Enemy
+type lure = Print | Body | Sound | Decoy | Enemy
 
 type phase =
   | On_round
@@ -79,6 +80,7 @@ let caught = 30.
 let side = 30
 let stare = 100
 let deafness = 15
+let beyond_print = 50.
 
 (* For how long one beside a decoy stares at it. *)
 let puzzled = 400
@@ -137,12 +139,16 @@ let nearest senses =
   | first :: _ -> Some first
   | [] -> None
 
-let strength = function Body -> 1 | Sound | Decoy -> 2 | Enemy -> 3
+let strength = function
+  | Print -> 1
+  | Body -> 2
+  | Sound | Decoy -> 3
+  | Enemy -> 4
 
 let busy_with = function
   | On_round | Returning -> 0
   | Going { lure; _ } | Looking { lure; _ } -> strength lure
-  | Turning _ | Aiming _ -> 4
+  | Turning _ | Aiming _ -> 5
 
 (* Goes there, or looks that way from where he is. *)
 let drawn t senses lure place =
@@ -196,17 +202,36 @@ let looks_round t lure =
   ( { t with phase = Looking { lure; left = side; next = [ 90.; 180.; 270. ] } },
     [ Stop; Face 0. ] )
 
+(* He walks on from a footprint the way it points. At his post he only looks
+   that way. That he walks, and does not run, is a guess. *)
+let follows_print t (at, angle) =
+  if t.leaves then
+    let turn = angle *. Float.pi /. 180. in
+    let place =
+      {
+        at with
+        Place.x = (at : Place.t).x +. (beyond_print *. cos turn);
+        y = at.y +. (beyond_print *. sin turn);
+      }
+    in
+    ({ t with phase = Going { lure = Print; place } }, [ Walk_to place ])
+  else
+    ( { t with phase = Looking { lure = Print; left = 125; next = [] } },
+      [ Stop; Face angle ] )
+
 (* With nobody in sight. *)
 let look_about t senses =
-  match (senses.heard, senses.body) with
-  | Some place, _ when t.deaf = 0 && strength Sound >= busy_with t.phase ->
+  match (senses.heard, senses.body, senses.print) with
+  | Some place, _, _ when t.deaf = 0 && strength Sound >= busy_with t.phase ->
       drawn { t with deaf = deafness } senses
         (if senses.decoy then Decoy else Sound)
         place
-  | _, Some place when (not t.wary) && busy_with t.phase = 0 ->
+  | _, Some place, _ when (not t.wary) && busy_with t.phase < strength Body ->
       let t, acts = drawn { t with wary = true } senses Body place in
       (t, Shout Body_found :: acts)
-  | (Some _ | None), _ -> (
+  | _, _, Some print when strength Print >= busy_with t.phase ->
+      follows_print t print
+  | (Some _ | None), _, _ -> (
       match t.phase with
       | On_round -> (t, [])
       | Returning -> (
@@ -226,7 +251,7 @@ let look_about t senses =
                       phase = Looking { lure; left = puzzled; next = [] };
                     },
                     [ Stop; Face (towards senses.at place) ] )
-              | Body | Sound | Enemy -> looks_round t lure)
+              | Body | Sound | Enemy | Print -> looks_round t lure)
           | `Blocked ->
               ( { t with phase = Looking { lure; left = stare; next = [] } },
                 [ Stop; Face (towards senses.at place) ] ))
@@ -238,7 +263,7 @@ let look_about t senses =
           let cry =
             match lure with
             | Body -> [ Shout Alarm ]
-            | Sound | Decoy | Enemy -> []
+            | Sound | Decoy | Enemy | Print -> []
           in
           ({ t with phase = Returning }, cry @ [ Resume ])
       | Turning _ | Aiming _ -> (t, []))
