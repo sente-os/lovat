@@ -169,7 +169,7 @@ let test_mission () =
            (fun (one : Play.Mission.one) ->
              match one.role with
              | Soldier { weapon = Nest; _ } -> Some one.animation
-             | Soldier _ | Commando | Barrel | Station _ | Boat _ | House _
+             | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _
              | Decoy | Scenery ->
                  None)
            ones);
@@ -221,7 +221,7 @@ let test_houses () =
              match one.role with
              | House { hides; building; box = left, top, width, height } ->
                  Some (hides, building, ((left, top), (width, height)))
-             | Soldier _ | Commando | Barrel | Station _ | Boat _ | Decoy
+             | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | Decoy
              | Scenery ->
                  None)
            ones)

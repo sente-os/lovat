@@ -149,13 +149,41 @@ and through any wall. After one, a soldier is deaf for 15 ticks.
 - Up, he does 2 a tick until his head is 15 over the edge, then 4, then 5 ticks
   over it. Down, he backs over it, then does 4 for the first 15, then 3.
 
-## The dinghy
+## Vehicles
 
-- The Marine alone rows, from the first place, straight at where he is sent: it
-  finds no way round. It goes at 4, and turns at 9.5 degrees a tick at most.
-- One gets out only while it lies still, on ground within 35 of its height: at
-  his own place's side first, then all round.
+`AcPilotaje` makes a thing one: `TIPOVEH` is `BALSA` on water, which the Marine
+alone rows, and `TIERRA` on land, which the Driver alone drives. `.INFO` lists
+its places, the first the driver's.
+
+- It goes at `NORMALVEL`, 5 unless said, and at `FASTVEL`, 10 unless said, after
+  a double click. `VELMAX` is only for one that nobody has sent anywhere.
+- It goes straight at where it is sent: it finds no way round, and gives up once
+  it has been stopped for 3 ticks.
+- Nobody gets out of one that goes. He steps out on ground within 35 of its
+  height, as far from its middle as he is wide and its furthest side is: at his
+  own place's side first, then all round.
+- The original lets a man out only by his photograph, which is all his knapsack
+  shows in a vehicle or a house. In ours a click on the ground also does, but
+  in a truck, where that is where to drive.
 - A soldier who sees one in it shoots at once.
+- Those in it are not seen if it lacks `AcVehDescubierto`. What would hit them
+  hits the vehicle then.
+
+**The dinghy** turns at 9.5 degrees a tick at most. Each of its sides is rowed at
+5 at most, so it is no faster after a double click.
+
+**The truck** turns a degree a tick for each unit of its speed, 10 at most.
+
+- Asked to turn by more it goes slower. That this is in proportion is a guess.
+- It goes backwards to what is more than `ANGREV` off, 110 in the first mission,
+  and further than half its size.
+- It goes where it fits: on no water, up a step of 12.3 at most, and down one of
+  20.5.
+- At 7.5 and more, the half of its two speeds, it runs over whoever is in its
+  way, and takes `FUERZA` from him, 150. Slower, he stops it. That a barrel or
+  another vehicle stops it at any speed is a guess.
+- It blows up of `IMPACTOS`: 30 shots, or one blast. All in it die, it takes 180
+  from all within 200, and its wreck stays.
 
 ## What explodes
 
@@ -304,7 +332,7 @@ next click.
 
 **The pointer** is an arrow, `C_FLECHA`, where a click does nothing on the
 map and over the panel; `C_TIERRA` where those who are led would walk,
-`C_AGUA` where they would row, and `C_USAR1` on a boat they would get into.
+`C_AGUA` where they would row, and `C_USAR1` on a vehicle they would get into.
 
 **The view begins** at the mission script's own `.XY`, on the map's picture.
 That this is its middle is a guess.
@@ -381,12 +409,10 @@ prisoner is among them, and patrols that should still be indoors may be.
 
 ## Not in the engine yet
 
-Of the first mission: the truck, footprints in the
-snow, folding the dinghy, the flames and the crater of an explosion.
+Of the first mission: footprints in the snow, folding the dinghy, the flames and the crater of an explosion.
 
 Of houses: the soldiers who come out of a barracks, prisons, the door's own
-picture where a map has one, and the photograph in the knapsack that brings a
-man out.
+picture where a map has one.
 
 Of the screen: several views at once (F2 to F7), the red mark that
 Shift-click leaves on the ground and whoever sees it is shown by, a face that

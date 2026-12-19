@@ -38,6 +38,7 @@ type t = {
   goal : Sprite.t option;
   portraits : Sprite.t array Pictures.t;
   things : thing Pictures.t;
+  photographs : thing Pictures.t;  (** by the men's names *)
   pointers : Wad.t;
   page : page option;
   notes : Canvas.t option;
@@ -204,6 +205,37 @@ let thing wads { wad; face; outline; palette; at = x, y; called = _ } =
       y;
     }
 
+let photograph = "IT_CARA"
+
+(* Each man's has a number of his own in its name, as [FOTO06.RLE]. *)
+let photograph_of wads man =
+  let wad = "CARAS/" ^ man in
+  let* pictures = wads (folder ^ wad ^ ".WAD") in
+  let* name =
+    Option.to_result
+      ~none:(wad ^ " has no photograph")
+      (List.find_opt
+         (fun name ->
+           String.length name = String.length "FOTO06.RLE"
+           && String.starts_with ~prefix:"FOTO" name)
+         (Wad.names pictures))
+  in
+  let* normal = picture wads ~wad name in
+  let outline =
+    Result.to_option (picture wads ~wad:"CARAS/COMUN" "M_FOTO.RLE")
+  in
+  let palette = "P_" ^ Filename.remove_extension name ^ ".PAL" in
+  let pressed =
+    Option.value ~default:normal (Wad.find_as pictures name ~palette)
+  in
+  Ok
+    {
+      normal = { face = normal; outline };
+      pressed = { face = pressed; outline };
+      x = 4;
+      y = -120;
+    }
+
 let bitmap file name =
   let* bytes = file name in
   Result.map_error
@@ -270,6 +302,14 @@ let load ~file (mission : Mission.t) =
         Result.map (fun faces -> (man, faces)) (portraits_of wads man))
       mission.knapsacks
   in
+  let photographs =
+    List.filter_map
+      (fun (man, _) ->
+        Option.map
+          (fun picture -> (man, picture))
+          (optional (photograph_of wads man)))
+      mission.knapsacks
+  in
   let kinds =
     List.sort_uniq String.compare
       (List.concat_map
@@ -332,6 +372,7 @@ let load ~file (mission : Mission.t) =
       goal;
       portraits = Pictures.of_list portraits;
       things = Pictures.of_list things;
+      photographs = Pictures.of_list photographs;
       pointers;
       page;
       notes;
@@ -342,6 +383,14 @@ let load ~file (mission : Mission.t) =
     }
 
 (* {1 The panel} *)
+
+(* The photograph is of whoever is led, as the first of several. *)
+let thing_of t ~leds kind =
+  if String.equal kind photograph then
+    match leds with
+    | (man : man) :: _ -> Pictures.find_opt man.name t.photographs
+    | [] -> None
+  else Pictures.find_opt kind t.things
 
 (* In the order of their knapsacks. *)
 let items t (mission : Mission.t) ~men =
@@ -359,9 +408,11 @@ let items t (mission : Mission.t) ~men =
         if List.exists (String.equal kind) kinds then kinds
         else kinds @ [ kind ]
       in
+      let kinds = List.fold_left once [] kinds @ [ photograph ] in
       List.filter
-        (fun kind -> Pictures.mem kind t.things && List.for_all (has kind) leds)
-        (List.fold_left once [] kinds)
+        (fun kind ->
+          Option.is_some (thing_of t ~leds kind) && List.for_all (has kind) leds)
+        kinds
 
 let portrait faces man =
   if man.alive then
@@ -454,12 +505,14 @@ let panel t (mission : Mission.t) ~men ~hand ~notebook:seen ~width ~height ~side
         | Some (Tool tool) -> String.equal tool kind
         | Some (Looking | Filming | Asking) | None -> false
       in
+      let leds = List.filter (fun man -> man.led) men in
       let item kind =
         Option.map
           (fun { normal; pressed; x; y } ->
             { Panel.button = (if in_hand kind then pressed else normal); x; y })
-          (Pictures.find_opt kind t.things)
+          (thing_of t ~leds kind)
       in
+
       let pictures =
         match hand with
         | Some Looking ->

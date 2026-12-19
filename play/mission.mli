@@ -5,9 +5,37 @@ type gait = Walking | Running | Crawling
 type weapon = Rifle | Pistol | Machine_gun | Nest  (** a gun that stands *)
 
 type seat = {
-  ahead : float;  (** of the boat's middle *)
+  ahead : float;  (** of the vehicle's middle *)
   aside : float;
   out : float;  (** the way one gets out, in degrees from ahead *)
+}
+
+(** What a vehicle takes up of the ground, from its middle. *)
+type outline =
+  | Round of float  (** that far each way *)
+  | Box of { ahead : float; behind : float; aside : float }
+
+type drive =
+  | Rowed  (** on water *)
+  | Driven of { reverses : float }
+      (** on land, and backwards to what is more than so many degrees off *)
+
+type vehicle = {
+  drive : drive;
+  speed : float;
+  fast : float;  (** after a double click *)
+  outline : outline;
+  covered : bool;  (** whoever is in it is not seen *)
+  crushes : int option;  (** the harm it does to whom it runs over *)
+  explodes : explosion option;  (** [None], where nothing harms it *)
+  seats : seat list;  (** the first is the driver's *)
+  called : string;  (** the key of its name, as [0CAM] *)
+}
+
+and explosion = {
+  shots : int;  (** that set it off; one blast does *)
+  reach : float;
+  harm : int;
 }
 
 type role =
@@ -25,11 +53,7 @@ type role =
       lasts : int;  (** ticks *)
       ruin : Formats.Volumes.swap list;  (** what the map becomes *)
     }  (** a building to blow up, which only an explosion does *)
-  | Boat of {
-      speed : float;
-      radius : float;
-      seats : seat list;  (** the first is the one who rows it *)
-    }
+  | Vehicle of vehicle
   | House of {
       hides : bool;
           (** the player's men can hide in it, as in no barracks or prison *)

@@ -298,11 +298,12 @@ let drawn t name ~at ~angle ~beneath choose =
     }
 
 let figure t (person : World.person) =
-  if person.indoors then None
+  if person.indoors || person.covered then None
   else
     let beneath =
       match person.one.role with
-      | Boat _ -> true
+      (* Whoever sits in it is drawn over it. *)
+      | Vehicle { covered; _ } -> not covered
       | Commando | Soldier _ -> not person.alive
       | Barrel | Station _ | House _ | Decoy | Scenery -> false
     in
@@ -422,7 +423,7 @@ let soldiers t =
       &&
       match person.one.role with
       | Soldier _ -> true
-      | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery ->
+      | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
           false)
     (World.people t.world)
 
@@ -553,7 +554,8 @@ let house_at t ~x ~y =
           if across >= 0 && across < width && down >= 0 && down < height then
             Some (person.number, hides)
           else None
-      | Commando | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery ->
+      | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | Decoy | Scenery
+        ->
           None)
     (World.people t.world)
 
@@ -561,7 +563,7 @@ type aim =
   | Man of int  (** of the player's, to be led *)
   | Target of { number : int; reached : bool }
       (** for what is in hand; a gun may not reach it *)
-  | Boat_at of int
+  | Vehicle_at of int
   | House_at of int
   | Ground_there
   | Nothing
@@ -576,7 +578,7 @@ let is_for kind (person : World.person) =
   | ("IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON"), (Soldier _ | Barrel) ->
       person.alive
   | ( _,
-      ( Commando | Soldier _ | Barrel | Station _ | Boat _ | House _ | Decoy
+      ( Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
       | Scenery ) ) ->
       false
 
@@ -607,7 +609,7 @@ let aim t ~x ~y =
   let otherwise next found =
     match found with Some _ -> found | None -> next ()
   in
-  (* Whoever sits in a boat is in the way of a click on it. *)
+  (* Whoever sits in a vehicle is in the way of a click on it. *)
   let boarding =
     List.exists (fun (person : World.person) -> not person.aboard) men
   in
@@ -617,14 +619,14 @@ let aim t ~x ~y =
       (first (fun person ->
            is_ours person && person.alive && not (boarding && person.aboard)))
   in
-  let boat () =
+  let vehicle () =
     if List.is_empty men then None
     else
       Option.map
-        (fun number -> Boat_at number)
+        (fun number -> Vehicle_at number)
         (first (fun person ->
              match person.one.role with
-             | Boat _ -> true
+             | Vehicle _ -> person.alive
              | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
              | Scenery ->
                  false))
@@ -639,7 +641,7 @@ let aim t ~x ~y =
       Option.bind (house_at t ~x ~y) (fun (number, hides) ->
           if hides then Some (House_at number) else None)
   in
-  let found = target |> otherwise man |> otherwise boat |> otherwise house in
+  let found = target |> otherwise man |> otherwise vehicle |> otherwise house in
   match found with
   | Some aim -> aim
   | None ->
@@ -673,8 +675,8 @@ let act t ~x ~y ~double ~too =
   | Man number -> choose t ~too number
   | Target { number; reached = _ } ->
       order (fun world n -> World.use world n ~on:number ~run:double) t
-  | Boat_at boat ->
-      order (fun world n -> World.embark world n ~boat ~run:double) t
+  | Vehicle_at vehicle ->
+      order (fun world n -> World.embark world n ~vehicle ~run:double) t
   | House_at house ->
       order (fun world n -> World.enter world n ~house ~run:double) t
   | Nothing -> t
@@ -718,9 +720,8 @@ let name_of t (person : World.person) =
     | Soldier { weapon = Nest; _ }, _ -> Some "0AMA"
     | Soldier { weapon = Rifle | Pistol | Machine_gun; _ }, _ -> Some "0SOL"
     | Barrel, _ -> Some "0BAR"
-    | Boat _, _ -> Some "0ZOD"
+    | Vehicle { called; _ }, _ -> Some called
     | Decoy, _ -> Some "0SEN"
-    | Scenery, "CAMION" -> Some "0CAM"
     | (Scenery | Station _ | House _), _ -> None
   in
   Option.bind key (Desk.text t.desk)
@@ -783,17 +784,18 @@ let aiming t ~x ~y =
         Some "C_MIRA2.RLE"
     | Some kind, Target { reached = false; _ } when is_gun kind ->
         Some "C_NMIRA2.RLE"
-    | Some kind, (Nothing | Boat_at _ | House_at _ | Ground_there | Target _)
+    | Some kind, (Nothing | Vehicle_at _ | House_at _ | Ground_there | Target _)
       when is_gun kind ->
         Some "C_MIRA1.RLE"
     | Some "IT_CUCHILLO", Target _ -> Some "C_FACA.RLE"
-    | Some "IT_CUCHILLO", (Nothing | Boat_at _ | House_at _ | Ground_there) ->
+    | Some "IT_CUCHILLO", (Nothing | Vehicle_at _ | House_at _ | Ground_there)
+      ->
         Some "C_NFACA.RLE"
     | Some "IT_BOTIQUIN", _ -> Some "C_MEDIC.RLE"
     | Some "IT_MANO", Target _ -> Some "C_MANO1.RLE"
-    | Some "IT_MANO", (Nothing | Boat_at _ | House_at _ | Ground_there) ->
+    | Some "IT_MANO", (Nothing | Vehicle_at _ | House_at _ | Ground_there) ->
         Some "C_NMANO.RLE"
-    | Some _, (Nothing | Boat_at _ | House_at _ | Ground_there | Target _) ->
+    | Some _, (Nothing | Vehicle_at _ | House_at _ | Ground_there | Target _) ->
         None
   in
   match Option.bind picture (named t ~middle:true) with
@@ -803,7 +805,7 @@ let aiming t ~x ~y =
         List.exists (fun (person : World.person) -> person.aboard) (led t)
       in
       match aim t ~x ~y with
-      | Boat_at _ | House_at _ -> named t ~middle:true "C_USAR1.RLE"
+      | Vehicle_at _ | House_at _ -> named t ~middle:true "C_USAR1.RLE"
       | Ground_there ->
           named t ~middle:false
             (if aboard then "C_AGUA.RLE" else "C_TIERRA.RLE")

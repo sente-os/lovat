@@ -20,7 +20,7 @@ let aiming = function
 let at_gun (person : World.person) =
   match person.one.role with
   | Mission.Soldier { weapon = Nest; _ } -> person.alive
-  | Soldier _ | Commando | Barrel | Station _ | Boat _ | House _ | Decoy
+  | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy
   | Scenery ->
       false
 
@@ -36,17 +36,25 @@ let of_person animation (person : World.person) =
     match (person.load, person.one.gait) with
     | Some Mission.Barrel, _ -> "LLEVABARRIL"
     | ( Some
-          (Commando | Soldier _ | Station _ | Boat _ | House _ | Decoy | Scenery),
+          ( Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy
+          | Scenery ),
         _ ) ->
         "LLEVARMUERTO"
     | None, Walking -> "ANDAR"
     | None, Running -> "CORRE"
     | None, Crawling -> "ARRASTRARSE"
   in
+  let wrecked =
+    match person.one.role with
+    | Vehicle _ -> not person.alive
+    | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Scenery ->
+        false
+  in
   let still () =
     let first_of sequence = (sequence, 0) in
     let here =
-      if at_gun person then [ "CANONERO" ]
+      if wrecked then [ "EXPLOTADO" ]
+      else if at_gun person then [ "CANONERO" ]
       else if person.aboard then [ "EMBARCADO" ]
       else if lies || Option.is_some person.load then [ steps ]
       else

@@ -5,6 +5,26 @@ type gait = Walking | Running | Crawling
 type weapon = Rifle | Pistol | Machine_gun | Nest
 type seat = { ahead : float; aside : float; out : float }
 
+type outline =
+  | Round of float
+  | Box of { ahead : float; behind : float; aside : float }
+
+type drive = Rowed | Driven of { reverses : float }
+
+type vehicle = {
+  drive : drive;
+  speed : float;
+  fast : float;
+  outline : outline;
+  covered : bool;
+  crushes : int option;
+  explodes : explosion option;
+  seats : seat list;
+  called : string;
+}
+
+and explosion = { shots : int; reach : float; harm : int }
+
 type role =
   | Commando
   | Soldier of {
@@ -20,7 +40,7 @@ type role =
       lasts : int;
       ruin : Formats.Volumes.swap list;
     }
-  | Boat of { speed : float; radius : float; seats : seat list }
+  | Vehicle of vehicle
   | House of {
       hides : bool;
       building : string option;
@@ -42,7 +62,8 @@ type one = {
 let ours one =
   match one.role with
   | Commando -> true
-  | Soldier _ | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery -> false
+  | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+      false
 
 type item = { kind : string; at_hand : bool }
 type notebook = { picture : string; scale : float; x : float; y : float }
@@ -186,7 +207,42 @@ let station fields =
       ruin = List.filter_map swap (lists fields "CAMBIATILES");
     }
 
-let boat items =
+(* Its outline is a ring, or corners round its middle. *)
+let outline items =
+  let ring =
+    match Script.anywhere items "R" with
+    | Some (Word word) -> float_of_string_opt word
+    | Some (List _) | None -> None
+  in
+  let corners =
+    match Script.anywhere items "VERT" with
+    | Some (List corners) ->
+        List.filter_map
+          (function
+            | Script.List [ Word x; Word y ] -> (
+                match (float_of_string_opt x, float_of_string_opt y) with
+                | Some x, Some y -> Some (x, y)
+                | Some _, None | None, (Some _ | None) -> None)
+            | List _ | Word _ -> None)
+          corners
+    | Some (Word _) | None -> []
+  in
+  let most of_corner =
+    List.fold_left
+      (fun far corner -> Float.max far (of_corner corner))
+      0. corners
+  in
+  match corners with
+  | [] -> Round (Option.value ring ~default:30.)
+  | _ :: _ ->
+      Box
+        {
+          ahead = most fst;
+          behind = most (fun (x, _) -> -.x);
+          aside = most (fun (_, y) -> Float.abs y);
+        }
+
+let vehicle items =
   let seat fields =
     Option.map
       (fun (at : Place.t) ->
@@ -202,20 +258,51 @@ let boat items =
     | Some (Word word) -> float_of_string_opt word
     | Some (List _) | None -> None
   in
-  match action items "ACPILOTAJE" with
-  | None -> None
-  | Some fields -> (
+  let explosion fields =
+    let number name ~usual =
+      Option.value (Script.number fields name) ~default:usual
+    in
+    let shots =
+      Option.bind (Script.list fields "IMPACTOS") (fun hits ->
+          Script.number hits "DISPARO")
+    in
+    {
+      shots = Float.to_int (Option.value shots ~default:30.);
+      reach = number "RADIO" ~usual:100.;
+      harm = Float.to_int (number "DANO" ~usual:0.);
+    }
+  in
+  let of_drive fields drive =
+    let number name ~usual =
+      Option.value (Script.number fields name) ~default:usual
+    in
+    let outline =
+      outline (Option.value (Script.list items "VOLCOLISION") ~default:[])
+    in
+    Vehicle
+      {
+        drive;
+        speed = number "NORMALVEL" ~usual:5.;
+        fast = number "FASTVEL" ~usual:10.;
+        outline;
+        covered = Option.is_none (action items "ACVEHDESCUBIERTO");
+        crushes =
+          (if number "ATROPELLA" ~usual:1. > 0. then
+             Some (Float.to_int (number "FUERZA" ~usual:0.))
+           else None);
+        explodes = Option.map explosion (action items "ACEXPLOTAVEH");
+        seats = List.filter_map seat (lists fields "INFO");
+        called = Option.value (Script.word items "TIP") ~default:"";
+      }
+  in
+  Option.bind (action items "ACPILOTAJE") (fun fields ->
       match
         Option.map String.uppercase_ascii (Script.word fields "TIPOVEH")
       with
-      | Some "BALSA" ->
-          Some
-            (Boat
-               {
-                 speed = Option.value (anywhere "VELMAX") ~default:4.;
-                 radius = Option.value (anywhere "R") ~default:30.;
-                 seats = List.filter_map seat (lists fields "INFO");
-               })
+      | Some "BALSA" -> Some (of_drive fields Rowed)
+      | Some "TIERRA" ->
+          let reverses = Option.value (anywhere "ANGREV") ~default:110. in
+          Some (of_drive fields (Driven { reverses }))
       | Some _ | None -> None)
 
 let house items fields =
@@ -284,7 +371,7 @@ let role items =
       | None, None -> (
           match action items "ACCASA" with
           | Some fields -> house items fields
-          | None -> Option.value (boat items) ~default:Scenery))
+          | None -> Option.value (vehicle items) ~default:Scenery))
 
 let eyes ~sight ~about =
   let usual = Watch.usual in
@@ -335,7 +422,8 @@ let thing items ~at =
     let watch =
       match role with
       | Commando -> None
-      | Soldier _ | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery ->
+      | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery
+        ->
           watch items ~name:(name_of items ~at)
     in
     {
@@ -352,7 +440,7 @@ let thing items ~at =
   | Some animation, _ -> Some (one animation)
   (* The map shows it. *)
   | None, (Station _ | House _) -> Some (one "")
-  | None, (Commando | Soldier _ | Barrel | Boat _ | Decoy | Scenery) -> None
+  | None, (Commando | Soldier _ | Barrel | Vehicle _ | Decoy | Scenery) -> None
 
 (* [$Angulo] in a macro is the [.Angulo] of the thing that uses it, or what the
    macro's own list of variables gives: [CAngulo.0] is a text, by its first

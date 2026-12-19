@@ -245,10 +245,16 @@ let test_end () =
 
 let dinghy =
   one ~name:"BALSA"
-    (Boat
+    (Vehicle
        {
-         speed = 4.;
-         radius = 30.;
+         drive = Rowed;
+         speed = 5.;
+         fast = 10.;
+         outline = Round 30.;
+         covered = false;
+         crushes = None;
+         explodes = None;
+         called = "1ZOD";
          seats =
            [
              { ahead = 15.; aside = 0.; out = 30. };
@@ -284,7 +290,7 @@ let test_boat () =
   let in_it =
     List.fold_left
       (fun world n ->
-        World.after 100. (World.embark world n ~boat:2 ~run:false))
+        World.after 100. (World.embark world n ~vehicle:2 ~run:false))
       began [ 0; 1 ]
   in
   Alcotest.(check (list bool))
@@ -303,6 +309,117 @@ let test_boat () =
     "both get out" [ false; false ]
     (List.map (aboard out) [ 0; 1 ]);
   Alcotest.(check bool) "and walk on" true ((at out 0).x > 330.)
+
+let truck =
+  one ~name:"CAMION"
+    (Vehicle
+       {
+         drive = Driven { reverses = 110. };
+         speed = 5.;
+         fast = 10.;
+         outline = Box { ahead = 70.; behind = 90.; aside = 30. };
+         covered = true;
+         crushes = Some 150;
+         explodes = Some { shots = 3; reach = 200.; harm = 180 };
+         seats =
+           [
+             { ahead = 35.; aside = -30.; out = 0. };
+             { ahead = 35.; aside = 30.; out = 0. };
+           ];
+         called = "0CAM";
+       })
+
+let photograph = Some "IT_CARA"
+let wide_field = ground ~side:300 (List.init 12 (fun _ -> field))
+
+(* One who can drive it, in it, and the other men who are there. *)
+let in_truck ?(ground = wide_field) others =
+  let driver = one ~name:"CONDUC" Commando 300. 250. in
+  let began =
+    world ~ground ([ driver; green_beret 300. 350.; truck 300. 300. ] @ others)
+  in
+  List.fold_left
+    (fun world n ->
+      World.after 60. (World.embark world n ~vehicle:2 ~run:false))
+    began [ 1; 0 ]
+
+let test_truck () =
+  let in_it = in_truck [] in
+  Alcotest.(check (list bool))
+    "both are in it" [ true; true ]
+    (List.map (aboard in_it) [ 0; 1 ]);
+  Alcotest.(check (list string))
+    "with his photograph at hand" [ "IT_CARA" ]
+    (match person in_it 0 with Some { things; _ } -> things | None -> []);
+  let go ?(who = 0) ?(run = false) world x y =
+    World.go world [ who ] ~run [ place x y ]
+  in
+  Alcotest.check near "only the driver drives" 300.
+    (at (World.after 50. (go ~who:1 in_it 800. 300.)) 2).x;
+  Alcotest.check near "at 5 a tick" 400.
+    (at (World.after 20. (go in_it 800. 300.)) 2).x;
+  Alcotest.check near "or at 10" 500.
+    (at (World.after 20. (go ~run:true in_it 800. 300.)) 2).x;
+  let there = World.after 200. (go in_it 800. 600.) in
+  Alcotest.(check bool)
+    "round a bend" true
+    (let there = at there 2 in
+     Float.hypot (there.x -. 800.) (there.y -. 600.) < 10.);
+  let back = World.after 10. (go in_it 110. 300.) in
+  Alcotest.check near "backwards" 250. (at back 2).x;
+  let moving = World.take back 1 photograph in
+  Alcotest.(check bool) "nobody jumps off it" true (aboard moving 1);
+  let out = World.after 1. (World.take there 1 photograph) in
+  Alcotest.(check (list bool))
+    "one gets out" [ true; false ]
+    (List.map (aboard out) [ 0; 1 ])
+
+let test_run_over () =
+  let in_it = in_truck [ soldier 600. 300. ] in
+  let go run =
+    World.after 80. (World.go in_it [ 0 ] ~run [ place 800. 300. ])
+  in
+  let alive world =
+    match person world 3 with Some { alive; _ } -> alive | None -> false
+  in
+  let slow = go false and fast = go true in
+  Alcotest.(check bool) "he stops it" true (alive slow && (at slow 2).x < 530.);
+  Alcotest.(check bool)
+    "or is run over" true
+    ((not (alive fast)) && (at fast 2).x > 780.);
+  (* A wall across the way. *)
+  let walled =
+    ground ~side:300
+      (List.init 12 (fun n -> if n mod 4 = 2 then ("0 0 80", 0, 384) else field))
+  in
+  let stopped =
+    World.after 80.
+      (World.go
+         (in_truck ~ground:walled [])
+         [ 0 ] ~run:false
+         [ place 1100. 300. ])
+  in
+  let x = (at stopped 2).x in
+  Alcotest.(check bool) "a wall stops it" true (x > 500. && x <= 530.)
+
+(* Three shots or one blast, and it goes with all who are in it. *)
+let test_wreck () =
+  let whole world number =
+    match person world number with Some { alive; _ } -> alive | None -> false
+  in
+  let shot = World.after 60. (in_truck [ soldier ~angle:180. 600. 300. ]) in
+  Alcotest.(check (list bool))
+    "shot at, with both in it" [ false; false; false ]
+    (List.map (whole shot) [ 0; 1; 2 ]);
+  let gunner = green_beret 300. 600. in
+  let began =
+    holding "IT_PISTOLA"
+      (world ~ground:wide_field [ gunner; barrel 300. 400.; truck 300. 300. ])
+  in
+  let after = World.after 20. (World.use began 0 ~on:1 ~run:false) in
+  Alcotest.(check bool) "a barrel wrecks it" false (whole after 2);
+  let tried = World.after 60. (World.embark after 0 ~vehicle:2 ~run:false) in
+  Alcotest.(check bool) "nobody gets into that" false (aboard tried 0)
 
 (* Its door at 250, 150. *)
 let house ?(hides = true) ?building () =
@@ -717,6 +834,9 @@ let () =
           case "stab" test_knife;
           case "carry" test_load;
           case "cross water" test_boat;
+          case "drive a truck" test_truck;
+          case "run people over" test_run_over;
+          case "wreck it" test_wreck;
           case "hide in a house" test_house;
           case "answer" test_said;
           case "in their own words" test_lines;

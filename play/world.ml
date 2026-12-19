@@ -50,10 +50,11 @@ type body = {
   hurt : bool;  (** hit since he last thought *)
   fuse : bool;  (** explodes in the next tick *)
   burns : int option;  (** for how many ticks its explosion has gone on *)
-  rides : (int * int) option;  (** a boat, and a seat of it from 0 *)
+  rides : (int * int) option;  (** a vehicle, and a seat of it from 0 *)
   legs : Ground.stage list;  (** what is left of a way over walls *)
   climbs : climb option;
-  stuck : int;  (** for how many ticks a boat has not got on *)
+  hurries : bool;  (** a vehicle that goes at its faster speed *)
+  stuck : int;  (** for how many ticks a vehicle has not got on *)
   before : Place.t;  (** where he was a tick ago *)
   things : string list;  (** at hand in his knapsack *)
   uses : int;  (** left of his first-aid kit *)
@@ -92,6 +93,7 @@ type person = {
   load : Mission.role option;
   aims_at : int option;
   aboard : bool;
+  covered : bool;
   indoors : bool;
   things : string list;
 }
@@ -107,7 +109,11 @@ let soldiers_life = 100
 
 let life_of (man : Mission.one) =
   match man.role with
-  | Soldier _ | Station _ | Boat _ | House _ | Decoy | Scenery -> soldiers_life
+  | Vehicle { explodes = Some { shots; _ }; _ } -> shots
+  | Soldier _ | Station _
+  | Vehicle { explodes = None; _ }
+  | House _ | Decoy | Scenery ->
+      soldiers_life
   | Barrel -> 1
   | Commando -> (
       match man.name with
@@ -116,21 +122,58 @@ let life_of (man : Mission.one) =
       | "CONDUC" | "ARTIFIC" -> 130
       | _ -> 100)
 
+(* How far it is from a vehicle's side; 0 and less on it. *)
+let off_side (vehicle : Mission.vehicle) ~at ~angle (place : Place.t) =
+  let x = place.x -. (at : Place.t).x and y = place.y -. at.y in
+  match vehicle.outline with
+  | Round radius -> Float.hypot x y -. radius
+  | Box { ahead; behind; aside } ->
+      let turn = angle *. Float.pi /. 180. in
+      let along = (x *. cos turn) +. (y *. sin turn) in
+      let across = Float.abs ((y *. cos turn) -. (x *. sin turn)) in
+      let past = Float.max (along -. ahead) (-.behind -. along) in
+      let beside = across -. aside in
+      if past > 0. && beside > 0. then Float.hypot past beside
+      else Float.max past beside
+
+(* Where one touches it, that way from its middle: ever nearer from far off. *)
+let at_side vehicle ~at ~angle ~towards:way =
+  let turn = way *. Float.pi /. 180. in
+  let rec nearer far left =
+    let spot =
+      {
+        at with
+        Place.x = (at : Place.t).x +. (far *. cos turn);
+        y = at.y +. (far *. sin turn);
+      }
+    in
+    let gap = off_side vehicle ~at ~angle spot -. wide in
+    if left = 0 || gap < 0.5 then spot else nearer (far -. gap) (left - 1)
+  in
+  nearer 250. 20
+
+(* How far its furthest side is from its middle. *)
+let girth (vehicle : Mission.vehicle) =
+  match vehicle.outline with
+  | Round radius -> radius
+  | Box { ahead; behind; aside } -> Float.hypot (Float.max ahead behind) aside
+
 let is_soldier body =
   match body.man.role with
   | Mission.Soldier _ -> true
-  | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery -> false
+  | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+      false
 
 let is_barrel body =
   match body.man.role with
   | Mission.Barrel -> true
-  | Commando | Soldier _ | Station _ | Boat _ | House _ | Decoy | Scenery ->
+  | Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
       false
 
 let is_decoy body =
   match body.man.role with
   | Mission.Decoy -> true
-  | Commando | Soldier _ | Barrel | Station _ | Boat _ | House _ | Scenery ->
+  | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Scenery ->
       false
 
 let is_ours body = Mission.ours body.man
@@ -159,7 +202,7 @@ let body_of ?(things = []) (man : Mission.one) =
       (match man.role with
       | Soldier { temper; leaves; weapon = _; patrol = _ } ->
           Some (Mind.make temper ~leaves)
-      | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery ->
+      | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
           None);
     round = None;
     bound = None;
@@ -179,6 +222,7 @@ let body_of ?(things = []) (man : Mission.one) =
     rides = None;
     legs = [];
     climbs = None;
+    hurries = false;
     stuck = 0;
     before = Walk.at man.walk;
     things;
@@ -286,23 +330,44 @@ let drop t n =
   | Some { carries = None; _ } | None -> t
 
 (* How one is hurt. What a barrel stands, by it. *)
-type harm = Bullet | Blade | Harpoon | Blast
+type harm = Bullet | Blade | Harpoon | Blast | Crushed
 
-let hit ?(indoors = false) t n ~damage harm =
+(* The vehicle whose roof is over him. *)
+let shelter t body =
+  Option.bind body.rides (fun (number, _) ->
+      match find t number with
+      | Some { man = { role = Vehicle { covered = true; _ }; _ }; _ } ->
+          Some number
+      | Some _ | None -> None)
+
+let rec hit ?(indoors = false) t n ~damage harm =
   match find t n with
+  (* What would hit him hits what he is in. *)
+  | Some body when (not indoors) && Option.is_some (shelter t body) ->
+      Option.fold (shelter t body) ~none:t ~some:(fun number ->
+          hit t number ~damage harm)
   | Some body when (outside body || (there body && indoors)) && not body.dead
     -> (
       match body.man.role with
-      | Boat _ | House _ | Decoy | Scenery -> t
+      | Vehicle { explodes = None; _ } | House _ | Decoy | Scenery -> t
+      | Vehicle { explodes = Some _; _ } -> (
+          match harm with
+          | Blast | Crushed ->
+              change t n (fun body -> { body with fuse = true })
+          | Bullet ->
+              change t n (fun body ->
+                  let life = Int.max 0 (body.life - 1) in
+                  { body with life; fuse = life = 0 })
+          | Blade | Harpoon -> t)
       | Station _ -> (
           match (harm, body.burns) with
           | Blast, None ->
               change t n (fun body -> { body with fuse = true; burns = Some 0 })
-          | Blast, Some _ | (Bullet | Blade | Harpoon), _ -> t)
+          | Blast, Some _ | (Bullet | Blade | Harpoon | Crushed), _ -> t)
       | Barrel -> (
           match harm with
           | Bullet | Blast -> change t n (fun body -> { body with fuse = true })
-          | Blade | Harpoon -> t)
+          | Blade | Harpoon | Crushed -> t)
       | Commando | Soldier _ ->
           let at = place body in
           let t = drop t n in
@@ -348,7 +413,7 @@ let hit ?(indoors = false) t n ~damage harm =
                    }))
               (match harm with
               | Blade -> "MUERCUCH"
-              | Bullet | Harpoon | Blast -> "MUERTE")
+              | Bullet | Harpoon | Blast | Crushed -> "MUERTE")
               at)
   | Some _ | None -> t
 
@@ -356,12 +421,24 @@ let tall body =
   match body.man.role with
   | Mission.Barrel -> 20.
   | (Commando | Soldier _) when body.dead || lying body -> 5.
-  | Commando | Soldier _ | Station _ | Boat _ | House _ | Decoy | Scenery -> 40.
+  | Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+      40.
+
+(* From its middle to the side that looks at a place. *)
+let width body ~from =
+  match body.man.role with
+  | Mission.Vehicle vehicle ->
+      let at = place body in
+      let angle = Walk.angle body.man.walk in
+      distance at from -. Float.max 0. (off_side vehicle ~at ~angle from)
+  | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Scenery ->
+      wide
 
 (* From a blast, which begins 40 up, to the top of one's nearest side. *)
 let reached t at body =
   let goal = place body in
   let far = distance at goal in
+  let wide = width body ~from:at in
   let goal =
     if far <= wide then at else towards goal ~angle:(facing goal at) ~far:wide
   in
@@ -377,7 +454,7 @@ let blast t n at ~radius ~damage =
     (fun other body t ->
       if
         other <> n && outside body
-        && distance at (place body) <= radius +. wide
+        && distance at (place body) <= radius +. width body ~from:at
         && reached t at body
       then hit t other ~damage Blast
       else t)
@@ -402,18 +479,35 @@ let bring_down t ~building =
             (fun t (n, _) -> hit t n ~indoors:true ~damage:20000 Blast)
             (change t house (fun body -> { body with gone = true }))
             (within t house)
-      | House _ | Commando | Soldier _ | Barrel | Station _ | Boat _ | Decoy
+      | House _ | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | Decoy
       | Scenery ->
           t)
     t.bodies t
+
+(* Everyone in it dies, and its wreck stays. *)
+let wreck t n =
+  let t =
+    People.fold
+      (fun rider (body : body) t ->
+        match body.rides with
+        | Some (its, _) when Int.equal its n && acts body ->
+            hit t rider ~indoors:true ~damage:20000 Blast
+        | Some _ | None -> t)
+      t.bodies t
+  in
+  change t n (fun body -> { body with dead = true; bound = None })
 
 let explode t n body =
   let at = place body in
   let t = change t n (fun body -> { body with fuse = false }) in
   match body.man.role with
-  | Mission.Station { radius; damage; _ } ->
+  | Mission.Vehicle { explodes = Some { reach; harm; _ }; _ } ->
+      blast (wreck t n) n at ~radius:reach ~damage:harm
+  | Station { radius; damage; _ } ->
       blast (bring_down t ~building:body.man.name) n at ~radius ~damage
-  | Barrel | Commando | Soldier _ | Boat _ | House _ | Decoy | Scenery ->
+  | Barrel | Commando | Soldier _
+  | Vehicle { explodes = None; _ }
+  | House _ | Decoy | Scenery ->
       blast
         (change t n (fun body -> { body with gone = true }))
         n at ~radius:100. ~damage:20000
@@ -523,36 +617,42 @@ let walk t numbers ~run places =
           { body with man; errand = None; legs = legs_to t body places }))
     t men told
 
-(* {2 In a boat} *)
+(* {2 In a vehicle} *)
 
-let riders t boat =
+let riders t vehicle =
   List.filter_map
     (fun (n, body) ->
       match body.rides with
-      | Some (its, seat) when Int.equal its boat && acts body -> Some (n, seat)
+      | Some (its, seat) when Int.equal its vehicle && acts body ->
+          Some (n, seat)
       | Some _ | None -> None)
     (People.bindings t.bodies)
 
-(* The marine alone can row. *)
-let rows body = String.equal body.man.name "LANCHERO"
+(* The marine alone rows, and the driver alone drives. *)
+let can_drive body (vehicle : Mission.vehicle) =
+  match vehicle.drive with
+  | Rowed -> String.equal body.man.name "LANCHERO"
+  | Driven _ -> String.equal body.man.name "CONDUC"
 
-let rower t boat =
+let driver t number vehicle =
   List.find_map
     (fun (n, seat) ->
       match find t n with
-      | Some body when seat = 0 && rows body -> Some n
+      | Some body when seat = 0 && can_drive body vehicle -> Some n
       | Some _ | None -> None)
-    (riders t boat)
+    (riders t number)
 
-let seated (boat : body) (seat : Mission.seat) =
-  let angle = Walk.angle boat.man.walk in
-  let at = towards (place boat) ~angle ~far:seat.ahead in
+let seated (its : body) (seat : Mission.seat) =
+  let angle = Walk.angle its.man.walk in
+  let at = towards (place its) ~angle ~far:seat.ahead in
   Walk.standing (towards at ~angle:(angle +. 90.) ~far:seat.aside) ~angle
 
-(* One who can row sits first, and whoever sat there moves. *)
-let board t n ~boat:number =
+(* One who can drive it sits first, and whoever sat there moves. *)
+let board t n ~vehicle:number =
   match (find t n, find t number) with
-  | Some body, Some ({ man = { role = Boat { seats; _ }; _ }; _ } as boat) -> (
+  | Some body, Some ({ man = { role = Vehicle vehicle; _ }; _ } as its)
+    when acts its -> (
+      let seats = vehicle.seats in
       let taken = List.map snd (riders t number) in
       let free =
         List.filter
@@ -565,13 +665,13 @@ let board t n ~boat:number =
         | Some where ->
             change t n (fun body ->
                 let man =
-                  { body.man with gait = Walking; walk = seated boat where }
+                  { body.man with gait = Walking; walk = seated its where }
                 in
                 { body with man; rides = Some (number, seat); errand = None })
       in
-      match (free, rower t number) with
+      match (free, driver t number vehicle) with
       | [], _ -> t
-      | free, None when rows body -> (
+      | free, None when can_drive body vehicle -> (
           match List.find_opt (fun (_, seat) -> seat = 0) (riders t number) with
           | Some (first, _) ->
               let last = List.fold_left Int.max 0 free in
@@ -582,9 +682,11 @@ let board t n ~boat:number =
           sit t n (match later with seat :: _ -> seat | [] -> 0))
   | _, _ -> t
 
-(* Where he can get out of it: his seat's own way first, then all round. *)
-let ashore t body boat (seat : Mission.seat) ~radius ~towards:goals =
-  let from = place boat and ahead = Walk.angle boat.man.walk in
+(* Where he can get out of it, on the way to one of those places if there are
+   any: his seat's own way first, then all round. *)
+let ashore t body its vehicle (seat : Mission.seat) ~towards:goals =
+  let from = place its and ahead = Walk.angle its.man.walk in
+  let radius = girth vehicle in
   let out angle =
     let spot = towards from ~angle ~far:((2. *. wide) +. radius) in
     Option.bind (Ground.stands t.ground spot ~step:35.) (fun spot ->
@@ -593,39 +695,56 @@ let ashore t body boat (seat : Mission.seat) ~radius ~towards:goals =
           distance spot goal <= 1.
           || Option.is_some (Ground.way t.ground ~from:spot goal)
         in
-        if List.exists there goals then Some man else None)
+        if List.is_empty goals || List.exists there goals then Some man
+        else None)
   in
   List.find_map
     (fun n -> out (ahead +. seat.out +. (3. *. float_of_int n)))
     (List.init 120 Fun.id)
 
-let sail t boat at =
-  change t boat (fun body -> { body with bound = Some at; stuck = 0 })
+let set_out t number at ~run =
+  change t number (fun body ->
+      { body with bound = Some at; hurries = run; stuck = 0 })
 
-(* In a boat that lies still he gets out, if he can walk on from there. The
-   one who rows takes it there otherwise. *)
-let go_by_boat t n ~run ~water places =
-  match find t n with
-  | Some ({ rides = Some (number, seat); _ } as body) -> (
+let vehicle_of t body =
+  Option.bind body.rides (fun (number, seat) ->
       match find t number with
-      | Some ({ man = { role = Boat { seats; radius; _ }; _ }; _ } as boat) -> (
-          let out =
-            match (boat.bound, List.nth_opt seats seat) with
-            | None, Some seat -> ashore t body boat seat ~radius ~towards:places
-            | Some _, _ | None, None -> None
-          in
-          match (out, water, places) with
-          | Some man, _, _ ->
-              walk
-                (change t n (fun body -> { body with man; rides = None }))
-                [ n ] ~run places
-          | None, Some at, _ | None, None, at :: _ ->
-              if Option.equal Int.equal (rower t number) (Some n) then
-                sail t number at
-              else t
-          | None, None, [] -> t)
-      | Some _ | None -> t)
-  | Some _ | None -> t
+      | Some ({ man = { role = Vehicle vehicle; _ }; _ } as its) ->
+          Option.map
+            (fun seat -> (number, its, vehicle, seat))
+            (List.nth_opt vehicle.seats seat)
+      | Some _ | None -> None)
+
+(* None gets out of one that goes. *)
+let get_out t n ~towards =
+  match find t n with
+  | None -> None
+  | Some body -> (
+      match vehicle_of t body with
+      | Some (_, ({ bound = None; _ } as its), vehicle, seat) ->
+          Option.map
+            (fun man ->
+              change t n (fun body -> { body with man; rides = None }))
+            (ashore t body its vehicle seat ~towards)
+      | Some (_, { bound = Some _; _ }, _, _) | None -> None)
+
+(* Out of a boat he gets where he can walk on from there, unless he is to row
+   it. On land a click is for whoever drives. *)
+let go_by_vehicle t n ~run ~water places =
+  match Option.bind (find t n) (vehicle_of t) with
+  | None -> t
+  | Some (number, _, vehicle, _) -> (
+      let out =
+        match (vehicle.drive, places) with
+        | Rowed, _ :: _ -> get_out t n ~towards:places
+        | Rowed, [] | Driven _, _ -> None
+      in
+      match (out, Option.to_list water @ places) with
+      | Some t, _ -> walk t [ n ] ~run places
+      | None, at :: _
+        when Option.equal Int.equal (driver t number vehicle) (Some n) ->
+          set_out t number at ~run
+      | None, _ -> t)
 
 (* On a wall he goes on to its end first, and from there. *)
 let go_from_wall t n places =
@@ -736,7 +855,7 @@ let sent t numbers ~run ~water places =
   let aboard, afoot = List.partition rides numbers in
   let aboard = List.filter (fun n -> Option.is_some (ours t n)) aboard in
   List.fold_left
-    (fun t n -> go_by_boat t n ~run ~water places)
+    (fun t n -> go_by_vehicle t n ~run ~water places)
     (walk t afoot ~run places) aboard
 
 (* Whether he is on his way, or there already. *)
@@ -746,9 +865,9 @@ let obeys t n ~water places =
   | Some body -> (
       match (body.indoors, body.rides) with
       | Some stay, _ -> Option.is_some stay.out
-      | None, Some (boat, _) -> (
-          match find t boat with
-          | Some boat -> Option.is_some boat.bound
+      | None, Some (vehicle, _) -> (
+          match find t vehicle with
+          | Some vehicle -> Option.is_some vehicle.bound
           | None -> false)
       | None, None ->
           Walk.moving body.man.walk
@@ -846,60 +965,168 @@ let climb_on t n body =
           })
   | None, [] -> t
 
-let float_on t n (body : body) =
-  match (body.man.role, body.bound, rower t n) with
-  | Mission.Boat { speed; _ }, Some bound, Some _ ->
+let off_by angle = angle -. (360. *. Float.round (angle /. 360.))
+
+(* Its two sides are rowed apart, neither faster than 5. *)
+let row ~from ~ahead ~speed bound =
+  let far = distance from bound in
+  let off = off_by (facing from bound -. ahead) in
+  let back = Float.abs off > 135. && far < 120. in
+  let off = if back then off_by (off +. 180.) else off in
+  let more = 30. *. Float.abs off *. Float.pi /. 180. in
+  let part = Float.min 1. (5. /. (speed +. more)) in
+  let on = if back then -.speed *. part else speed *. part in
+  (towards from ~angle:ahead ~far:on, ahead +. (off *. part), Float.abs off)
+
+(* A degree a tick for each unit of its speed, and 10 at most: asked for more it
+   goes the slower. That this is in proportion to the angle is a guess. *)
+let drive (vehicle : Mission.vehicle) ~reverses ~from ~ahead ~speed bound =
+  let far = distance from bound in
+  let off = off_by (facing from bound -. ahead) in
+  let back = Float.abs off > reverses && far > girth vehicle /. 2. in
+  let off = if back then off_by (off +. 180.) else off in
+  let most = Float.min 10. speed in
+  let turn = Float.max (-.most) (Float.min most off) in
+  let part = Float.min 1. (most /. Float.max 0.01 (Float.abs off)) in
+  let on = if back then -.speed *. part else speed *. part in
+  let angle = ahead +. turn in
+  (towards from ~angle ~far:on, angle, 0.)
+
+(* Its corners and the middles of its sides. *)
+let edges (vehicle : Mission.vehicle) ~angle at =
+  match vehicle.outline with
+  | Round _ -> [ at ]
+  | Box { ahead; behind; aside } ->
+      List.concat_map
+        (fun far ->
+          let at = towards at ~angle ~far in
+          List.map
+            (fun far -> towards at ~angle:(angle +. 90.) ~far)
+            [ -.aside; aside ])
+        [ ahead; 0.; -.behind ]
+
+(* Where it is then, if it fits there. It climbs steps of three tenths of its
+   height, and goes down steps of half of it. *)
+let fits t (vehicle : Mission.vehicle) ~angle (at : Place.t) =
+  match vehicle.drive with
+  | Rowed -> if Ground.afloat t.ground at then Some at else None
+  | Driven _ ->
+      let lands from (at : Place.t) =
+        match Ground.stands t.ground { at with z = from } ~step:20.5 with
+        | Some there
+          when there.z -. from <= 12.3 && not (Ground.afloat t.ground there) ->
+            Some there
+        | Some _ | None -> None
+      in
+      Option.bind (lands at.z at) (fun (at : Place.t) ->
+          if
+            List.for_all
+              (fun edge -> Option.is_some (lands at.z edge))
+              (edges vehicle ~angle at)
+          then Some at
+          else None)
+
+(* Who stands in its way, there. *)
+let in_the_way t n (vehicle : Mission.vehicle) ~angle at =
+  List.filter_map
+    (fun (other, (body : body)) ->
+      let solid =
+        match body.man.role with
+        | Mission.Commando | Soldier _ | Barrel -> acts body
+        | Vehicle _ -> other <> n
+        | Station _ | House _ | Decoy | Scenery -> false
+      in
+      if
+        solid && outside body && Option.is_none body.rides
+        && Float.abs ((place body).z -. (at : Place.t).z) < 40.
+        && off_side vehicle ~at ~angle (place body) < width body ~from:at
+      then Some (other, body)
+      else None)
+    (People.bindings t.bodies)
+
+(* Run over, at more than the half of its two speeds; else they stop it. *)
+let run_over t (vehicle : Mission.vehicle) ~speed others =
+  match vehicle.crushes with
+  | Some damage when speed >= (vehicle.speed +. vehicle.fast) /. 2. ->
+      let soft, hard =
+        List.partition
+          (fun (_, (body : body)) ->
+            match body.man.role with
+            | Commando | Soldier _ -> true
+            | Barrel | Vehicle _ | Station _ | House _ | Decoy | Scenery ->
+                false)
+          others
+      in
+      ( List.fold_left (fun t (other, _) -> hit t other ~damage Crushed) t soft,
+        List.is_empty hard )
+  | Some _ | None -> (t, List.is_empty others)
+
+(* How long the sound of its engine is. *)
+let engine = 30
+
+let travel t n (body : body) =
+  match (body.man.role, body.bound) with
+  | Mission.Vehicle vehicle, Some bound when Option.is_some (driver t n vehicle)
+    -> (
+      let speed = if body.hurries then vehicle.fast else vehicle.speed in
       let from = place body in
       let far = distance from bound in
       if far *. far < (speed *. speed) +. 64. then
         change t n (fun body -> { body with bound = None })
       else
         let ahead = Walk.angle body.man.walk in
-        let round angle = angle -. (360. *. Float.round (angle /. 360.)) in
-        let off = round (facing from bound -. ahead) in
-        let back = Float.abs off > 135. && far < 120. in
-        let off = if back then round (off +. 180.) else off in
-        (* Its two sides are rowed apart, neither faster than 5. *)
-        let more = 30. *. Float.abs off *. Float.pi /. 180. in
-        let part = Float.min 1. (5. /. (speed +. more)) in
-        let far = if back then -.speed *. part else speed *. part in
-        let next = towards from ~angle:ahead ~far in
-        let angle = ahead +. (off *. part) in
-        let gets_on = Ground.afloat t.ground next in
-        change t n (fun body ->
-            let stuck = if gets_on then 0 else body.stuck + 1 in
-            {
-              body with
-              man =
+        let next, angle, to_turn =
+          match vehicle.drive with
+          | Rowed -> row ~from ~ahead ~speed bound
+          | Driven { reverses } ->
+              drive vehicle ~reverses ~from ~ahead ~speed bound
+        in
+        let t =
+          match vehicle.drive with
+          | Driven _ when t.clock mod engine = 0 -> cue t "CAMION" from
+          | Driven _ | Rowed -> t
+        in
+        (* What it stands against already does not hold it there. *)
+        let held = in_the_way t n vehicle ~angle:ahead from in
+        let t, free =
+          run_over t vehicle ~speed
+            (List.filter
+               (fun (other, _) ->
+                 not (List.exists (fun (was, _) -> Int.equal was other) held))
+               (in_the_way t n vehicle ~angle next))
+        in
+        match (free, fits t vehicle ~angle next) with
+        | true, Some next ->
+            change t n (fun body ->
+                let walk = Walk.standing next ~angle in
+                { body with man = { body.man with walk }; stuck = 0 })
+        | true, None | false, (Some _ | None) ->
+            change t n (fun body ->
+                let stuck = body.stuck + 1 in
+                let angle =
+                  match vehicle.drive with Rowed -> angle | Driven _ -> ahead
+                in
                 {
-                  body.man with
-                  walk = Walk.standing (if gets_on then next else from) ~angle;
-                };
-              stuck;
-              (* It turns on the spot for as long as it has to. *)
-              bound =
-                (if stuck >= 3 && Float.abs off < 30. then None else Some bound);
-            })
-  | _, Some _, None -> (
-      match body.man.role with
-      | Boat _ -> change t n (fun body -> { body with bound = None })
-      | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Scenery ->
-          t)
-  | _, _, _ -> t
+                  body with
+                  man = { body.man with walk = Walk.standing from ~angle };
+                  stuck;
+                  (* A boat turns on the spot for as long as it has to. *)
+                  bound =
+                    (if stuck >= 3 && to_turn < 30. then None else Some bound);
+                }))
+  | Vehicle _, Some _ -> change t n (fun body -> { body with bound = None })
+  | ( ( Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+      | Scenery ),
+      _ ) ->
+      t
 
 (* Whoever is in it goes where it goes. *)
 let carry_along t n body =
-  match body.rides with
+  match vehicle_of t body with
   | None -> t
-  | Some (number, seat) -> (
-      match find t number with
-      | Some ({ man = { role = Boat { seats; _ }; _ }; _ } as boat) -> (
-          match List.nth_opt seats seat with
-          | Some seat ->
-              change t n (fun body ->
-                  { body with man = { body.man with walk = seated boat seat } })
-          | None -> t)
-      | Some _ | None -> t)
+  | Some (_, its, _, seat) ->
+      change t n (fun body ->
+          { body with man = { body.man with walk = seated its seat } })
 
 let on_ours t n f =
   match ours t n with Some _ -> say (change t n f) n Voice.Does | None -> t
@@ -917,6 +1144,7 @@ let decoy_off = "IT_ACTSENUELOOFF"
 let decoy_on = "IT_ACTSENUELOON"
 let camouflage = "IT_CAMUFLARSE"
 let diving_gear = "IT_TRAJEBUZO"
+let photograph = "IT_CARA"
 let first_aid = "IT_BOTIQUIN"
 let has (body : body) thing = List.exists (String.equal thing) body.things
 
@@ -1002,7 +1230,12 @@ let come_out t n body =
 let at_once t n (body : body) thing =
   let is it = String.equal thing it && has body it in
   let does t = Some (say t n Voice.Does) in
-  if is decoy then does (leave_decoy t n body)
+  if String.equal thing photograph then
+    match (body.indoors, get_out t n ~towards:[]) with
+    | Some _, _ -> does (order_out t [ n ] ~run:false [])
+    | None, Some t -> does t
+    | None, None -> Some (refuse t n)
+  else if is decoy then does (leave_decoy t n body)
   else if is decoy_off then does (turn_decoy t n ~on:true)
   else if is decoy_on then does (turn_decoy t n ~on:false)
   else if is camouflage then
@@ -1012,7 +1245,8 @@ let at_once t n (body : body) thing =
        else refuse t n)
   else if is diving_gear then
     Some
-      (if in_water t body && Option.is_none body.rides then
+      (if in_water t body && Option.is_none (shelter t body) then
+         let t = change t n (fun body -> { body with rides = None }) in
          say (hide t n `Water) n Voice.Does
        else refuse t n)
   else None
@@ -1176,22 +1410,22 @@ let use t n ~on ~run =
           else t)
   | _, _ -> t
 
-let embark t n ~boat ~run =
-  match (ours t n, find t boat) with
-  | None, Some ({ man = { role = Boat _; _ }; _ } as its) when dives t n ->
+let embark t n ~vehicle ~run =
+  match (ours t n, find t vehicle) with
+  | None, Some ({ man = { role = Vehicle _; _ }; _ } as its) when dives t n ->
       change t n (fun body ->
           {
             body with
-            errand = Some (Board, boat, false);
+            errand = Some (Board, vehicle, false);
             bound = Some (place its);
           })
-  | Some { rides = None; _ }, Some { man = { role = Boat _; _ }; _ } ->
+  | Some { rides = None; _ }, Some { man = { role = Vehicle _; _ }; _ } ->
       answer
         (change t n (fun body ->
              {
                body with
                legs = [];
-               errand = Some (Board, boat, run);
+               errand = Some (Board, vehicle, run);
                bound = None;
              }))
         n ~run Voice.Does
@@ -1211,30 +1445,33 @@ let on_errand t n body =
             | Stab -> acts target
             | Lift -> can_lift body target
             | Heal -> wounded target
-            | Board | Enter -> there target
+            | Board -> there target && acts target
+            | Enter -> there target
           in
           let reached =
             match (errand, target.man.role) with
-            | Board, Boat { radius; _ } ->
-                distance from at <= radius +. wide +. 2.
+            | Board, Vehicle vehicle ->
+                let angle = Walk.angle target.man.walk in
+                off_side vehicle ~at ~angle from <= wide +. 2.
             | Enter, _ -> distance from at <= touching
             | (Stab | Lift | Board | Heal), _ ->
                 distance from at <= touching && Float.abs (from.z -. at.z) < 1.
           in
-          (* A boat may lie where he can't walk. *)
+          (* He can't walk to the middle of one, nor on water. *)
           let nearest (a : Place.t) b =
             Float.compare (distance from a) (distance from b)
           in
           let goals =
             match target.man.role with
             | House _ -> List.sort nearest (doorsteps t target)
-            | Boat { radius; _ } ->
+            | Vehicle vehicle ->
+                let its = Walk.angle target.man.walk in
                 List.sort nearest
                   (List.filter_map
                      (fun n ->
                        let angle = 15. *. float_of_int n in
                        Ground.stands t.ground ~step:35.
-                         (towards at ~angle ~far:(radius +. wide)))
+                         (at_side vehicle ~at ~angle:its ~towards:angle))
                      (List.init 24 Fun.id))
             | Commando | Soldier _ | Barrel | Station _ | Decoy | Scenery ->
                 [ at ]
@@ -1251,7 +1488,7 @@ let on_errand t n body =
               if Walk.moving body.man.walk then
                 change t n (standing ~angle:(facing from at))
               else t
-          | true, Board when reached -> board t n ~boat:whom
+          | true, Board when reached -> board t n ~vehicle:whom
           | true, Stab when reached ->
               change (cue t "CUCHI" from) n (fun body ->
                   {
@@ -1303,11 +1540,13 @@ let dive_on t n body =
         | Some (Board, number, _) ->
             Option.bind (find t number) (fun boat ->
                 match boat.man.role with
-                | Boat { radius; _ }
-                  when distance from (place boat) <= radius +. wide +. 2. ->
+                | Vehicle vehicle
+                  when off_side vehicle ~at:(place boat)
+                         ~angle:(Walk.angle boat.man.walk) from
+                       <= wide +. 2. ->
                     Some number
-                | Boat _ | Commando | Soldier _ | Barrel | Station _ | House _
-                | Decoy | Scenery ->
+                | Vehicle _ | Commando | Soldier _ | Barrel | Station _
+                | House _ | Decoy | Scenery ->
                     None)
         | Some ((Stab | Lift | Heal | Enter), _, _) | None -> None
       in
@@ -1316,7 +1555,7 @@ let dive_on t n body =
           board
             (change t n (fun body ->
                  { body with cover = None; doing = None; bound = None }))
-            n ~boat
+            n ~vehicle:boat
       | None ->
           let angle = facing from bound in
           let far = Float.min diving (distance from bound) in
@@ -1427,6 +1666,10 @@ let fire t n ~at:target =
               { body with burst = Some (nest_burst aimed ~at) }))
   | _, _ -> t
 
+(* One of the player's men is in it. *)
+let taken t vehicle =
+  List.exists (fun (n, _) -> Option.is_some (ours t n)) (riders t vehicle)
+
 (* One bullet of a burst, which goes across his aim from one side to the other.
    Each is as wide as 5 to each side, and lands up to 5 off, each way. *)
 let burst t n body ({ aim; shots; left; arc; every = _ } as rest) =
@@ -1453,8 +1696,9 @@ let burst t n body ({ aim; shots; left; arc; every = _ } as rest) =
     (fun other body t ->
       if
         outside body && acts body
-        && (is_ours body || is_barrel body)
-        && distance lands (place body) <= wide +. 5.
+        && (is_ours body || is_barrel body || taken t other)
+        && Option.is_none (shelter t body)
+        && distance lands (place body) <= width body ~from:lands +. 5.
         && Ground.clear t.ground ~from (place body)
       then hit t other ~damage:30 Bullet
       else t)
@@ -1487,7 +1731,8 @@ let act n t (act : Mind.act) =
 let patrol body =
   match body.man.role with
   | Mission.Soldier { patrol; _ } -> patrol
-  | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery -> None
+  | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+      None
 
 let mates body other =
   match (patrol body, patrol other) with
@@ -1671,8 +1916,8 @@ let saw_enter sights t n ~house =
           match body.man.role with
           | Mission.Soldier { leaves = true; _ } when acts body && saw other ->
               { body with follows = Some house }
-          | Soldier _ | Commando | Barrel | Station _ | Boat _ | House _ | Decoy
-          | Scenery ->
+          | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _
+          | Decoy | Scenery ->
               body)
         t.bodies;
   }
@@ -1829,7 +2074,7 @@ let burn t n body =
   | Mission.Station { lasts; _ }, Some burnt ->
       change t n (fun body ->
           { body with burns = Some (burnt + 1); gone = burnt + 1 >= lasts })
-  | ( ( Station _ | Commando | Soldier _ | Barrel | Boat _ | House _ | Decoy
+  | ( ( Station _ | Commando | Soldier _ | Barrel | Vehicle _ | House _ | Decoy
       | Scenery ),
       _ ) ->
       t
@@ -1857,8 +2102,8 @@ let ruins t =
     (fun _ body ruins ->
       match (body.man.role, body.burns) with
       | Mission.Station { ruin; _ }, Some burnt when burnt >= 4 -> ruin @ ruins
-      | ( ( Station _ | Commando | Soldier _ | Barrel | Boat _ | House _ | Decoy
-          | Scenery ),
+      | ( ( Station _ | Commando | Soldier _ | Barrel | Vehicle _ | House _
+          | Decoy | Scenery ),
           _ ) ->
           ruins)
     t.bodies []
@@ -1866,7 +2111,7 @@ let ruins t =
 let mans_nest body =
   match body.man.role with
   | Mission.Soldier { weapon = Nest; _ } -> acts body
-  | Soldier _ | Commando | Barrel | Station _ | Boat _ | House _ | Decoy
+  | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy
   | Scenery ->
       false
 
@@ -1945,7 +2190,7 @@ let tick t =
   let t = each (with_acting sound_on) t in
   let t = each (with_acting dive_on) t in
   let t = each (with_acting (hide_on sights)) t in
-  let t = each (with_acting float_on) t in
+  let t = each (with_acting travel) t in
   let t = each (with_acting climb_on) t in
   let t = each (with_acting carry_along) t in
   let t = judge (unmark (each (with_acting burn) t)) in
@@ -1997,6 +2242,20 @@ let cues t = t.heard
 let said t = t.said
 let blasts t = t.blasts
 
+let at_hand t (body : body) =
+  match (body.indoors, vehicle_of t body) with
+  | None, None -> body.things
+  | Some _, _ -> [ photograph ]
+  | None, Some (_, _, vehicle, _) ->
+      (* He can dive from a small boat. *)
+      let dives (vehicle : Mission.vehicle) =
+        match vehicle.drive with Rowed -> true | Driven _ -> false
+      in
+      photograph
+      :: List.filter
+           (fun thing -> dives vehicle && String.equal thing diving_gear)
+           body.things
+
 let people t =
   List.filter_map
     (fun (number, body) ->
@@ -2009,8 +2268,9 @@ let people t =
             alive = not body.dead;
             aims_at = Option.bind body.mind Mind.aiming_at;
             aboard = Option.is_some body.rides;
+            covered = Option.is_some (shelter t body);
             indoors = Option.is_some body.indoors;
-            things = body.things;
+            things = at_hand t body;
             move = body.doing;
             tool = body.held;
             load =
