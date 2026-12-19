@@ -268,7 +268,9 @@ let prints_last = 500
 (* Not on foot, his are only those of what he drives. *)
 let leave_prints (t : State.t) n (body : State.body) =
   let at = State.place body in
-  let far = State.distance body.trod at in
+  (* His steps can add up to just the distance between two prints, less or more
+     a last digit, which is not the same on every processor. *)
+  let far = State.distance body.trod at +. 0.000001 in
   let angle = Walk.angle body.man.walk in
   let leave feet =
     let foot (at : Place.t) =

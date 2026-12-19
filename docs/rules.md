@@ -576,7 +576,7 @@ TCP/IP. They write the server's address and their name. The host alone chooses
 the mission, keeps it and takes it up again. Each chooses men to lead, at least
 one, and it can't begin before every man is led, nor with one player. A man can
 be left and taken during the mission. Where a player leaves, the rest have to
-take his men before it goes on.
+take the men they led before it goes on.
 
 What is ours:
 

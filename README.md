@@ -66,7 +66,7 @@ somebody leads every one of them, and the host goes on. Nobody can give orders
 to another's man. During the mission Escape opens the same list, where a man is
 left or taken; P holds the mission for all, and Ctrl+S and Ctrl+L keep it and
 take it up again, for the host alone. Where somebody leaves, it waits until the
-others have taken his men.
+others have taken the men they led.
 
 All have to have the same version of this program. The host's computer is found
 at TCP port 21998, which its firewall has to let through, if it has one.

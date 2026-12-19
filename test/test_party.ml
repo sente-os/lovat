@@ -271,6 +271,17 @@ let test_silent () =
   Alcotest.check names "and waited for no more" []
     (Guest.waits_for (guest table Host.itself))
 
+(* Two processors differ in a number's last digits, which is no other world. *)
+let test_digest () =
+  let sum x = Message.digest (List [ Word "at"; Form.float.write x ]) in
+  let same what a b = Alcotest.(check string) what (sum a) (sum b) in
+  same "the last digit" (0.1 +. 0.2) 0.3;
+  same "about nothing" (-1e-17) 0.;
+  same "for ever" infinity infinity;
+  Alcotest.(check bool)
+    "a hundredth" false
+    (String.equal (sum 120.5) (sum 120.51))
+
 (* Every order there is. *)
 let test_wire () =
   let at = place 1.5 (-2.25) in
@@ -329,6 +340,7 @@ let () =
           case "his men" test_orphans;
           case "a silent one" test_silent;
           case "again" test_again;
+          case "the same world" test_digest;
           case "on the wire" test_wire;
         ] );
     ]

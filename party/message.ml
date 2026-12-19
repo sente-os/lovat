@@ -27,7 +27,23 @@ type from_host =
   | Waits_for of string list
   | Orphans of int list
 
-let digest value = Digest.to_hex (Digest.string (Form.to_string value))
+(* Processors and systems differ in the last digits of a sine, and of a product
+   with something added to it. So a number is taken to its thousandth. *)
+let rec rounded = function
+  | Form.List values -> Form.List (List.map rounded values)
+  | Word word
+    when String.starts_with ~prefix:"0x" word
+         || String.starts_with ~prefix:"-0x" word ->
+      Word
+        (Option.fold (float_of_string_opt word) ~none:word ~some:(fun number ->
+             (* With no sign before a nought. *)
+             Printf.sprintf "%.3f"
+               ((Float.round (number *. 1000.) /. 1000.) +. 0.)))
+  | Word word -> Word word
+
+let digest value =
+  Digest.to_hex (Digest.string (Form.to_string (rounded value)))
+
 let ( let+ ) value f = Option.map f value
 let ( let* ) = Option.bind
 

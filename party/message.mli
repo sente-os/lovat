@@ -36,5 +36,7 @@ type from_host =
           goes on *)
 
 val digest : Play.Form.value -> string
+(** The same for two worlds that differ in their numbers' last digits alone. *)
+
 val from_guest : from_guest Play.Form.t
 val from_host : from_host Play.Form.t
