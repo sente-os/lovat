@@ -14,7 +14,7 @@
 (package
  (name lovat)
  (allow_empty)
- (synopsis "Plays Commandos: Behind Enemy Lines from the original game's files")
+ (synopsis "An engine for Commandos: Behind Enemy Lines, for Haiku")
  (depends
   (ocaml
    (>= 5.5))

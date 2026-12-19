@@ -1,13 +1,14 @@
 # Lovat
 
-An engine for Commandos: Behind Enemy Lines on [Haiku](https://www.haiku-os.org)
-and [air/OS](https://airos.works), made anew. It plays the files of your own
-copy of the game, and has nothing of the game's in it.
+**An engine for Commandos: Behind Enemy Lines, for [Haiku](https://www.haiku-os.org).**
+
+Lovat plays the files of your own copy of the game, and has nothing of the
+game's in it.
 
 [![ci](https://img.shields.io/github/actions/workflow/status/sente-os/lovat/ci.yml?branch=main&label=ci)](https://github.com/sente-os/lovat/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/sente-os/lovat?label=release)](https://github.com/sente-os/lovat/releases)
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
-![Haiku and air/OS](https://img.shields.io/badge/for-Haiku%20%C2%B7%20air%2FOS-f2cb5c)
+![For Haiku](https://img.shields.io/badge/for-Haiku-f2cb5c)
 
 ## Features
 
@@ -25,7 +26,7 @@ pkgman add-repo https://pkg.getsente.io/haiku/x86_64
 pkgman install lovat
 ```
 
-On air/OS, 64-bit ARM:
+On [air/OS](https://airos.works), 64-bit ARM:
 
 ```sh
 pkgman add-repo https://pkg.getsente.io/airos/arm64
