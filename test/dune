@@ -7,6 +7,7 @@
   test_play
   test_mind
   test_world
+  test_kit
   test_pose)
  (modules
   test_formats
@@ -14,9 +15,11 @@
   test_play
   test_mind
   test_world
+  test_kit
   test_pose
   test_films
   test_settings
+  arena
   made)
  (libraries formats picture play alcotest))
 

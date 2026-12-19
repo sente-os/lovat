@@ -11,7 +11,7 @@ type t = {
       (** where someone was seen, and how many looks ago *)
 }
 
-type seen = { at : Place.t; lying : bool }
+type seen = { at : Place.t; lying : bool; stoops : bool }
 type patch = { outline : Place.t list; near : bool }
 
 (* The original too begins by the name, at another moment. *)
@@ -59,7 +59,10 @@ let sees ground t ~(at : Place.t) ~body seen =
   far < range
   && within_angle t ~at ~body seen.at
   && Ground.clear ground ~from:(raised at tall)
-       (raised seen.at (if seen.lying then lying_down else tall))
+       (raised seen.at
+          (if seen.lying then lying_down
+           else if seen.stoops then tall /. 2.
+           else tall))
 
 let look t seen =
   let held =

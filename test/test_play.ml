@@ -198,7 +198,7 @@ let test_mission () =
              match one.role with
              | Soldier { weapon = Nest; _ } -> Some one.animation
              | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _
-             | Decoy | Scenery ->
+             | Decoy | Thing _ | Scenery ->
                  None)
            ones);
       Alcotest.(check bool)
@@ -275,7 +275,13 @@ let test_truck () =
                     crushes = Some 150;
                     explodes =
                       Some
-                        { shots = 20; burning = 190; reach = 200.; harm = 180 };
+                        {
+                          shots = Some 20;
+                          falls_to = _;
+                          burning = 190;
+                          reach = 200.;
+                          harm = 180;
+                        };
                     seats = [];
                     called = "0CAM";
                   };
@@ -318,7 +324,7 @@ let test_houses () =
              | House { hides; building; box = left, top, width, height } ->
                  Some (hides, building, ((left, top), (width, height)))
              | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | Decoy
-             | Scenery ->
+             | Thing _ | Scenery ->
                  None)
            ones)
 
@@ -348,7 +354,7 @@ let test_plain () =
         | None -> Alcotest.fail "he has no eyes"
         | Some watch ->
             Play.Watch.sees ground watch ~at:(place 10. 150.) ~body:0.
-              { at; lying = false }
+              { at; lying = false; stoops = false }
       in
       Alcotest.(check bool)
         "as far as it says, twice" true
@@ -496,6 +502,8 @@ let commando at =
     run = 6.;
     watch = None;
     holds = [];
+    rounds = [];
+    disguise = None;
     walk = Walk.standing at ~angle:0.;
   }
 
@@ -524,7 +532,7 @@ let guard = Play.Watch.make all_round ~name:"GUARD"
 
 let sees ?(watch = guard) ?(body = 0.) ?(lying = false) ?(at = place 50. 50.)
     ground there =
-  Play.Watch.sees ground watch ~at ~body { at = there; lying }
+  Play.Watch.sees ground watch ~at ~body { at = there; lying; stoops = false }
 
 let open_ground = lazy (ground (List.init 12 (fun _ -> field)))
 

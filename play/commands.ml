@@ -97,6 +97,8 @@ let leave_decoy (t : State.t) n (body : State.body) =
           walk = Walk.standing at ~angle:0.;
           watch = None;
           holds = [];
+          rounds = [];
+          disguise = None;
         }
       in
       State.change
@@ -221,6 +223,26 @@ let launch (t : State.t) n (body : State.body) =
              State.play "LANZABARCA" 9. { body with held = None }))
         n Voice.Does
 
+(* Beside him, in the first place round him that is free. *)
+let lay (t : State.t) n (body : State.body) kind =
+  match (Kit.packed t n kind, State.beside t body) with
+  | thing :: _, Some at when Option.is_none body.rides ->
+      State.say
+        (State.change t n (fun body ->
+             let angle = State.facing (State.place body) at in
+             let body =
+               State.play "PONEBOMBA" 14. (State.standing body ~angle)
+             in
+             {
+               body with
+               man = Order.stand_up body.man;
+               held = None;
+               errand = None;
+               deed = Some (14, Lays (thing, at));
+             }))
+        n Voice.Does
+  | _ :: _, _ | [], _ -> Harm.refuse t n
+
 (* What is used as soon as it is taken, where he has it: [None], it is held. *)
 let at_once (t : State.t) n (body : State.body) thing =
   let is it = String.equal thing it && Kit.has body it in
@@ -239,6 +261,21 @@ let at_once (t : State.t) n (body : State.body) thing =
        then State.say (hide t n `Snow) n Voice.Does
        else Harm.refuse t n)
   else if is Kit.dinghy then Some (launch t n body)
+  else if
+    List.exists (String.equal thing)
+      [ Kit.time_bomb; Kit.remote_bomb; Kit.trap ]
+  then Some (if State.busy body then t else lay t n body thing)
+  else if String.equal thing Kit.detonator then
+    match Kit.waiting t with
+    | oldest :: _ ->
+        does (State.change t oldest (fun its -> { its with fuse = true }))
+    | [] -> Some t
+  else if String.equal thing Kit.uniform then
+    Some
+      (State.change t n (fun body ->
+           match body.uniform with
+           | Folded -> { body with uniform = Wanted }
+           | Without | Wanted | Worn -> body))
   else if is Kit.diving_gear then
     Some
       (if in_water t body && Option.is_none (Harm.shelter t body) then
@@ -281,7 +318,7 @@ let is_dinghy (body : State.body) =
   match body.man.role with
   | Mission.Vehicle { drive = Rowed; explodes = None; _ } -> true
   | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
-  | Scenery ->
+  | Thing _ | Scenery ->
       false
 
 let can_fold (t : State.t) n (body : State.body) target =
@@ -301,11 +338,51 @@ let can_fold (t : State.t) n (body : State.body) target =
   | None -> false
 
 let can_lift (body : State.body) target =
-  String.equal body.man.name "COMANDO"
+  let is name = String.equal body.man.name name in
+  State.there target
   && Option.is_none body.carries
-  && State.there target
-  && (State.is_barrel target || State.is_decoy target
-     || (target.dead && State.is_soldier target))
+  &&
+  match Kit.kind_of target with
+  | Some kind ->
+      List.exists (String.equal kind) body.owns && Option.is_none target.burns
+  | None ->
+      (is "COMANDO" && (State.is_barrel target || State.is_decoy target))
+      || ((is "COMANDO" || is "ESPIA") && target.dead && State.is_soldier target)
+
+(* What he walks up to and takes, each once. *)
+let can_collect (body : State.body) (target : State.body) =
+  let owns thing = List.exists (String.equal thing) body.owns in
+  State.there target && target.set
+  &&
+  match target.man.role with
+  | Mission.Thing Uniform -> Option.is_some body.man.disguise
+  | Thing (Box (Rounds { weapon; _ })) -> owns weapon
+  | Thing (Box Bombs) -> owns Kit.time_bomb || owns Kit.remote_bomb
+  | Thing (Bomb _ | Trap)
+  | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
+  | Scenery ->
+      false
+
+let collect (t : State.t) n ~from ~run =
+  match (State.ours t n, State.find t from) with
+  | Some ({ rides = None; _ } as body), Some target
+    when can_collect body target && not (State.busy body) ->
+      Harm.answer
+        (State.change t n (fun body ->
+             { body with legs = []; errand = Some (Collect, from, run) }))
+        n ~run Voice.Does
+  | Some _, _ | None, _ -> t
+
+(* Whom he can talk to: not a gunner, who never leaves his gun. *)
+let can_distract (body : State.body) (target : State.body) =
+  State.disguised body && State.acts target
+  &&
+  match target.man.role with
+  | Mission.Soldier { weapon = Nest; _ } -> false
+  | Soldier _ -> true
+  | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
+  | Scenery ->
+      false
 
 let wounded (body : State.body) =
   State.is_ours body && State.acts body && body.life < body.full
@@ -357,9 +434,11 @@ let use (t : State.t) n ~on ~run =
           if target.dead then t else Kit.shoot t n body tool gun on target
       | None ->
           if
-            String.equal tool Kit.knife
+            (String.equal tool Kit.knife || String.equal tool Kit.syringe)
             && State.is_soldier target && State.acts target
           then sent Stab
+          else if String.equal tool Kit.insignia && can_distract body target
+          then sent Talk
           else if
             String.equal tool Kit.hand
             && (can_lift body target || can_fold t n body on)

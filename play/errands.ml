@@ -1,6 +1,92 @@
 module Place = Formats.Place
 module People = State.People
 
+(* How long he goes on looking at one who has stopped talking to him. *)
+let listens_for = 10
+
+(* For as long as the player likes: the one he talks to, and all of his patrol,
+   look at him and do nothing else. *)
+let talk (t : State.t) n (body : State.body) ~whom ~from ~at =
+  let t =
+    if Walk.moving body.man.walk then
+      State.change (State.cue t "SOLDAT" from) n (fun body ->
+          {
+            (State.standing body ~angle:(State.facing from at)) with
+            man = (State.standing body ~angle:(State.facing from at)).man;
+          })
+    else State.change t n (State.standing ~angle:(State.facing from at))
+  in
+  let patrol (body : State.body) =
+    match body.man.role with
+    | Mission.Soldier { patrol; _ } -> patrol
+    | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
+    | Scenery ->
+        None
+  in
+  let his = Option.bind (State.find t whom) patrol in
+  let with_him number other =
+    Int.equal number whom
+    || (Option.is_some his && Option.equal String.equal (patrol other) his)
+  in
+  let calm (body : State.body) =
+    Option.fold body.mind ~none:true ~some:Mind.calm
+  in
+  let all_calm =
+    People.for_all
+      (fun number other -> (not (with_him number other)) || calm other)
+      t.bodies
+  in
+  if not all_calm then t
+  else
+    {
+      t with
+      bodies =
+        People.mapi
+          (fun number other ->
+            if with_him number other then
+              { other with listens = Some (n, listens_for) }
+            else other)
+          t.bodies;
+    }
+
+(* What was there for him. A box stays, open and empty. *)
+let collected (t : State.t) n (target : State.body) ~from:number ~at =
+  let t =
+    State.change t n (fun body ->
+        let body =
+          State.standing body ~angle:(State.facing (State.place body) at)
+        in
+        { body with errand = None; man = Order.stand_up body.man })
+  in
+  let opened t =
+    State.change t number (fun its ->
+        { (State.play "ABIERTA" Float.infinity its) with set = false })
+  in
+  match target.man.role with
+  | Mission.Thing Uniform ->
+      State.change
+        (State.change t number (fun its -> { its with gone = true }))
+        n
+        (fun body -> { body with uniform = Wanted })
+  | Thing (Box (Rounds { weapon; count })) ->
+      State.change (opened t) n (fun body -> Kit.gain body weapon count)
+  | Thing (Box Bombs) ->
+      let t = opened t in
+      {
+        t with
+        bodies =
+          People.map
+            (fun (its : State.body) ->
+              if Option.equal Int.equal its.packed_by (Some number) then
+                { its with packed_by = Some n }
+              else its)
+            t.bodies;
+      }
+  | Thing (Bomb _ | Trap)
+  | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
+  | Scenery ->
+      t
+
 (* A tick on the way to whom he is sent to, and what he does there. *)
 let on_errand (t : State.t) n (body : State.body) =
   match body.errand with
@@ -18,6 +104,8 @@ let on_errand (t : State.t) n (body : State.body) =
             | Heal -> Commands.wounded target
             | Board -> State.there target && State.acts target
             | Enter -> State.there target
+            | Collect -> Commands.can_collect body target
+            | Talk -> Commands.can_distract body target
           in
           let reached =
             match (errand, target.man.role) with
@@ -25,7 +113,8 @@ let on_errand (t : State.t) n (body : State.body) =
                 let angle = Walk.angle target.man.walk in
                 State.off_side vehicle ~at ~angle from <= State.wide +. 2.
             | Enter, _ -> State.distance from at <= State.touching
-            | (Stab | Lift | Board | Heal), _ ->
+            | Talk, _ -> State.distance from at <= 40.
+            | (Stab | Lift | Board | Heal | Collect), _ ->
                 State.distance from at <= State.touching
                 && Float.abs (from.z -. at.z) < 1.
           in
@@ -45,7 +134,8 @@ let on_errand (t : State.t) n (body : State.body) =
                        Ground.stands t.ground ~step:35.
                          (State.at_side vehicle ~at ~angle:its ~towards:angle))
                      (List.init 24 Fun.id))
-            | Commando | Soldier _ | Barrel | Station _ | Decoy | Scenery ->
+            | Commando | Soldier _ | Barrel | Station _ | Decoy | Thing _
+            | Scenery ->
                 [ at ]
           in
           let stopped body =
@@ -53,7 +143,7 @@ let on_errand (t : State.t) n (body : State.body) =
             { body with errand = None; man = Order.stand_up body.man }
           in
           match (wanted, errand) with
-          | false, (Stab | Lift | Board | Heal | Enter) ->
+          | false, (Stab | Lift | Board | Heal | Enter | Collect | Talk) ->
               State.change t n (fun body ->
                   { (State.still body) with errand = None })
           (* He waits there until the door is open. *)
@@ -62,11 +152,21 @@ let on_errand (t : State.t) n (body : State.body) =
                 State.change t n (State.standing ~angle:(State.facing from at))
               else t
           | true, Board when reached -> Vehicles.board t n ~vehicle:whom
+          | true, Talk when reached -> talk t n body ~whom ~from ~at
+          | true, Collect when reached -> collected t n target ~from:whom ~at
+          | true, Stab
+            when reached
+                 && Option.equal String.equal body.held (Some Kit.syringe) ->
+              State.change t n (fun body ->
+                  {
+                    (State.play "JERINGA" 12. (stopped body)) with
+                    deed = Some (10, Injects whom);
+                  })
           | true, Stab when reached ->
               State.change (State.cue t "CUCHI" from) n (fun body ->
                   {
                     (State.play "SACACUCHILLO" 13. (stopped body)) with
-                    blow = Some (6, whom);
+                    deed = Some (6, Stabs whom);
                   })
           | true, Heal when reached ->
               Commands.heal (State.change t n stopped) n ~whom
@@ -80,6 +180,13 @@ let on_errand (t : State.t) n (body : State.body) =
                 in
                 State.change t whom (fun its ->
                     { (State.play "INFLAR2" 20. its) with folds = Some (20, n) })
+          | true, Lift when reached && Option.is_some (Kit.kind_of target) ->
+              State.change t n (fun body ->
+                  {
+                    (State.play "PONEBOMBA" 14. (stopped body)) with
+                    held = None;
+                    deed = Some (14, Picks_up whom);
+                  })
           | true, Lift when reached && State.is_decoy target ->
               let t =
                 State.change t n (fun body ->
@@ -101,7 +208,7 @@ let on_errand (t : State.t) n (body : State.body) =
                     else body)
               in
               State.change t whom (fun body -> { body with carried = true })
-          | true, (Stab | Lift | Board | Heal | Enter) ->
+          | true, (Stab | Lift | Board | Heal | Enter | Collect | Talk) ->
               (* The way again, whenever he has gone from where it ends. *)
               let stale =
                 match body.bound with
@@ -137,9 +244,10 @@ let dive_on (t : State.t) n (body : State.body) =
                        <= State.wide +. 2. ->
                     Some number
                 | Vehicle _ | Commando | Soldier _ | Barrel | Station _
-                | House _ | Decoy | Scenery ->
+                | House _ | Decoy | Thing _ | Scenery ->
                     None)
-        | Some ((Stab | Lift | Heal | Enter), _, _) | None -> None
+        | Some ((Stab | Lift | Heal | Enter | Collect | Talk), _, _) | None ->
+            None
       in
       match boat with
       | Some boat ->

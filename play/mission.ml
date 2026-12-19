@@ -10,6 +10,7 @@ type outline =
   | Box of { ahead : float; behind : float; aside : float }
 
 type drive = Rowed | Driven of { reverses : float }
+type blast = By_bomb | By_little | By_shell | By_vehicle | By_house
 
 type vehicle = {
   drive : drive;
@@ -23,7 +24,16 @@ type vehicle = {
   called : string;
 }
 
-and explosion = { shots : int; burning : int; reach : float; harm : int }
+and explosion = {
+  shots : int option;
+  falls_to : blast list;
+  burning : int;
+  reach : float;
+  harm : int;
+}
+
+type content = Rounds of { weapon : string; count : int } | Bombs
+type thing = Bomb of { fuse : int option } | Trap | Uniform | Box of content
 
 type role =
   | Commando
@@ -39,6 +49,7 @@ type role =
       damage : int;
       lasts : int;
       ruin : Formats.Volumes.swap list;
+      falls_to : blast list;
     }
   | Vehicle of vehicle
   | House of {
@@ -47,7 +58,10 @@ type role =
       box : int * int * int * int;
     }
   | Decoy
+  | Thing of thing
   | Scenery
+
+type disguise = { look : string; begins : bool }
 
 type one = {
   name : string;
@@ -58,12 +72,15 @@ type one = {
   walk : Walk.t;
   watch : Watch.t option;
   holds : one list;
+  rounds : (string * int) list;
+  disguise : disguise option;
 }
 
 let ours one =
   match one.role with
   | Commando -> true
-  | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+  | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
+  | Scenery ->
       false
 
 type item = { kind : string; at_hand : bool }
@@ -194,6 +211,26 @@ let rec pairs = function
       (old, now) :: pairs rest
   | _ :: _ | [] -> []
 
+(* What blows it up, at the first. In the original each has a count, which is
+   always 1, or less for never. *)
+let falls_to fields =
+  match Script.list fields "IMPACTOS" with
+  | None -> [ By_bomb; By_little; By_shell; By_vehicle; By_house ]
+  | Some hits ->
+      List.filter_map
+        (fun (name, blast) ->
+          match Script.number hits name with
+          | Some count when count > 0. -> Some blast
+          | Some _ | None -> None)
+        [
+          ("BOMBA", By_bomb);
+          ("EXPLOSIONMENOR", By_little);
+          ("GRANADA", By_little);
+          ("PEPINAZOTANQUE", By_shell);
+          ("EXPLOTAVEH", By_vehicle);
+          ("EXPLOTACASA", By_house);
+        ]
+
 let station fields =
   let number name usual =
     Option.value (Script.number fields name) ~default:usual
@@ -214,6 +251,7 @@ let station fields =
       damage = Float.to_int (number "DANO" 0.);
       lasts = Float.to_int (number "TIEMPO" 48.);
       ruin = List.filter_map swap (lists fields "CAMBIATILES");
+      falls_to = falls_to fields;
     }
 
 (* Its outline is a ring, or corners round its middle. *)
@@ -276,7 +314,12 @@ let vehicle items =
           Script.number hits "DISPARO")
     in
     {
-      shots = Float.to_int (Option.value shots ~default:30.);
+      shots =
+        (match shots with
+        | Some shots when shots > 0. -> Some (Float.to_int shots)
+        | Some _ -> None
+        | None -> Some 30);
+      falls_to = falls_to fields;
       burning = Float.to_int (number "TIEMPO" ~usual:48.);
       reach = number "RADIO" ~usual:100.;
       harm = Float.to_int (number "DANO" ~usual:0.);
@@ -335,6 +378,73 @@ let house items fields =
         | _ -> (-15, -55, 31, 50));
     }
 
+let weapons =
+  [
+    ("PISTOLA", "IT_PISTOLA");
+    ("MIRILLA", "IT_MIRILLA");
+    ("METRALLETA", "IT_METRALLETA");
+    ("GRANADA", "IT_GRANADA");
+    ("ARPON", "IT_ARPON");
+  ]
+
+(* What lies about, to be taken or trodden on. *)
+let lying items =
+  let box fields ~count =
+    Option.map
+      (fun weapon ->
+        let count = Option.value (Script.number fields count) ~default:0. in
+        Box (Rounds { weapon; count = Float.to_int count }))
+      (Option.bind (Script.word fields "TOKENARMA") (fun arm ->
+           List.assoc_opt (String.uppercase_ascii arm) weapons))
+  in
+  let kinds =
+    [
+      ( "ACBOMBA",
+        fun fields ->
+          let fuse =
+            Option.value (Script.number fields "RETARDO") ~default:150.
+          in
+          Some
+            (Bomb
+               { fuse = (if fuse > 0. then Some (Float.to_int fuse) else None) })
+      );
+      ("ACCEPO", fun _ -> Some Trap);
+      ("ACUNIFORME", fun _ -> Some Uniform);
+      ("ACRECARGA", box ~count:"BALASRECARGA");
+      ("ACRECOGEARMA", box ~count:"BALASINICIALES");
+      ("ACCOGEBOMBAS", fun _ -> Some (Box Bombs));
+    ]
+  in
+  List.find_map (fun (name, kind) -> Option.bind (action items name) kind) kinds
+
+(* How often each of his weapons can shoot. *)
+let rounds items =
+  match action items "AUDISPARAR" with
+  | None -> []
+  | Some fields ->
+      List.filter_map
+        (fun (name, weapon) ->
+          Option.map
+            (fun count -> (weapon, Float.to_int count))
+            (Script.number fields name))
+        [
+          ("MUNMIRILLA", "IT_MIRILLA");
+          ("MUNMETRA", "IT_METRALLETA");
+          ("GRANADAS", "IT_GRANADA");
+          ("MUNARPON", "IT_ARPON");
+        ]
+
+let disguise items =
+  Option.map
+    (fun fields ->
+      {
+        look = Option.value (Script.word fields "DISFRAZ") ~default:"ESPIAA";
+        begins =
+          Option.value (Script.number fields "EMPIEZADISFRAZADO") ~default:0.
+          > 0.;
+      })
+    (action items "ACSERESPIA")
+
 (* The four ways a lone soldier behaves: [2], he goes to see what he heard. *)
 let role items =
   let soldier =
@@ -381,7 +491,10 @@ let role items =
       | None, None -> (
           match action items "ACCASA" with
           | Some fields -> house items fields
-          | None -> Option.value (vehicle items) ~default:Scenery))
+          | None -> (
+              match lying items with
+              | Some thing -> Thing thing
+              | None -> Option.value (vehicle items) ~default:Scenery)))
 
 let eyes ~sight ~about =
   let usual = Watch.usual in
@@ -432,8 +545,8 @@ let thing items ~at =
     let watch =
       match role with
       | Commando -> None
-      | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery
-        ->
+      | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
+      | Scenery ->
           watch items ~name:(name_of items ~at)
     in
     {
@@ -445,13 +558,17 @@ let thing items ~at =
       walk;
       watch;
       holds = [];
+      rounds = rounds items;
+      disguise = disguise items;
     }
   in
   match (animation, role) with
   | Some animation, _ -> Some (one animation)
   (* The map shows it. *)
   | None, (Station _ | House _) -> Some (one "")
-  | None, (Commando | Soldier _ | Barrel | Vehicle _ | Decoy | Scenery) -> None
+  | None, (Commando | Soldier _ | Barrel | Vehicle _ | Decoy | Thing _ | Scenery)
+    ->
+      None
 
 (* [$Angulo] in a macro is the [.Angulo] of the thing that uses it, or what the
    macro's own list of variables gives: [CAngulo.0] is a text, by its first
@@ -603,6 +720,8 @@ let patrol items =
                 gait = Walking;
                 run = run_of items;
                 holds = [];
+                rounds = [];
+                disguise = None;
                 watch =
                   Some
                     (Watch.make

@@ -17,7 +17,7 @@ let saw_enter sights (t : State.t) n ~house =
             when State.acts body && saw other ->
               { body with follows = Some house }
           | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _
-          | Decoy | Scenery ->
+          | Decoy | Thing _ | Scenery ->
               body)
         t.bodies;
   }

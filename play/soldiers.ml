@@ -121,7 +121,8 @@ let act n (t : State.t) (act : Mind.act) =
 let patrol (body : State.body) =
   match body.man.role with
   | Mission.Soldier { patrol; _ } -> patrol
-  | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+  | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
+  | Scenery ->
       None
 
 let mates (body : State.body) other =
@@ -135,6 +136,7 @@ let hidden (body : State.body) =
 let seen_by (t : State.t) (body : State.body) =
   match body.man.watch with
   | None -> []
+  | Some _ when Option.is_some body.listens -> []
   | Some watch ->
       let at = State.place body and facing = Walk.angle body.man.walk in
       List.filter_map
@@ -142,8 +144,13 @@ let seen_by (t : State.t) (body : State.body) =
           if
             State.is_ours other && State.acts other && State.outside other
             && (not (hidden other))
+            && (not (State.disguised other))
             && Watch.sees t.ground watch ~at ~body:facing
-                 { at = State.place other; lying = State.lying other }
+                 {
+                   at = State.place other;
+                   lying = State.lying other;
+                   stoops = State.stoops other;
+                 }
           then
             Some
               {
@@ -167,7 +174,7 @@ let dead_seen (t : State.t) (body : State.body) mind =
               if
                 State.is_soldier other && other.dead && State.there other
                 && Watch.sees t.ground watch ~at ~body:facing
-                     { at = State.place other; lying = true }
+                     { at = State.place other; lying = true; stoops = false }
               then Some (State.place other)
               else None)
         t.bodies None
@@ -190,7 +197,7 @@ let track_seen (t : State.t) (body : State.body) =
           in
           track.left_at > seen
           && Watch.sees t.ground watch ~at ~body:facing
-               { at = track.spot; lying = true })
+               { at = track.spot; lying = true; stoops = false })
         t.tracks
 
 let heard noises n at =
@@ -246,6 +253,18 @@ let think noises sights (t : State.t) n =
   let own = Option.value (People.find_opt n sights) ~default:[] in
   match State.find t n with
   | Some { indoors = Some _; _ } -> t
+  | Some ({ listens = Some (whom, left); hurt = false; _ } as body)
+    when State.acts body && Option.is_none (heard noises n (State.place body))
+    ->
+      State.change t n (fun body ->
+          let body = Errands.leave_round body in
+          let angle =
+            Option.fold (State.find t whom) ~none:(Walk.angle body.man.walk)
+              ~some:(fun whom ->
+                State.facing (State.place body) (State.place whom))
+          in
+          let listens = if left > 1 then Some (whom, left - 1) else None in
+          { (State.standing body ~angle) with listens; bound = None })
   | Some { follows = Some house; hurt = false; _ } as found
     when List.is_empty own
          && Option.fold found ~none:false ~some:(fun body ->
@@ -293,6 +312,7 @@ let think noises sights (t : State.t) n =
             {
               body with
               mind = Some mind;
+              listens = None;
               hurt = false;
               noticed =
                 (match track with
@@ -312,7 +332,8 @@ let think noises sights (t : State.t) n =
 (* Back on his round, once all of his patrol are. *)
 let resume (t : State.t) n (body : State.body) =
   match (body.round, body.mind) with
-  | Some round, Some mind when Mind.calm mind && all_calm t body ->
+  | Some round, Some mind
+    when Mind.calm mind && Option.is_none body.listens && all_calm t body ->
       State.change t n (fun body ->
           {
             body with

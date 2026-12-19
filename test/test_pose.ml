@@ -48,6 +48,8 @@ let person =
         walk = Walk.standing { Formats.Place.x = 0.; y = 0.; z = 0. } ~angle:0.;
         watch = None;
         holds = [];
+        rounds = [];
+        disguise = None;
       };
     health = 1.;
     alive = true;
@@ -59,6 +61,7 @@ let person =
     covered = false;
     indoors = false;
     things = [];
+    counts = [];
   }
 
 let shows what ?(animation = man) name frame person =

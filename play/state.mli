@@ -4,7 +4,18 @@
 module People : Map.S with type key = int
 
 type move = { name : string; since : float; lasts : float; again : bool }
-type errand = Stab | Lift | Board | Heal | Enter
+type errand = Stab | Lift | Board | Heal | Enter | Collect | Talk
+
+(* What he is about to do with his hands, and what or whom to. *)
+type deed =
+  | Stabs of int
+  | Injects of int
+  | Lays of int * Formats.Place.t
+  | Picks_up of int
+  | Throws of Formats.Place.t
+
+(* A uniform he has to put on is put on once nobody sees him. *)
+type uniform = Without | Folded | Wanted | Worn
 
 (* What one hides in: for how many ticks, and whether it has worked yet. *)
 type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
@@ -61,9 +72,17 @@ type body = {
   carries : int option;
   errand : (errand * int * bool) option;  (** what, whom, and running *)
   doing : move option;
-  blow : (int * int) option;  (** ticks until a knife's lands, and on whom *)
+  deed : (int * deed) option;  (** ticks until it is done *)
   rest : int;  (** ticks until he can shoot again *)
-  rounds : int;  (** for a machine gun of the player's *)
+  rounds : (string * int) list;  (** for those weapons that can run out *)
+  owns : string list;  (** all his knapsack has room for *)
+  ticks : int option;  (** left until a bomb goes off *)
+  laid : int option;  (** when a bomb was, by the clock *)
+  set : bool;  (** a trap that is, or a box with something in it *)
+  uniform : uniform;
+  plain : string;  (** the name of his pictures in his own clothes *)
+  listens : (int * int) option;
+      (** to whom he talks with, and for how many ticks more *)
   burst : burst option;
   wanted : bool;
   hurt : bool;  (** hit since he last thought *)
@@ -122,6 +141,7 @@ type person = {
   covered : bool;
   indoors : bool;
   things : string list;
+  counts : (string * int) list;
 }
 
 type target = [ `Yes | `No ]
@@ -167,7 +187,14 @@ val outside : body -> bool
 (** There, and not in a house. *)
 
 val lying : body -> bool
-val body_of : ?things:string list -> Mission.one -> body
+
+val stoops : body -> bool
+(** Half as tall as he is, at his rifle's sights. *)
+
+val disguised : body -> bool
+(** In a uniform, and doing nothing that gives him away. *)
+
+val body_of : ?things:string list -> ?owns:string list -> Mission.one -> body
 
 val make :
   Ground.t ->

@@ -2,9 +2,24 @@
 
 val knife : string
 val hand : string
+val syringe : string
+val insignia : string
+val uniform : string
+val time_bomb : string
+val remote_bomb : string
+val detonator : string
+val trap : string
 
-type gun = { range : float; draw : string; shot : string; after : int }
-(** The gun of that name, if it is one. *)
+type gun = {
+  range : float;
+  draw : string;
+  shot : string;
+  after : int;  (** ticks until the next *)
+  damage : int;
+  harm : Harm.harm;
+  spends : int;  (** rounds, at each shot *)
+  noise : (string * float) option;  (** and how far it is heard *)
+}
 
 val gun : string -> gun option
 (** The gun of that name, if it is one. *)
@@ -28,6 +43,32 @@ val has : State.body -> string -> bool
 
 val swap_things : State.body -> out:string -> into:string list -> State.body
 (** [out] goes from his knapsack, and [into] comes in its place. *)
+
+val gain : State.body -> string -> int -> State.body
+(** So many rounds more for a weapon, and the weapon if he had none. *)
+
+val lasts : State.body -> string -> for_:int -> bool
+(** Whether he has so many rounds left for it. *)
+
+val kind_of : State.body -> string option
+(** What a bomb or a trap is called in a knapsack. *)
+
+val packed : State.t -> int -> string -> int list
+(** The bombs or traps of that name he has with him, by their numbers. *)
+
+val waiting : State.t -> int list
+(** The bombs laid that the detonator sets off, the oldest first. *)
+
+val at_hand : State.t -> int -> State.body -> string list
+(** What he can use now. *)
+
+val count : State.t -> int -> State.body -> string -> int option
+(** How many of it are left, of what can run out. *)
+
+val throws : State.t -> int -> at:Formats.Place.t -> [> `No | `Yes ] option
+(** Whether a grenade he holds gets there. *)
+
+val throw : State.t -> int -> at:Formats.Place.t -> State.t
 
 val aims : State.t -> int -> at:int -> [> `No | `Yes ] option
 (** Can he shoot number [at] with what is in his hand? *)

@@ -1,7 +1,14 @@
 module People = State.People
 
 (* How one is hurt. What a barrel stands, by it. *)
-type harm = Bullet | Blade | Harpoon | Blast | Crushed
+type harm =
+  | Bullet
+  | Blade
+  | Poison
+  | Harpoon
+  | Trapped
+  | Blast of Mission.blast
+  | Crushed
 
 (* The vehicle whose roof is over him. *)
 let shelter (t : State.t) (body : State.body) =
@@ -41,26 +48,38 @@ let rec hit ?(indoors = false) (t : State.t) n ~damage harm =
                 })
           else t
       | House _ | Decoy | Scenery -> t
-      | Vehicle { explodes = Some _; _ } -> (
+      | Thing (Trap | Uniform | Box _) -> t
+      | Thing (Bomb _) -> (
           match harm with
-          | Blast | Crushed ->
-              State.change t n (fun body -> { body with fuse = true })
+          | Blade | Poison | Trapped -> t
+          | Bullet | Harpoon | Blast _ | Crushed ->
+              State.change t n (fun body -> { body with fuse = true }))
+      | Vehicle { explodes = Some { shots; falls_to; _ }; _ } -> (
+          match harm with
+          | Blast blast ->
+              if List.mem blast falls_to then
+                State.change t n (fun body -> { body with fuse = true })
+              else t
+          | Crushed -> State.change t n (fun body -> { body with fuse = true })
+          | Bullet when Option.is_none shots -> t
           | Bullet ->
               State.change t n (fun body ->
                   let life = Int.max 0 (body.life - 1) in
                   { body with life; fuse = life = 0 })
-          | Blade | Harpoon -> t)
-      | Station _ -> (
+          | Blade | Poison | Harpoon | Trapped -> t)
+      | Station { falls_to; _ } -> (
           match (harm, body.burns) with
-          | Blast, None ->
+          | Blast blast, None when List.mem blast falls_to ->
               State.change t n (fun body ->
                   { body with fuse = true; burns = Some 0 })
-          | Blast, Some _ | (Bullet | Blade | Harpoon | Crushed), _ -> t)
+          | (Blast _ | Bullet | Blade | Poison | Harpoon | Trapped | Crushed), _
+            ->
+              t)
       | Barrel -> (
           match harm with
-          | Bullet | Blast ->
+          | Bullet | Blast _ ->
               State.change t n (fun body -> { body with fuse = true })
-          | Blade | Harpoon | Crushed -> t)
+          | Blade | Poison | Harpoon | Trapped | Crushed -> t)
       | Commando | Soldier _ ->
           let at = State.place body in
           let t = State.drop t n in
@@ -102,14 +121,14 @@ let rec hit ?(indoors = false) (t : State.t) n ~damage harm =
                      mind = None;
                      round = None;
                      errand = None;
-                     blow = None;
+                     deed = None;
                      burst = None;
                      held = None;
                      cover = None;
                    }))
               (match harm with
-              | Blade -> "MUERCUCH"
-              | Bullet | Harpoon | Blast | Crushed -> "MUERTE")
+              | Blade | Poison -> "MUERCUCH"
+              | Bullet | Harpoon | Trapped | Blast _ | Crushed -> "MUERTE")
               at)
   | Some _ | None -> t
 
@@ -117,6 +136,8 @@ let tall (body : State.body) =
   match body.man.role with
   | Mission.Barrel -> 20.
   | (Commando | Soldier _) when body.dead || State.lying body -> 5.
+  | Commando when State.stoops body -> 20.
+  | Thing _ -> 5.
   | Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
       40.
 
@@ -128,7 +149,8 @@ let width (body : State.body) ~from =
       let angle = Walk.angle body.man.walk in
       State.distance at from
       -. Float.max 0. (State.off_side vehicle ~at ~angle from)
-  | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Scenery ->
+  | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
+  | Scenery ->
       State.wide
 
 (* From a blast, which begins 40 up, to the top of one's nearest side. *)
@@ -145,7 +167,7 @@ let reached (t : State.t) at (body : State.body) =
     { goal with z = (State.place body).z +. tall body }
 
 (* Whatever stands in a blast, unless the ground shelters it. *)
-let blast (t : State.t) n at ~radius ~damage =
+let blast (t : State.t) n at ~by ~radius ~damage =
   let t = State.noise (State.cue t "EXPLO1" at) ~by:n at 1200. in
   let t = { t with blasts = { at; since = 0. } :: t.blasts } in
   People.fold
@@ -154,7 +176,7 @@ let blast (t : State.t) n at ~radius ~damage =
         other <> n && State.outside body
         && State.distance at (State.place body) <= radius +. width body ~from:at
         && reached t at body
-      then hit t other ~damage Blast
+      then hit t other ~damage (Blast by)
       else t)
     t.bodies t
 
@@ -175,11 +197,12 @@ let bring_down (t : State.t) ~building =
       | Mission.House { building = Some its; _ } when String.equal its building
         ->
           List.fold_left
-            (fun t (n, _) -> hit t n ~indoors:true ~damage:20000 Blast)
+            (fun t (n, _) ->
+              hit t n ~indoors:true ~damage:20000 (Blast By_house))
             (State.change t house (fun body -> { body with gone = true }))
             (within t house)
       | House _ | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | Decoy
-      | Scenery ->
+      | Thing _ | Scenery ->
           t)
     t.bodies t
 
@@ -190,7 +213,7 @@ let wreck (t : State.t) n =
       (fun rider (body : State.body) t ->
         match body.rides with
         | Some (its, _) when Int.equal its n && State.acts body ->
-            hit t rider ~indoors:true ~damage:20000 Blast
+            hit t rider ~indoors:true ~damage:20000 (Blast By_vehicle)
         | Some _ | None -> t)
       t.bodies t
   in
@@ -202,18 +225,29 @@ let explode (t : State.t) n (body : State.body) =
   let t = State.change t n (fun body -> { body with fuse = false }) in
   match body.man.role with
   | Mission.Vehicle { explodes = Some { reach; harm; _ }; _ } ->
-      blast (wreck t n) n at ~radius:reach ~damage:harm
+      blast (wreck t n) n at ~by:By_vehicle ~radius:reach ~damage:harm
   | Station { radius; damage; _ } ->
-      blast (bring_down t ~building:body.man.name) n at ~radius ~damage
+      blast
+        (bring_down t ~building:body.man.name)
+        n at ~by:By_house ~radius ~damage
   | Barrel | Commando | Soldier _
   | Vehicle { explodes = None; _ }
-  | House _ | Decoy | Scenery ->
+  | House _ | Decoy | Thing _ | Scenery ->
       let t = State.change t n (fun body -> { body with gone = true }) in
       let t =
         if Ground.afloat t.ground at then t
         else { t with craters = at :: t.craters }
       in
-      blast t n at ~radius:100. ~damage:20000
+      let is_bomb =
+        match body.man.role with
+        | Thing (Bomb _) -> true
+        | Thing (Trap | Uniform | Box _)
+        | Barrel | Commando | Soldier _ | Station _ | Vehicle _ | House _
+        | Decoy | Scenery ->
+            false
+      in
+      if is_bomb then blast t n at ~by:By_bomb ~radius:200. ~damage:250
+      else blast t n at ~by:By_little ~radius:100. ~damage:20000
 
 (* {1 The player's men} *)
 

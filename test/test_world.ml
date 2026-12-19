@@ -2,74 +2,26 @@ module Mission = Play.Mission
 module World = Play.World
 module Walk = Play.Walk
 
-let place x y = { Formats.Place.x; y; z = 0. }
-let field = ("0 0 0", 0, 384)
-let rock = ("0 0 0", 0, 276)
-
-let ground ?side squares =
-  match Formats.Sectors.of_string (Made.sectors ?side squares) with
-  | Ok sectors -> Play.Ground.of_sectors sectors
-  | Error error -> Alcotest.fail (Formats.Sectors.error_to_string error)
-
-let open_field = ground (List.init 12 (fun _ -> field))
-
-let one ?(name = "") ?(angle = 0.) ?watch role x y =
-  {
-    Mission.name;
-    animation = "";
-    role;
-    gait = Walking;
-    run = 6.;
-    walk = Walk.standing (place x y) ~angle;
-    watch;
-    holds = [];
-  }
-
-let green_beret = one ~name:"COMANDO" Commando
-let marine = one ~name:"LANCHERO" Commando
-
-(* With his back to them, unless told. *)
-let soldier ?(angle = 0.) x y =
-  one ~angle
-    ~watch:(Play.Watch.make { Play.Watch.usual with sweep = 0. } ~name:"one")
-    (Soldier
-       { temper = Nervous 50; leaves = true; weapon = Rifle; patrol = None })
-    x y
-
-let barrel = one Barrel
-
-let station =
-  one ~name:"RADIO"
-    (Station { radius = 150.; damage = 200; lasts = 50; ruin = [] })
-
-let world ?(ground = open_field) ?(objectives = []) ?(things = []) ones =
-  let item kind = { Mission.kind; at_hand = true } in
-  let knapsacks =
-    List.map (fun (man, kinds) -> (man, List.map item kinds)) things
-  in
-  World.make ground ~objectives ~knapsacks ones
-
-let person world number =
-  List.find_opt
-    (fun (person : World.person) -> Int.equal person.number number)
-    (World.people world)
-
-let health world number =
-  match person world number with Some { health; _ } -> health | None -> -1.
-
-let alive world number =
-  match person world number with Some { alive; _ } -> alive | None -> false
-
-let at world number =
-  match person world number with
-  | Some { one; _ } -> Walk.at one.walk
-  | None -> Alcotest.fail "nobody is there"
-
-let heard world =
-  List.map (fun (cue : World.cue) -> cue.sound) (World.cues world)
-
-let near = Alcotest.float 0.001
-let holding tool world = World.after 10. (World.take world 0 (Some tool))
+let place = Arena.place
+let field = Arena.field
+let rock = Arena.rock
+let ground = Arena.ground
+let open_field = Arena.open_field
+let one = Arena.one
+let green_beret = Arena.green_beret
+let marine = Arena.marine
+let soldier = Arena.soldier
+let every_blast = Arena.every_blast
+let barrel = Arena.barrel
+let station = Arena.station
+let world = Arena.world
+let person = Arena.person
+let health = Arena.health
+let alive = Arena.alive
+let at = Arena.at
+let heard = Arena.heard
+let near = Arena.near
+let holding = Arena.holding
 
 let test_pistol () =
   let began =
@@ -231,7 +183,14 @@ let test_end () =
           (shoot_barrel ~ground:(ground house) ~objectives:[ "RADIO" ]
              [
                one ~name:"RADIO"
-                 (Station { radius = 10.; damage = 200; lasts = 50; ruin = [] })
+                 (Station
+                    {
+                      radius = 10.;
+                      damage = 200;
+                      lasts = 50;
+                      ruin = [];
+                      falls_to = every_blast;
+                    })
                  250. 190.;
              ])));
   ends "with a man beside it" (Some Lost)
@@ -327,7 +286,15 @@ let truck =
          outline = Box { ahead = 70.; behind = 90.; aside = 30. };
          covered = true;
          crushes = Some 150;
-         explodes = Some { shots = 3; burning = 200; reach = 200.; harm = 180 };
+         explodes =
+           Some
+             {
+               shots = Some 3;
+               falls_to = every_blast;
+               burning = 200;
+               reach = 200.;
+               harm = 180;
+             };
          seats =
            [
              { ahead = 35.; aside = -30.; out = 0. };
@@ -887,7 +854,7 @@ let test_decoy () =
       (World.use (World.after 1. (use "IT_MANO" quiet)) 0 ~on:2 ~run:false)
   in
   Alcotest.(check (list string))
-    "his again" [ decoy; "IT_MANO" ] (things taken 0);
+    "his again" [ "IT_MANO"; decoy ] (things taken 0);
   Alcotest.(check bool) "off the ground" true (Option.is_none (person taken 2))
 
 (* So far off that the bullets of a burst come down further apart than a man is

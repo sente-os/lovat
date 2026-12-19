@@ -1,7 +1,14 @@
 (** What hurts and kills, and what is left of it: bullets, blades, blasts and
     wheels. *)
 
-type harm = Bullet | Blade | Harpoon | Blast | Crushed
+type harm =
+  | Bullet
+  | Blade
+  | Poison
+  | Harpoon
+  | Trapped
+  | Blast of Mission.blast
+  | Crushed
 
 val shelter : State.t -> State.body -> int option
 (** The covered vehicle that takes the hits meant for him, if he is in one. *)
@@ -15,6 +22,16 @@ val width : State.body -> from:Formats.Place.t -> float
 
 val within : State.t -> int -> (int * State.body) list
 (** Who is in the house. *)
+
+val blast :
+  State.t ->
+  int ->
+  Formats.Place.t ->
+  by:Mission.blast ->
+  radius:float ->
+  damage:int ->
+  State.t
+(** One there, which number [n] makes, and which spares him alone. *)
 
 val explode : State.t -> int -> State.body -> State.t
 (** Number [n] blows up, with all it does around it. *)

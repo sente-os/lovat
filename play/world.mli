@@ -40,6 +40,7 @@ type person = {
   things : string list;
       (** what he has at hand, as a knapsack names it; in a house or a vehicle,
           [IT_CARA], his photograph, which brings him out of it *)
+  counts : (string * int) list;  (** how many of each, of what can run out *)
 }
 
 val people : t -> person list
@@ -93,6 +94,17 @@ type target = [ `Yes | `No  (** too far, or behind something *) ]
 
 val aims : t -> int -> at:int -> target option
 (** Whether the gun in his hand would hit; [None] where he holds none. *)
+
+val offers : t -> int -> from:int -> bool
+(** Whether there is something in it that he could go and take. *)
+
+val collect : t -> int -> from:int -> run:bool -> t
+(** He goes and takes what is in a box, or a uniform, if it is for him. *)
+
+val throws : t -> int -> at:Formats.Place.t -> target option
+(** Whether the grenade in his hand gets there; [None] where he holds none. *)
+
+val throw : t -> int -> at:Formats.Place.t -> t
 
 val use : t -> int -> on:int -> run:bool -> t
 (** What he has in hand, on someone or something: he shoots it, or goes there to

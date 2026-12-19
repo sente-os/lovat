@@ -16,6 +16,7 @@ type man = {
   led : bool;
   turned : float;
   things : string list;
+  counts : (string * int) list;
 }
 
 type hand = Tool of string | Looking | Filming | Asking
@@ -72,6 +73,39 @@ let files wad face outline ?palette at called =
   Some { wad; face; outline; palette; at; called }
 
 let files_of = function
+  | "IT_ACTIVADOR" ->
+      files "ACTIVADO" "DETONADO.RLE" "M_DETONA.RLE" ~palette:"P_DETONA.PAL"
+        (-8, 79) "ABOM"
+  | "IT_ALICATE" ->
+      files "ALICATE" "ALICATE.RLE" "M_ALICAT.RLE" ~palette:"P_ALICAT.PAL"
+        (67, 11) "ALIC"
+  | "IT_BOMBATIEMPO" ->
+      files "CARTUCHO" "CARTUCH.RLE" "M_CARTUC.RLE" ~palette:"P_CARTUC.PAL"
+        (8, 118) "TBOM"
+  | "IT_CARTUCHO" ->
+      files "CARTUCH2" "CARTUCH2.RLE" "M_CARTU2.RLE" ~palette:"P-CARTU2.PAL"
+        (71, 45) "BOMB"
+  | "IT_CEPO" ->
+      files "CEPO" "CEPO.RLE" "M_CEPO.RLE" ~palette:"P_CEPO.PAL" (-8, -13)
+        "CEPO"
+  | "IT_GRANADA" ->
+      files "GRANADA" "GRANADA.RLE" "M_GRANAD.RLE" ~palette:"P_GRANAD.PAL"
+        (20, 45) "GRAN"
+  | "IT_INSIGNIA" ->
+      files "INSIGNIA" "INSIGNIA.RLE" "M_INSIGN.RLE" ~palette:"P_INSIGN.PAL"
+        (8, 52) "INSI"
+  | "IT_JERINGUILLALETAL" ->
+      files "JERIN" "JERINGA.RLE" "M_JERING.RLE" ~palette:"P_JERING.PAL"
+        (68, 56) "JELE"
+  | "IT_MIRILLA" ->
+      files "MIRILLA" "MIRATELE.RLE" "M_MIRATE.RLE" ~palette:"P_MIRATE.PAL"
+        (0, 12) "MIRA"
+  | "IT_PIOLET" ->
+      files "PIOLET" "PIOLET1.RLE" "M_PIOLE1.RLE" ~palette:"P_PIOLE1.PAL"
+        (-8, 27) "PIOL"
+  | "IT_UNIFORME" ->
+      files "UNIFORME" "UNIFORME.RLE" "M_UNIFOR.RLE" ~palette:"P_UNIFOR.PAL"
+        (-23, 52) "UNIF"
   | "IT_ACTSENUELOOFF" ->
       files "SENUELO" "INTERRUP.RLE" "M_INTERR.RLE" (8, 79) "ASOF"
   | "IT_ACTSENUELOON" ->
@@ -548,14 +582,21 @@ let place_name t ~x ~y =
        t.tips)
     (fun tip -> text t tip.key)
 
-(* Some go on to say how many shots are left, which is not counted yet. *)
-let item_name t kind =
+(* Some go on to say how many are left, as [%d]. *)
+let item_name t kind ~count =
   Option.bind (files_of kind) (fun { called; _ } ->
       Option.map
         (fun name ->
-          match String.index_opt name ':' with
-          | Some stop -> String.sub name 0 stop
-          | None -> name)
+          match (String.index_opt name '%', count) with
+          | Some at, Some count when at + 1 < String.length name ->
+              let from = at + 2 in
+              Printf.sprintf "%s%d%s" (String.sub name 0 at) count
+                (String.sub name from (String.length name - from))
+          | Some _, _ ->
+              Option.fold
+                (String.index_opt name ':')
+                ~none:name ~some:(String.sub name 0)
+          | None, _ -> name)
         (text t called))
 
 let tip_paper = { Colour.red = 41; green = 41; blue = 24 }

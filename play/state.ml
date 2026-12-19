@@ -2,7 +2,18 @@ module Place = Formats.Place
 module People = Map.Make (Int)
 
 type move = { name : string; since : float; lasts : float; again : bool }
-type errand = Stab | Lift | Board | Heal | Enter
+type errand = Stab | Lift | Board | Heal | Enter | Collect | Talk
+
+(* What he is about to do with his hands, and what or whom to. *)
+type deed =
+  | Stabs of int
+  | Injects of int
+  | Lays of int * Place.t
+  | Picks_up of int
+  | Throws of Place.t
+
+(* A uniform he has to put on is put on once nobody sees him. *)
+type uniform = Without | Folded | Wanted | Worn
 
 (* What one hides in: for how many ticks, and whether it has worked yet. *)
 type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
@@ -48,9 +59,17 @@ type body = {
   carries : int option;
   errand : (errand * int * bool) option;  (** what, whom, and running *)
   doing : move option;
-  blow : (int * int) option;  (** ticks until a knife's lands, and on whom *)
+  deed : (int * deed) option;  (** ticks until it is done *)
   rest : int;  (** ticks until he can shoot again *)
-  rounds : int;  (** for a machine gun of the player's *)
+  rounds : (string * int) list;  (** for those weapons that can run out *)
+  owns : string list;  (** all his knapsack has room for *)
+  ticks : int option;  (** left until a bomb goes off *)
+  laid : int option;  (** when a bomb was, by the clock *)
+  set : bool;  (** a trap that is, or a box with something in it *)
+  uniform : uniform;
+  plain : string;  (** the name of his pictures in his own clothes *)
+  listens : (int * int) option;
+      (** to whom he talks with, and for how many ticks more *)
   burst : burst option;
   wanted : bool;
   hurt : bool;  (** hit since he last thought *)
@@ -109,6 +128,7 @@ type person = {
   covered : bool;
   indoors : bool;
   things : string list;
+  counts : (string * int) list;
 }
 
 type target = [ `Yes | `No ]
@@ -122,10 +142,10 @@ let soldiers_life = 100
 
 let life_of (man : Mission.one) =
   match man.role with
-  | Vehicle { explodes = Some { shots; _ }; _ } -> shots
+  | Vehicle { explodes = Some { shots; _ }; _ } -> Option.value shots ~default:1
   | Soldier _ | Station _
   | Vehicle { explodes = None; _ }
-  | House _ | Decoy | Scenery ->
+  | House _ | Decoy | Thing _ | Scenery ->
       soldiers_life
   | Barrel -> 1
   | Commando -> (
@@ -174,19 +194,22 @@ let girth (vehicle : Mission.vehicle) =
 let is_soldier body =
   match body.man.role with
   | Mission.Soldier _ -> true
-  | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+  | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
+  | Scenery ->
       false
 
 let is_barrel body =
   match body.man.role with
   | Mission.Barrel -> true
-  | Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+  | Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy | Thing _
+  | Scenery ->
       false
 
 let is_decoy body =
   match body.man.role with
   | Mission.Decoy -> true
-  | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Scenery ->
+  | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Thing _
+  | Scenery ->
       false
 
 let is_ours body = Mission.ours body.man
@@ -202,7 +225,23 @@ let lying body =
   | Mission.Crawling -> true
   | Walking | Running -> false
 
-let body_of ?(things = []) (man : Mission.one) =
+(* At the sights of his rifle he is half as tall. *)
+let stoops (body : body) =
+  Option.fold body.held ~none:false ~some:(String.equal "IT_MIRILLA")
+
+(* What he holds then, and does, no officer would. *)
+let disguised (body : body) =
+  match body.uniform with
+  | Without | Folded | Wanted -> false
+  | Worn ->
+      let armed =
+        List.exists
+          (fun weapon -> Option.equal String.equal body.held (Some weapon))
+          [ "IT_PISTOLA"; "IT_CUCHILLO"; "IT_JERINGUILLALETAL" ]
+      in
+      not (armed || Option.is_some body.carries || Option.is_some body.deed)
+
+let body_of ?(things = []) ?(owns = []) (man : Mission.one) =
   let life = life_of man in
   {
     man;
@@ -217,7 +256,8 @@ let body_of ?(things = []) (man : Mission.one) =
       (match man.role with
       | Soldier { temper; leaves; weapon = _; patrol = _ } ->
           Some (Mind.make temper ~leaves)
-      | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+      | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
+      | Scenery ->
           None);
     round = None;
     bound = None;
@@ -226,9 +266,19 @@ let body_of ?(things = []) (man : Mission.one) =
     carries = None;
     errand = None;
     doing = None;
-    blow = None;
+    deed = None;
     rest = 0;
-    rounds = 100;
+    rounds = man.rounds;
+    owns;
+    ticks = None;
+    laid = None;
+    set = true;
+    uniform =
+      (match man.disguise with
+      | Some { begins = true; _ } -> Wanted
+      | Some { begins = false; _ } | None -> Without);
+    plain = man.animation;
+    listens = None;
     burst = None;
     wanted = false;
     hurt = false;
@@ -253,37 +303,38 @@ let body_of ?(things = []) (man : Mission.one) =
   }
 
 let make ground ~objectives ?(knapsacks = []) ones =
-  let things (one : Mission.one) =
+  let items (one : Mission.one) =
     let its (name, _) = Mission.ours one && String.equal name one.name in
-    match List.find_opt its knapsacks with
-    | None -> []
-    | Some (_, items) ->
-        List.filter_map
-          (fun (item : Mission.item) ->
-            if item.at_hand then Some item.kind else None)
-          items
+    Option.fold (List.find_opt its knapsacks) ~none:[] ~some:snd
   in
-  let bodies =
-    People.of_list
-      (List.mapi (fun n one -> (n, body_of one ~things:(things one))) ones)
+  let kinds items = List.map (fun (item : Mission.item) -> item.kind) items in
+  let body one =
+    let items = items one in
+    body_of one ~owns:(kinds items)
+      ~things:
+        (kinds (List.filter (fun (item : Mission.item) -> item.at_hand) items))
   in
+  let bodies = People.of_list (List.mapi (fun n one -> (n, body one)) ones) in
   (* Numbered after all of those, so that theirs are their places. *)
   let pack bodies (n, (one : Mission.one)) =
     match one.role with
-    | Commando ->
+    | Commando | Thing (Box Bombs) ->
         List.fold_left
           (fun bodies (held : Mission.one) ->
             match held.role with
-            | Vehicle _ ->
+            | Vehicle _ | Thing (Bomb _ | Trap) ->
                 let body = body_of held in
                 People.add (People.cardinal bodies)
                   { body with carried = true; packed_by = Some n }
                   bodies
             | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+            | Thing (Uniform | Box _)
             | Scenery ->
                 bodies)
           bodies one.holds
-    | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+    | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
+    | Thing (Bomb _ | Trap | Uniform | Box (Rounds _))
+    | Scenery ->
         bodies
   in
   {
@@ -381,7 +432,7 @@ let ours t n =
   | Some _ | None -> None
 
 let busy body =
-  Option.is_some body.blow
+  Option.is_some body.deed
   ||
   match body.doing with
   | Some { name; _ } -> String.equal name "HERIDO1"

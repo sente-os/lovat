@@ -20,6 +20,10 @@ type drive =
   | Driven of { reverses : float }
       (** on land, and backwards to what is more than so many degrees off *)
 
+(** Which explosion harms: that of a bomb, of a barrel or a grenade, of a tank's
+    shell, of a vehicle or of a building. *)
+type blast = By_bomb | By_little | By_shell | By_vehicle | By_house
+
 type vehicle = {
   drive : drive;
   speed : float;
@@ -33,11 +37,25 @@ type vehicle = {
 }
 
 and explosion = {
-  shots : int;  (** that set it off; one blast does *)
+  shots : int option;  (** that set it off; [None], none do *)
+  falls_to : blast list;  (** one of which does *)
   burning : int;  (** for so many ticks after *)
   reach : float;
   harm : int;
 }
+
+type content =
+  | Rounds of { weapon : string;  (** as [IT_MIRILLA] *) count : int }
+      (** for one of the men's weapons, and the weapon itself *)
+  | Bombs  (** those it holds *)
+
+(** What lies about, to be taken or trodden on. *)
+type thing =
+  | Bomb of { fuse : int option }
+      (** in ticks; without one it waits to be set off from afar *)
+  | Trap
+  | Uniform
+  | Box of content
 
 type role =
   | Commando  (** whom the player leads *)
@@ -53,6 +71,7 @@ type role =
       damage : int;
       lasts : int;  (** ticks *)
       ruin : Formats.Volumes.swap list;  (** what the map becomes *)
+      falls_to : blast list;
     }  (** a building to blow up, which only an explosion does *)
   | Vehicle of vehicle
   | House of {
@@ -65,7 +84,13 @@ type role =
               its own place, width and height *)
     }  (** known by its door, which the map shows *)
   | Decoy  (** the player's, which draws soldiers by its sound *)
+  | Thing of thing
   | Scenery
+
+type disguise = {
+  look : string;  (** his pictures in it, as [ESPIAA] *)
+  begins : bool;  (** the mission in it *)
+}
 
 type one = {
   name : string;  (** as [COMANDO], in capitals; [""] where he has none *)
@@ -77,6 +102,9 @@ type one = {
   walk : Walk.t;
   watch : Watch.t option;  (** the eyes of one who looks for commandos *)
   holds : one list;  (** what he has with him, or who is in it *)
+  rounds : (string * int) list;
+      (** how often his weapons can shoot, by their names, as [IT_MIRILLA] *)
+  disguise : disguise option;  (** of one who can wear a uniform *)
 }
 
 val ours : one -> bool

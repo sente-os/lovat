@@ -132,6 +132,42 @@ and through any wall. After one, a soldier is deaf for 15 ticks.
   where there is room.
 - The first-aid kit gives 34, by touch, six times.
 
+## The sapper's, the sniper's and the spy's
+
+How many rounds a man has for his rifle, his machine gun and his grenades is in
+the mission. A weapon with none left is gone from his knapsack, until a box
+gives him more.
+
+| What | Reach | Harm | Heard | Ticks until the next |
+|---|---|---|---|---|
+| Rifle | 1000 | 100 | not at all | 10 |
+| Grenade | 300, at its middle | 200 to all within 150 | 1200 | |
+| Bomb, of either kind | | 250 to all within 200 | 1200 | |
+
+- **Rifle**: 6 ticks to draw. While he holds it the sniper is half as tall. Only
+  the ground and what stands on it are in its way, never another man.
+- **Grenade**: thrown over anything, a wall or a house. It bursts at the end of
+  the throw, 12 ticks: there is no flight. A wall shelters from its blast.
+- **Bombs**: laid beside him in 14 ticks, and lifted in as many, by the sapper
+  alone. One with a clock burns 200 ticks; one lifted begins again when it is
+  laid again. The others wait for the detonator, which sets off the oldest, one
+  at a time, however far off. A shot, a blast or a wheel sets off any bomb on
+  the next tick. How far from him one is laid is a guess: 20.
+- **Trap**: laid as a bomb is. It kills the first soldier who treads on it, and
+  never one of the player's men. Then it is shut until it is lifted and laid
+  again.
+- **Uniform**: the spy finds it on the map, or begins in it. It goes on at once,
+  if nobody sees him. In it no soldier knows him, except while he holds his
+  pistol, knife or syringe, carries a body, or is using his hands; one who sees
+  him then takes it from him, with a shout heard 300 away. He can't take it off.
+- **Insignia**: in uniform, from 40 away. The soldier, with all of his patrol if
+  he has one, stands, looks at the spy and sees nobody, until 10 ticks after the
+  spy stops. A hit or a noise frees him. A gunner does not listen.
+- **Syringe**: as the knife, but 12 ticks long; the man is dead on the 10th.
+- The spy carries bodies too.
+- **Boxes** hold rounds for the rifle, a machine gun with 50 rounds, or bombs,
+  each for whoever can use them, once.
+
 ## Hiding and luring
 
 - The decoy is put down beside him, and turned on and off from anywhere. While
@@ -440,5 +476,5 @@ Of houses: the soldiers who come out of a barracks, prisons, the door's own
 picture where a map has one.
 
 Of the screen: several views at once (F2 to F7), the red mark that
-Shift-click leaves on the ground and whoever sees it is shown by, a face that
-flashes when the man is hit, and the count of shots and doses left.
+Shift-click leaves on the ground and whoever sees it is shown by, and a
+face that flashes when the man is hit.

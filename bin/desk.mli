@@ -10,6 +10,7 @@ type man = {
   led : bool;
   turned : float;  (** from 0, looking away, to 1, at the player *)
   things : string list;  (** what he has at hand *)
+  counts : (string * int) list;  (** how many of each, of what can run out *)
 }
 
 val load :
@@ -77,7 +78,7 @@ val text : t -> string -> string option
 val place_name : t -> x:int -> y:int -> string option
 (** Of the part of the map that place is in, if it has one. *)
 
-val item_name : t -> string -> string option
+val item_name : t -> string -> count:int option -> string option
 
 val tell :
   t -> Picture.Canvas.t -> left:int -> right:int -> int * int -> string -> unit

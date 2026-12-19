@@ -200,7 +200,7 @@ let in_the_way (t : State.t) n (vehicle : Mission.vehicle) ~angle at =
         match body.man.role with
         | Mission.Commando | Soldier _ | Barrel -> State.acts body
         | Vehicle _ -> other <> n
-        | Station _ | House _ | Decoy | Scenery -> false
+        | Station _ | House _ | Decoy | Thing _ | Scenery -> false
       in
       if
         solid && State.outside body && Option.is_none body.rides
@@ -220,7 +220,8 @@ let run_over (t : State.t) (vehicle : Mission.vehicle) ~speed others =
           (fun (_, (body : State.body)) ->
             match body.man.role with
             | Commando | Soldier _ -> true
-            | Barrel | Vehicle _ | Station _ | House _ | Decoy | Scenery ->
+            | Barrel | Vehicle _ | Station _ | House _ | Decoy | Thing _
+            | Scenery ->
                 false)
           others
       in
@@ -286,7 +287,7 @@ let travel (t : State.t) n (body : State.body) =
   | Vehicle _, Some _ ->
       State.change t n (fun body -> { body with bound = None })
   | ( ( Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
-      | Scenery ),
+      | Thing _ | Scenery ),
       _ ) ->
       t
 

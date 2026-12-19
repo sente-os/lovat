@@ -12,6 +12,7 @@ let in_time sequence (move : World.move) =
 
 let aiming = function
   | "IT_PISTOLA" -> Some "APUNTAPISTOLA"
+  | "IT_MIRILLA" -> Some "APUNTARIFLE"
   | "IT_METRALLETA" -> Some "APUNTAMETRALLETA"
   | "IT_ARPON" -> Some "APUNTAARPON"
   | _ -> None
@@ -21,7 +22,7 @@ let at_gun (person : World.person) =
   match person.one.role with
   | Mission.Soldier { weapon = Nest; _ } -> person.alive
   | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy
-  | Scenery ->
+  | Thing _ | Scenery ->
       false
 
 let of_person animation (person : World.person) =
@@ -37,7 +38,7 @@ let of_person animation (person : World.person) =
     | Some Mission.Barrel, _ -> "LLEVABARRIL"
     | ( Some
           ( Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy
-          | Scenery ),
+          | Thing _ | Scenery ),
         _ ) ->
         "LLEVARMUERTO"
     | None, Walking -> "ANDAR"
@@ -47,7 +48,8 @@ let of_person animation (person : World.person) =
   let wrecked =
     match person.one.role with
     | Vehicle _ -> not person.alive
-    | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Scenery ->
+    | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
+    | Scenery ->
         false
   in
   let still () =

@@ -20,7 +20,11 @@ val make : eyes -> name:string -> t
 val tall : float
 (** How high a guard's eyes are, and a standing man's head. *)
 
-type seen = { at : Formats.Place.t;  (** his feet *) lying : bool }
+type seen = {
+  at : Formats.Place.t;  (** his feet *)
+  lying : bool;
+  stoops : bool;  (** half as tall as he is *)
+}
 
 val sees : Ground.t -> t -> at:Formats.Place.t -> body:float -> seen -> bool
 (** Whether a guard whose feet are [at], and who faces [body], sees him now. *)
