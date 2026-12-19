@@ -31,6 +31,22 @@ let mix t ~x ~y colour =
       ((t.pixels.{at} land without_lowest) lsr 1)
       + ((colour land without_lowest) lsr 1)
 
+let lay t ~x ~y (pixel : Formats.Sprite.pixel) =
+  match pixel with
+  | Clear -> ()
+  | Half colour -> mix t ~x ~y colour
+  | Whole colour -> set t ~x ~y colour
+
+let copy_part ~from ~x ~y t =
+  if x < 0 || y < 0 || x + t.width > from.width || y + t.height > from.height
+  then invalid_arg "Canvas.copy_part: outside the picture";
+  for row = 0 to t.height - 1 do
+    Bigarray.Array1.(
+      blit
+        (sub from.pixels (((y + row) * from.width) + x) t.width)
+        (sub t.pixels (row * t.width) t.width))
+  done
+
 let to_ppm t =
   let b = Buffer.create ((t.width * t.height * 3) + 32) in
   Printf.bprintf b "P6\n%d %d\n255\n" t.width t.height;

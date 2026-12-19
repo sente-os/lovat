@@ -1,0 +1,176 @@
+module Animation = Formats.Animation
+module Archive = Formats.Archive
+module Canvas = Picture.Canvas
+module Mission = Play.Mission
+module Scene = Picture.Scene
+module Wad = Formats.Wad
+module Walk = Play.Walk
+module Looks = Map.Make (String)
+
+type look = { animation : Animation.t; pictures : Wad.t }
+type t = { scene : Scene.t; looks : look Looks.t; ones : Mission.one list }
+
+let ( let* ) = Result.bind
+
+let read path =
+  match In_channel.with_open_bin path In_channel.input_all with
+  | contents -> Ok contents
+  | exception Sys_error message -> Error message
+
+let in_archive archive path =
+  Option.to_result
+    ~none:(Printf.sprintf "the game's archive has no %s" path)
+    (Archive.find archive path)
+
+(* The game's files are named in capitals, small letters or both, even within
+   one folder, and Haiku tells them apart. *)
+let rec in_folder folder = function
+  | [] -> Ok folder
+  | name :: rest -> (
+      let same other =
+        String.equal
+          (String.uppercase_ascii other)
+          (String.uppercase_ascii name)
+      in
+      match Sys.readdir folder with
+      | exception Sys_error message -> Error message
+      | names -> (
+          match List.find_opt same (Array.to_list names) with
+          | Some found -> in_folder (Filename.concat folder found) rest
+          | None -> Error (Printf.sprintf "%s has no %s" folder name)))
+
+let wad bytes = Result.map_error Wad.error_to_string (Wad.of_string bytes)
+
+let scene archive ~folder ~mission =
+  let* volumes =
+    in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.VOL" mission)
+  in
+  let* volumes =
+    Result.map_error Formats.Volumes.error_to_string
+      (Formats.Volumes.of_string volumes)
+  in
+  let pictures =
+    Printf.sprintf "DATOS/RECURSOS/BMPS/MAP/FASE%04d.WAD" mission
+  in
+  let* bytes =
+    match Archive.find archive pictures with
+    | Some bytes -> Ok bytes
+    | None ->
+        Result.bind (in_folder folder (String.split_on_char '/' pictures)) read
+  in
+  let* pictures = wad bytes in
+  Result.map_error
+    (fun (`No_picture name) ->
+      Printf.sprintf "the map's picture %s is missing" name)
+    (Scene.make volumes pictures)
+
+(* The demo's scripts are packed, in a way not yet known; its maps are shown
+   with nobody on them. *)
+let packed script = String.starts_with ~prefix:"SAVB" script
+
+let ones archive ~mission =
+  let* script =
+    in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.MIS" mission)
+  in
+  if packed script then (
+    prerr_endline
+      "commandos: the demo's missions are packed: the map is shown empty";
+    Ok [])
+  else
+    let macro name =
+      Archive.find archive (Printf.sprintf "DATOS/MISIONES/%s.MAC" name)
+    in
+    Result.map_error Mission.error_to_string (Mission.of_string ~macro script)
+
+let look archive name =
+  let file extension =
+    in_archive archive
+      (Printf.sprintf "DATOS/RECURSOS/ELEM/%s.%s" name extension)
+  in
+  let* animation = file "ANM" in
+  let* animation =
+    Result.map_error
+      (fun error -> name ^ ": " ^ Animation.error_to_string error)
+      (Animation.of_string animation)
+  in
+  let* pictures = file "WAD" in
+  let* pictures = wad pictures in
+  Ok { animation; pictures }
+
+let load ~folder ~mission =
+  let* path = in_folder folder [ "WARGAME.DIR" ] in
+  let* bytes = read path in
+  let* archive =
+    Result.map_error Archive.error_to_string (Archive.of_string bytes)
+  in
+  let* scene = scene archive ~folder ~mission in
+  let* ones = ones archive ~mission in
+  let* looks =
+    List.fold_left
+      (fun looks (one : Mission.one) ->
+        let* looks = looks in
+        if Looks.mem one.animation looks then Ok looks
+        else
+          let* look = look archive one.animation in
+          Ok (Looks.add one.animation look looks))
+      (Ok Looks.empty) ones
+  in
+  Ok { scene; looks; ones }
+
+let width t = Canvas.width (Scene.map t.scene)
+let height t = Canvas.height (Scene.map t.scene)
+
+let start t =
+  match List.find_opt (fun (one : Mission.one) -> one.ours) t.ones with
+  | Some one -> Formats.Place.on_map (Walk.at one.walk)
+  | None -> (width t / 2, height t / 2)
+
+(* A guess, to be checked against the original: a soldier's walk, of 33 steps of
+   the ground, then takes about a second at the usual speed of 2. *)
+let ticks_in_a_second = 16.
+
+let after seconds t =
+  let ticks = seconds *. ticks_in_a_second in
+  {
+    t with
+    ones =
+      List.map
+        (fun (one : Mission.one) ->
+          { one with walk = Walk.after ticks one.walk })
+        t.ones;
+  }
+
+let figure t (one : Mission.one) =
+  let ( let* ) = Option.bind in
+  let* { animation; pictures } = Looks.find_opt one.animation t.looks in
+  let named name = Animation.find animation name in
+  let* sequence, frame =
+    match named "ANDAR" with
+    | Some walking when Walk.moving one.walk && Animation.distance walking > 0.
+      ->
+        let part = Walk.walked one.walk /. Animation.distance walking in
+        let frames = float_of_int (Animation.frames walking) in
+        Some (walking, Float.to_int (part *. frames))
+    | Some _ | None ->
+        let still =
+          match named "REPOSO" with
+          | Some rest -> Some rest
+          | None -> Animation.first animation
+        in
+        Option.map (fun sequence -> (sequence, 0)) still
+  in
+  let* picture =
+    Animation.picture sequence ~frame ~angle:(Walk.angle one.walk)
+  in
+  let* sprite = Wad.find pictures picture.name in
+  Some
+    {
+      Scene.at = Walk.at one.walk;
+      sprite;
+      dx = picture.dx;
+      dy = picture.dy;
+      mirrored = picture.mirrored;
+    }
+
+let draw t canvas ~x ~y =
+  Scene.draw t.scene canvas ~x ~y (List.filter_map (figure t) t.ones)

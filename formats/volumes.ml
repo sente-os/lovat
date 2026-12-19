@@ -11,11 +11,15 @@ type tile = {
   light : bool;
 }
 
+type outline = Round of int | Corners of (int * int) list
+
 type volume = {
   name : string;
+  x : int;
   y : int;
   bottom : int;
   height : int;
+  outline : outline;
   tiles : tile list;
 }
 
@@ -74,14 +78,14 @@ let tile fields =
       | _ -> None)
   | _ -> None
 
-let volume ~name ~y ~bottom ~height =
-  match List.map int_of_string_opt [ y; bottom; height ] with
-  | [ Some y; Some bottom; Some height ] ->
-      Some { name; y; bottom; height; tiles = [] }
+let volume ~name ~x ~y ~bottom ~height =
+  match List.map int_of_string_opt [ x; y; bottom; height ] with
+  | [ Some x; Some y; Some bottom; Some height ] ->
+      Some { name; x; y; bottom; height; outline = Corners []; tiles = [] }
   | _ -> None
 
 type reading = { size : (int * int) option; read : volume list }
-(** [read] and each volume's tiles are last first. *)
+(** [read] and each volume's tiles and corners are last first. *)
 
 let line_into reading line =
   match (words line, reading.read) with
@@ -90,19 +94,38 @@ let line_into reading line =
       | Some width, Some height when width > 0 && height > 0 ->
           Some { reading with size = Some (width, height) }
       | _ -> None)
-  | (("POLY" | "POLYRAMPA"), name :: _x :: y :: bottom :: height :: _), read
-  | ("POLYZOOM", name :: _x :: y :: bottom :: _ :: height :: _), read ->
+  | (("POLY" | "POLYRAMPA"), name :: x :: y :: bottom :: height :: _), read
+  | ("POLYZOOM", name :: x :: y :: bottom :: _ :: height :: _), read ->
       Option.map
         (fun volume -> { reading with read = volume :: read })
-        (volume ~name ~y ~bottom ~height)
+        (volume ~name ~x ~y ~bottom ~height)
   | ("TILE", fields), volume :: before ->
       Option.map
         (fun tile ->
           let volume = { volume with tiles = tile :: volume.tiles } in
           { reading with read = volume :: before })
         (tile fields)
-  | (("TILE" | "MAPDIMXY" | "POLY" | "POLYRAMPA" | "POLYZOOM"), _), _ -> None
-  (* The volumes' shapes, which a picture does not need, and the braces. *)
+  | ("RADIO", [ radius ]), volume :: before ->
+      Option.map
+        (fun radius ->
+          {
+            reading with
+            read = { volume with outline = Round radius } :: before;
+          })
+        (int_of_string_opt radius)
+  | ("POINT", [ x; y ]), ({ outline = Corners corners; _ } as volume) :: before
+    -> (
+      match (int_of_string_opt x, int_of_string_opt y) with
+      | Some x, Some y ->
+          let outline = Corners ((x, y) :: corners) in
+          Some { reading with read = { volume with outline } :: before }
+      | _ -> None)
+  | ( ( ( "RADIO" | "POINT" | "TILE" | "MAPDIMXY" | "POLY" | "POLYRAMPA"
+        | "POLYZOOM" ),
+        _ ),
+      _ ) ->
+      None
+  (* The braces, and what nothing here needs yet. *)
   | _ -> Some reading
 
 let of_string s =
@@ -121,7 +144,56 @@ let of_string s =
   | Some (width, height) ->
       let volumes =
         List.rev_map
-          (fun volume -> { volume with tiles = List.rev volume.tiles })
+          (fun volume ->
+            let outline =
+              match volume.outline with
+              | Round radius -> Round radius
+              | Corners corners -> Corners (List.rev corners)
+            in
+            { volume with outline; tiles = List.rev volume.tiles })
           reading.read
       in
       Ok { width; height; volumes }
+
+(* How far up and down the ground the volume reaches at [x], or at its side
+   nearest to [x]. *)
+let reach volume x =
+  let x = x -. float_of_int volume.x and middle = float_of_int volume.y in
+  match volume.outline with
+  | Corners [] -> (middle, middle)
+  | Round radius ->
+      let radius = float_of_int radius in
+      let across = Float.min (Float.abs x) radius in
+      let half = sqrt ((radius *. radius) -. (across *. across)) in
+      (middle -. half, middle +. half)
+  | Corners (first :: _ as corners) ->
+      let real (x, y) = (float_of_int x, float_of_int y) in
+      let corners = List.map real corners in
+      let xs = List.map fst corners in
+      let x =
+        Float.max
+          (List.fold_left Float.min Float.infinity xs)
+          (Float.min (List.fold_left Float.max Float.neg_infinity xs) x)
+      in
+      let rec sides low high = function
+        | (x0, y0) :: ((x1, y1) :: _ as rest) ->
+            let low, high =
+              if x < Float.min x0 x1 || x > Float.max x0 x1 then (low, high)
+              else if Float.equal x0 x1 then
+                ( Float.min low (Float.min y0 y1),
+                  Float.max high (Float.max y0 y1) )
+              else
+                let y = y0 +. ((y1 -. y0) *. (x -. x0) /. (x1 -. x0)) in
+                (Float.min low y, Float.max high y)
+            in
+            sides low high rest
+        | [ _ ] | [] -> (middle +. low, middle +. high)
+      in
+      sides Float.infinity Float.neg_infinity (corners @ [ real first ])
+
+let hides volume (place : Place.t) =
+  let top = float_of_int (volume.bottom + volume.height) in
+  let far, near = reach volume place.x in
+  volume.bottom >= 0 && volume.height > 0 && place.z < top
+  && (place.y < (far +. near) /. 2.
+     || (place.y <= near && place.z < float_of_int volume.bottom))

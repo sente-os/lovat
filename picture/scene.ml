@@ -1,0 +1,99 @@
+module Place = Formats.Place
+module Sprite = Formats.Sprite
+module Volumes = Formats.Volumes
+
+type figure = {
+  at : Place.t;
+  sprite : Sprite.t;
+  dx : int;
+  dy : int;
+  mirrored : bool;
+}
+
+type standing = {
+  volume : Volumes.volume;
+  shown : (Sprite.t * Volumes.tile) list;
+}
+
+type t = { map : Canvas.t; standing : standing list }
+
+let make (volumes : Volumes.t) wad =
+  Result.map
+    (fun map ->
+      let standing =
+        List.map
+          (fun (volume : Volumes.volume) ->
+            let shown =
+              List.filter_map
+                (fun (tile : Volumes.tile) ->
+                  if Map.hidden tile then None
+                  else
+                    Option.map
+                      (fun sprite -> (sprite, tile))
+                      (Formats.Wad.find wad tile.picture))
+                volume.tiles
+            in
+            { volume; shown })
+          (List.stable_sort Map.furthest_first volumes.volumes)
+      in
+      { map; standing })
+    (Map.draw volumes wad)
+
+let map t = t.map
+
+let overlaps (tile : Volumes.tile) ~left ~top ~width ~height =
+  tile.x < left + width
+  && left < tile.x + tile.width
+  && tile.y < top + height
+  && top < tile.y + tile.height
+
+(* The map is drawn already, so only the figure's own pixels are touched, and
+   what hides it is laid over them again. *)
+let draw_figure t canvas ~x ~y figure =
+  let width = Sprite.width figure.sprite in
+  let height = Sprite.height figure.sprite in
+  let foot_x, foot_y = Place.on_map figure.at in
+  let left = foot_x + figure.dx and top = foot_y + figure.dy in
+  let in_front =
+    List.concat_map
+      (fun { volume; shown } ->
+        match
+          List.filter
+            (fun (_, tile) -> overlaps tile ~left ~top ~width ~height)
+            shown
+        with
+        | [] -> []
+        | near -> if Volumes.hides volume figure.at then near else [])
+      t.standing
+  in
+  for row = 0 to height - 1 do
+    for column = 0 to width - 1 do
+      let from = if figure.mirrored then width - 1 - column else column in
+      match Sprite.pixel figure.sprite ~x:from ~y:row with
+      | Clear -> ()
+      | (Half _ | Whole _) as pixel ->
+          let map_x = left + column and map_y = top + row in
+          let lay = Canvas.lay canvas ~x:(map_x - x) ~y:(map_y - y) in
+          lay pixel;
+          List.iter
+            (fun (sprite, tile) ->
+              lay (Map.pixel sprite tile ~x:map_x ~y:map_y))
+            in_front
+    done
+  done
+
+let draw t canvas ~x ~y figures =
+  Canvas.copy_part ~from:t.map ~x ~y canvas;
+  let in_view figure =
+    let foot_x, foot_y = Place.on_map figure.at in
+    let left = foot_x + figure.dx - x and top = foot_y + figure.dy - y in
+    left < Canvas.width canvas
+    && top < Canvas.height canvas
+    && left + Sprite.width figure.sprite > 0
+    && top + Sprite.height figure.sprite > 0
+  in
+  List.iter
+    (draw_figure t canvas ~x ~y)
+    (List.stable_sort
+       (fun a b -> Float.compare a.at.y b.at.y)
+       (List.filter in_view figures))

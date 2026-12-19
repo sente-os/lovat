@@ -22,5 +22,13 @@ val mix : t -> x:int -> y:int -> int -> unit
 (** [mix t ~x ~y colour] is halfway between what is there and [colour]. Outside
     the canvas, nothing. *)
 
+val lay : t -> x:int -> y:int -> Formats.Sprite.pixel -> unit
+(** A picture's pixel over what is there, by {!set} or {!mix}. *)
+
+val copy_part : from:t -> x:int -> y:int -> t -> unit
+(** [copy_part ~from ~x ~y t] fills [t] with the part of [from] whose top left
+    corner is at [x], [y].
+    @raise Invalid_argument where that part is not all within [from]. *)
+
 val to_ppm : t -> string
 (** The picture as a PPM file. *)

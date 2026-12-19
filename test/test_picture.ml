@@ -34,6 +34,44 @@ let test_missing () =
       Alcotest.(check string) "its name" "NONE.RLE" name
   | Ok _ -> Alcotest.fail "drawn without its picture"
 
+(* A figure one pixel big, of colour 4, before a house that fills the map or
+   behind it. *)
+let test_scene () =
+  let sprite = function
+    | Some sprite -> sprite
+    | None -> Alcotest.fail "no picture"
+  in
+  match
+    ( Formats.Volumes.of_string (Made.map [ "RADIO 1"; tile "0,0,4,2,0,0" ]),
+      Formats.Wad.of_string wad )
+  with
+  | Ok map, Ok wad -> (
+      match Picture.Scene.make map wad with
+      | Error (`No_picture name) -> Alcotest.fail name
+      | Ok scene ->
+          let shown at =
+            let canvas = Canvas.create ~width:2 ~height:1 in
+            Picture.Scene.draw scene canvas ~x:1 ~y:0
+              [
+                {
+                  at;
+                  sprite = sprite (Formats.Wad.find wad "a.rle");
+                  dx = 0;
+                  dy = -snd (Formats.Place.on_map at);
+                  mirrored = false;
+                };
+              ];
+            let pixels = Canvas.pixels canvas in
+            [ pixels.{0}; pixels.{1} ]
+          in
+          Alcotest.(check (list int))
+            "before it" [ 2; 4 ]
+            (shown { x = 1.; y = 5.; z = 0. });
+          Alcotest.(check (list int))
+            "behind it" [ 4; 2 ]
+            (shown { x = 1.; y = 1.; z = 0. }))
+  | Error _, _ | _, Error _ -> Alcotest.fail "the map was refused"
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "picture"
@@ -60,4 +98,5 @@ let () =
                [ tile ~picture:"-a.rle" "0,0,2,1,0,0" ]);
           case "a picture missing" test_missing;
         ] );
+      ("scene", [ case "before and behind" test_scene ]);
     ]

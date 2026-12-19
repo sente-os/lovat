@@ -6,28 +6,32 @@ let wrapped n size =
   let r = n mod size in
   if r < 0 then r + size else r
 
-let draw_tile canvas sprite (tile : Volumes.tile) =
-  let width = Sprite.width sprite and height = Sprite.height sprite in
-  (* The whole picture is turned, and the tile's part then taken from it. *)
-  let source ~from ~size ~turned n =
-    let at = wrapped (from + n) size in
-    if turned then size - 1 - at else at
-  in
-  for row = 0 to tile.height - 1 do
-    let from_y =
-      source ~from:tile.from_y ~size:height ~turned:tile.flipped row
+let pixel sprite (tile : Volumes.tile) ~x ~y =
+  let column = x - tile.x and row = y - tile.y in
+  if column < 0 || column >= tile.width || row < 0 || row >= tile.height then
+    Sprite.Clear
+  else
+    (* The whole picture is turned, and the tile's part then taken from it. *)
+    let source ~from ~size ~turned n =
+      let at = wrapped (from + n) size in
+      if turned then size - 1 - at else at
     in
-    for column = 0 to tile.width - 1 do
-      let from_x =
-        source ~from:tile.from_x ~size:width ~turned:tile.mirrored column
-      in
-      let x = tile.x + column and y = tile.y + row in
-      match Sprite.pixel sprite ~x:from_x ~y:from_y with
-      | Clear -> ()
-      | Half colour -> Canvas.mix canvas ~x ~y colour
-      | Whole colour ->
-          if tile.light then Canvas.mix canvas ~x ~y colour
-          else Canvas.set canvas ~x ~y colour
+    match
+      Sprite.pixel sprite
+        ~x:
+          (source ~from:tile.from_x ~size:(Sprite.width sprite)
+             ~turned:tile.mirrored column)
+        ~y:
+          (source ~from:tile.from_y ~size:(Sprite.height sprite)
+             ~turned:tile.flipped row)
+    with
+    | Whole colour when tile.light -> Half colour
+    | (Clear | Half _ | Whole _) as pixel -> pixel
+
+let draw_tile canvas sprite (tile : Volumes.tile) =
+  for y = tile.y to tile.y + tile.height - 1 do
+    for x = tile.x to tile.x + tile.width - 1 do
+      Canvas.lay canvas ~x ~y (pixel sprite tile ~x ~y)
     done
   done
 

@@ -11,13 +11,15 @@ make test
 make lint
 ```
 
-They run on any system with SDL2.
+It is made for Haiku: build it, test it and look at it in the guest. `make
+lint` runs wherever litany does.
 
 ## Layout
 
 ```
-formats/  the original's files: its archive, its pictures, its maps
-picture/  a map drawn from its tiles
+formats/  the original's files: its archive, pictures, maps, animations, scripts
+picture/  a map drawn from its tiles, and who is on it, behind what hides them
+play/     a mission: who is in it, and the ways they walk
 window/   SDL2, in C: a window that shows part of a picture, and its input
 bin/      the program
 test/     tests, on files they make themselves
@@ -31,4 +33,8 @@ test/     tests, on files they make themselves
   written in words, and the engine is written from the words. Neither its
   machine code nor a decompiler's output is copied or translated here.
 - The copy studied is one we may have: the free demo of 1998, or a bought game.
+- A number guessed, and not read from the game's files, says so where it
+  stands, until it is checked against the original.
+- The game's folder holds names in capitals, small letters and both, and Haiku
+  tells them apart: a file in it is looked for whatever its letters' case.
 - A project with no licence, as mourulez/commandos, is not a source of code.

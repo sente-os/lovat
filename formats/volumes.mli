@@ -14,13 +14,19 @@ type tile = {
   light : bool;
 }
 
+type outline =
+  | Round of int  (** its radius *)
+  | Corners of (int * int) list  (** each from the volume's middle *)
+
 type volume = {
   name : string;
+  x : int;  (** its middle's place on the ground, as [y] is *)
   y : int;
       (** how far its middle is down the ground, which the map's picture shows
           from above and the front, so foreshortened *)
   bottom : int;  (** its lowest point's height above the ground *)
   height : int;  (** from its lowest point to its highest *)
+  outline : outline;  (** where it stands on the ground *)
   tiles : tile list;
 }
 
@@ -34,3 +40,7 @@ type error = Bad_line of { line : int; text : string } | No_size
 
 val error_to_string : error -> string
 val of_string : string -> (t, error) result
+
+val hides : volume -> Place.t -> bool
+(** Whether the volume is drawn over whoever stands at that place: they are
+    behind it, or under it, as under a bridge. *)
