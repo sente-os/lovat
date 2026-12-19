@@ -5,8 +5,18 @@ module Sectors = Formats.Sectors
    [right] are the side's ends. *)
 type gate = { into : int; left : Place.t; right : Place.t }
 
-type sector = {
+(* Its corners, and the least and the most of theirs: what is not between these
+   is not within it, which is all that most questions need. *)
+type outline = {
   corners : Place.t array;
+  west : float;
+  north : float;
+  east : float;
+  south : float;
+}
+
+type sector = {
+  outline : outline;
   slope : float * float * float;
   gates : gate list;
 }
@@ -29,7 +39,7 @@ type edge = {
 }
 
 type block = {
-  shape : Place.t array;
+  shape : outline;
   rise : float * float * float;
   edges : edge list;
   blind : bool;
@@ -65,7 +75,7 @@ let side (a : Place.t) (b : Place.t) (c : Place.t) =
   ((b.x -. a.x) *. (c.y -. a.y)) -. ((b.y -. a.y) *. (c.x -. a.x))
 
 (* Within a hair's breadth, so that a place on a side is in both. *)
-let holds corners place =
+let inside corners place =
   let count = Array.length corners in
   let rec all_on ~sign n =
     n >= count
@@ -75,10 +85,32 @@ let holds corners place =
   in
   all_on ~sign:1. 0 || all_on ~sign:(-1.) 0
 
+let outline corners =
+  let most of_ =
+    Array.fold_left
+      (fun so_far at -> Float.max so_far (of_ at))
+      neg_infinity corners
+  in
+  {
+    corners;
+    west = -.most (fun (at : Place.t) -> -.at.x);
+    north = -.most (fun (at : Place.t) -> -.at.y);
+    east = most (fun (at : Place.t) -> at.x);
+    south = most (fun (at : Place.t) -> at.y);
+  }
+
+(* A hair's breadth grows at a sharp corner, so 1 is let past. *)
+let holds { corners; west; north; east; south } (place : Place.t) =
+  place.x >= west -. 1.
+  && place.x <= east +. 1.
+  && place.y >= north -. 1.
+  && place.y <= south +. 1.
+  && inside corners place
+
 let is_at sector (place : Place.t) =
   Float.abs (height sector.slope ~x:place.x ~y:place.y -. place.z)
   <= highest_step
-  && holds sector.corners place
+  && holds sector.outline place
 
 (* Where the line from [a] to [b] goes through a gate. *)
 let crossing (a : Place.t) (b : Place.t) gate slope =
@@ -167,7 +199,11 @@ let built over n (sector : Sectors.sector) ~points =
         else { into; right = other; left = one })
       (over n (a, b))
   in
-  { corners; slope = sector.slope; gates = List.filter_map gate (sides sector) }
+  {
+    outline = outline corners;
+    slope = sector.slope;
+    gates = List.filter_map gate (sides sector);
+  }
 
 (* The sectors round a corner, from one wall to the next, as a fan: a way bends
    there only if it is open more than half round. Its place is then a little
@@ -223,7 +259,7 @@ let bend_round over ({ points; sectors; _ } : Sectors.t) n corner ~wall =
         let y = tip.y +. (far *. sin middle) in
         let there n =
           let sector = sectors.(n) in
-          holds (Array.map flat sector.corners) { Place.x; y; z = 0. }
+          inside (Array.map flat sector.corners) { Place.x; y; z = 0. }
         in
         match List.find_opt there within with
         | Some n -> Some (on sectors.(n).slope ~x ~y, n)
@@ -273,7 +309,7 @@ let blocks ({ points; sectors; first_above; _ } : Sectors.t) =
       }
     in
     {
-      shape;
+      shape = outline shape;
       rise = sector.slope;
       edges = List.map edge (sides sector);
       blind = sector.blind;
@@ -527,7 +563,7 @@ let drawn_at (a, b, c) ~x ~y =
 let shown_at t ~x ~y =
   let shown (_, sector) =
     Option.bind (drawn_at sector.slope ~x ~y) (fun place ->
-        if holds sector.corners place then Some place else None)
+        if holds sector.outline place then Some place else None)
   in
   List.sort
     (fun (a : Place.t) (b : Place.t) -> Float.compare b.z a.z)
@@ -557,7 +593,7 @@ let stands t (place : Place.t) ~step =
         off on_it <= step
         && Option.fold found ~none:true ~some:(fun other ->
             off on_it < off other)
-        && holds sector.corners on_it
+        && holds sector.outline on_it
       then Some on_it
       else found)
     None (standing t)
@@ -603,16 +639,16 @@ let side_near t (x, y) =
   let nearest = ref None in
   Array.iter
     (fun block ->
-      let count = Array.length block.shape in
+      let count = Array.length block.shape.corners in
       Array.iteri
         (fun n (a : Place.t) ->
-          let b = block.shape.((n + 1) mod count) in
+          let b = block.shape.corners.((n + 1) mod count) in
           let off = far (a.x, a.y) (b.x, b.y) in
           if
             Option.fold !nearest ~none:true ~some:(fun (least, _) ->
                 off < least)
           then nearest := Some (off, (a, b)))
-        block.shape)
+        block.shape.corners)
     t.blocks;
   Option.map snd !nearest
 
