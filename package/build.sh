@@ -12,6 +12,16 @@ HOMEPAGE="https://getsente.io"
 # Run from a repository of packages, which has lib.sh: this folder is its
 # packages/commandos, and this repository its src/commandos.
 #
+# Built on Linux, where no pkg-config knows of Haiku's libraries, it takes SDL
+# from what that has for it: a static library, part of which is in C++.
+if [ -n "${TARGET:-}" ]; then
+	develop=/sysroot$PREFIX/develop
+	export SDL2_CFLAGS="-I$develop/headers -I$develop/headers/SDL2"
+	SDL2_LIBS="-L$develop/lib $(sed -n 's/^Libs\(.private\)\{0,1\}://p' \
+		"$develop/lib/pkgconfig/sdl2.pc" | sed 's/-L[^ ]*//g; s/-Wl,-rpath[^ ]*//g' | tr '\n' ' ') -lstdc++"
+	export SDL2_LIBS
+fi
+
 # Where Games looks for its native games: it is in no menu of its own.
 PROGRAM=data/Games/games/commandos/Commandos
 ocaml_program bin/commandos.exe $PROGRAM Commandos.rdef Icon.rdef

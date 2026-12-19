@@ -70,6 +70,9 @@ let merit t =
 let highest_rank = 10
 let rank t = Int.min highest_rank (merit t / 6)
 
+(* They are the same where they are written alike. *)
+let equal a b = String.equal (to_string a) (to_string b)
+
 let reached t =
   let is_won mission = List.mem_assoc mission t.merits in
   List.filter

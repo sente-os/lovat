@@ -136,7 +136,7 @@ let sound_as t (settings : Play.Settings.t) =
     (float_of_int settings.volume /. float_of_int Play.Settings.loudest)
 
 let with_settings t settings =
-  if settings <> t.settings then (
+  if not (Play.Settings.equal settings t.settings) then (
     sound_as t settings;
     Result.iter_error complain (Play.Settings.save ~folder:t.folder settings));
   { t with settings }

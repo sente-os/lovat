@@ -14,4 +14,9 @@
 (rule
  (targets c_flags.sexp c_library_flags.sexp)
  (action
-  (run ../window/config/discover.exe)))
+  (run
+   ../window/config/discover.exe
+   --cflags
+   "%{env:SDL2_CFLAGS=}"
+   --libs
+   "%{env:SDL2_LIBS=}")))

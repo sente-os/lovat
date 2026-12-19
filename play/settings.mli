@@ -18,6 +18,7 @@ val of_string : string -> t
 val to_string : t -> string
 (** A line for each. {!of_string} takes what it can't read as {!usual}. *)
 
+val equal : t -> t -> bool
 val won : t -> mission:int -> merit:int -> t
 
 val reached : t -> int list
