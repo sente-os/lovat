@@ -10,6 +10,10 @@ game's in it.
 [![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 ![For Haiku](https://img.shields.io/badge/for-Haiku-f2cb5c)
 
+<p align="center"><img src="docs/snow.jpg" width="820" alt="Two commandos on a roof in the snow, with soldiers walking below"></p>
+
+<p align="center"><img src="docs/desert.jpg" width="820" alt="Five commandos behind a rock in the desert, by a guarded gate and an oil derrick"></p>
+
 ## Features
 
 - **The whole game**: its twenty missions, its training, its briefings and films.
