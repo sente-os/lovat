@@ -510,6 +510,10 @@ for when he says it, and a number from 01.
   goes in after him. With a soldier in the house, each of the men there is shot
   for 30 in every fifth tick. He comes out once there are none, and looks to
   all four sides. That he stays for a second at least is a guess.
+- A barracks has `NUMREGENSOLDIERS` soldiers in reserve. Once a patrol whose
+  house it is, and which may be made again, is all dead, as many come out of it
+  anew, while the house keeps one.
+- A prisoner is the player's to lead once one of their men has opened the door.
 - `TOKENCASA` names the building the door is of. When that blows up, whoever is
   inside dies, and the house is gone.
 
@@ -567,11 +571,10 @@ game's. It is asked between missions alone.
 ## How far it is checked
 
 The missions' own starts are a test of the rules on seeing, since a mission
-hardly begins with its men in sight. Of the 70 men of 18 missions, left
-standing where they begin while the guards walk, 57 are seen by nobody in the
-first minute. Put on the ground at random within 400 of there, three in four
-are seen. The 13 are in missions 2, 4, 6, 13 and 15, and why is not known: a
-prisoner is among them, and patrols that should still be indoors may be.
+hardly begins with its men in sight. Left standing where they begin for a minute
+and a half, they are seen by nobody in 16 of the 19 missions after the first. Two
+are seen in mission 2, one in 11 and all five in 19, each by a guard who comes by
+on his round and from over 600 away, where one who lies down is not seen.
 
 Each mission from 2 to 20 has been won by a script in the study, with the guards
 blind, and some of its goals blown up without a bomb laid there. So each can be
@@ -582,5 +585,4 @@ finished; how hard the guards make it has been tried in the first two alone.
 Of the dinghy: that soldiers shoot an empty one, and that a punctured one sinks
 on deep water.
 
-Of houses: the soldiers who come out of a barracks, prisons, the door's own
-picture where a map has one.
+Of houses: the door's own picture where a map has one.
