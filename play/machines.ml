@@ -349,6 +349,9 @@ let on (t : State.t) n (its : State.body) =
               free t (fun body ->
                   State.distance inside (State.place body) <= 300.)
           | Some _ | None -> t)
+      | Ladder { hangs = false; _ } when its.on && its.moves < Device.takes does
+        ->
+          State.change t n (fun its -> { its with moves = its.moves + 1 })
       | Petrol _ | Switch _ | Works _ | Hollow _ | Ladder _ | Relay _ | Panel ->
           t)
 

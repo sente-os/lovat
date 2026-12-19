@@ -185,6 +185,7 @@ let test_end () =
                one ~name:"RADIO"
                  (Station
                     {
+                      shape = Ring 10.;
                       radius = 10.;
                       damage = 200;
                       lasts = 50;

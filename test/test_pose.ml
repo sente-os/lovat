@@ -66,6 +66,8 @@ let person =
     indoors = false;
     things = [];
     counts = [];
+    gun = None;
+    worked = 0;
   }
 
 let shows what ?(animation = man) name frame person =
@@ -144,6 +146,34 @@ let test_none () =
     "none at all" true
     (Option.is_none (Play.Pose.of_person (animation []) person))
 
+(* 5 pictures over 20 ticks, as a barrier rises. *)
+let test_machine () =
+  let animation = animation [ ("BARR", 5, 0, 20) ] in
+  let after worked =
+    let does =
+      Play.Device.Barrier
+        {
+          control = None;
+          part = None;
+          twin = None;
+          automatic = false;
+          volume = None;
+        }
+    in
+    {
+      person with
+      worked;
+      one =
+        {
+          person.one with
+          role = Device { does; explodes = None; slide = None };
+        };
+    }
+  in
+  shows "down" ~animation "BARR" 0 (after 0);
+  shows "half up" ~animation "BARR" 2 (after 10);
+  shows "up" ~animation "BARR" 4 (after 20)
+
 let () =
   let case name test = Alcotest.test_case name `Quick test in
   Alcotest.run "pose"
@@ -154,5 +184,6 @@ let () =
           case "moving" test_moves;
           case "at a gun" test_gunner;
           case "with few pictures" test_none;
+          case "a barrier" test_machine;
         ] );
     ]

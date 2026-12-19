@@ -42,6 +42,10 @@ type person = {
       (** what he has at hand, as a knapsack names it; in a house or a vehicle,
           [IT_CARA], his photograph, which brings him out of it *)
   counts : (string * int) list;  (** how many of each, of what can run out *)
+  gun : float option;  (** the way its gun points, if it has one *)
+  worked : int;
+      (** for how many ticks a gate, a barrier, a ladder or a tap has opened,
+          less those it has shut for; 1, for a switch that is on *)
 }
 
 val people : t -> person list

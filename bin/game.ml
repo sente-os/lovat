@@ -16,6 +16,7 @@ type reach = Look | Film | Ask
 type look = { animation : Animation.t; pictures : Wad.t }
 
 type t = {
+  slides : Wad.t option;  (** the pictures of what slides, where any does *)
   whole : Scene.t;  (** the map as the mission begins *)
   scene : Scene.t;
   ruins : int;  (** how many changes of the map [scene] shows *)
@@ -50,7 +51,7 @@ let scene files ~number (mission : Mission.t) =
       ^ Option.value mission.volumes
           ~default:(Printf.sprintf "MAPA%04d.VOL" number))
   in
-  let* volumes =
+  let* map =
     Result.map_error Volumes.error_to_string (Volumes.of_string volumes)
   in
   let pictures =
@@ -60,7 +61,16 @@ let scene files ~number (mission : Mission.t) =
   in
   let* bytes = Files.read files pictures in
   let* tiles = wad bytes in
-  missing (Scene.make volumes tiles)
+  let* scene = missing (Scene.make map tiles) in
+  Ok (map, scene)
+
+let slides files ~number =
+  match
+    Files.find files
+      (Printf.sprintf "DATOS/RECURSOS/BMPS/SPRITES/FASE%04d.WAD" number)
+  with
+  | None -> Ok None
+  | Some bytes -> Result.map Option.some (wad bytes)
 
 let ground files ~number (mission : Mission.t) =
   let* sectors =
@@ -112,7 +122,9 @@ let crater_look = "BOQUETET"
 let load files ~mission =
   let number = mission in
   let* mission = people files ~mission in
-  let* scene = scene files ~number mission in
+  let* map, scene = scene files ~number mission in
+  let mission = Play.Houses.add map mission in
+  let* slides = slides files ~number in
   let* ground = ground files ~number mission in
   let* desk = Desk.load mission ~file:(Files.read files) in
   let rec pictures (one : Mission.one) =
@@ -120,6 +132,12 @@ let load files ~mission =
       (Option.map
          (fun (disguise : Mission.disguise) -> disguise.look)
          one.disguise)
+    @ (match one.role with
+      | Vehicle { turret = Some { looks; _ }; _ } -> [ looks ]
+      | Vehicle { turret = None; _ }
+      | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
+      | Dog _ | Device _ | Wagon _ | Scenery ->
+          [])
     @ (one.animation :: List.concat_map pictures one.holds)
   in
   let names = List.concat_map pictures mission.ones in
@@ -145,6 +163,7 @@ let load files ~mission =
   in
   Ok
     {
+      slides;
       whole = scene;
       scene;
       ruins = 0;
@@ -285,6 +304,54 @@ let drawn t name ~at ~angle ~beneath choose =
       beneath;
     }
 
+(* As much of its picture as shows of a gate that slides. *)
+let sliding t (person : World.person) does slide =
+  let opened =
+    float_of_int person.worked
+    /. float_of_int (Int.max 1 (Play.Device.takes does))
+  in
+  let piece = Play.Device.shown slide (Float.min 1. opened) in
+  let whole number = Float.to_int (Float.round number) in
+  Option.bind
+    (Option.bind t.slides (fun pictures -> Wad.find pictures slide.picture))
+    (fun picture ->
+      Option.map
+        (fun sprite ->
+          {
+            Scene.at = place person;
+            sprite;
+            dx = whole piece.dx;
+            dy = whole piece.dy;
+            mirrored = false;
+            beneath = false;
+          })
+        (Formats.Sprite.part picture ~x:(whole piece.from_x)
+           ~y:(whole piece.from_y) ~width:(whole piece.wide)
+           ~height:(whole piece.high)))
+
+(* A gun of its own is drawn over the vehicle, and behind what hides that. *)
+let gun t (person : World.person) (turret : Mission.turret) angle =
+  let at = place person in
+  let turn = Walk.angle person.one.walk *. Float.pi /. 180. in
+  let stands =
+    {
+      Formats.Place.x = at.x +. (turret.ahead *. cos turn);
+      y = at.y +. (turret.ahead *. sin turn);
+      z = at.z +. turret.above;
+    }
+  in
+  let from_x, from_y = Formats.Place.on_map at
+  and to_x, to_y = Formats.Place.on_map stands in
+  Option.map
+    (fun (figure : Scene.figure) ->
+      {
+        figure with
+        dx = figure.dx + to_x - from_x;
+        dy = figure.dy + to_y - from_y;
+      })
+    (drawn t turret.looks ~at ~angle ~beneath:false (fun animation ->
+         Option.map (fun one -> (one, 0)) (Animation.first animation)))
+
 let figure t (person : World.person) =
   if person.indoors || person.covered then None
   else
@@ -292,14 +359,47 @@ let figure t (person : World.person) =
       match person.one.role with
       (* Whoever sits in it is drawn over it. *)
       | Vehicle { covered; _ } -> not covered
+      | Device { does = Petrol _ | Bridge _; _ } -> true
       | Commando | Soldier _ -> not person.alive
       | Barrel | Station _ | House _ | Decoy | Thing _ | Dog _ | Device _
       | Wagon _ | Scenery ->
           false
     in
-    drawn t person.one.animation ~at:(place person)
-      ~angle:(Walk.angle person.one.walk) ~beneath (fun animation ->
-        Play.Pose.of_person animation person)
+    let at, angle, slide =
+      let at = place person in
+      let ahead = Walk.angle person.one.walk in
+      match person.one.role with
+      (* What has no pictures for its gun turns as a whole. *)
+      | Vehicle { turret = Some { looks = ""; _ }; _ } ->
+          (at, Option.value person.gun ~default:ahead, None)
+      | Device { does = Petrol { shown_at = x, y; _ }; slide; _ } ->
+          ({ at with x = at.x +. x; y = at.y +. y }, ahead, slide)
+      | Device { slide; _ } -> (at, ahead, slide)
+      | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+      | Thing _ | Dog _ | Wagon _ | Scenery ->
+          (at, ahead, None)
+    in
+    match (person.one.role, slide) with
+    | Device { does; _ }, Some slide -> sliding t person does slide
+    | ( ( Device _ | Vehicle _ | Commando | Soldier _ | Barrel | Station _
+        | House _ | Decoy | Thing _ | Dog _ | Wagon _ | Scenery ),
+        (Some _ | None) ) ->
+        drawn t person.one.animation ~at ~angle ~beneath (fun animation ->
+            Play.Pose.of_person animation person)
+
+(* What is drawn of one, each over the last. *)
+let figures t (person : World.person) =
+  let its_gun =
+    match (person.one.role, person.gun) with
+    | Vehicle { turret = Some turret; _ }, Some angle
+      when person.alive && not (String.equal turret.looks "") ->
+        gun t person turret angle
+    | ( ( Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _
+        | Decoy | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
+        (Some _ | None) ) ->
+        None
+  in
+  Option.to_list (figure t person) @ Option.to_list its_gun
 
 let burning t look (blast : World.blast) =
   drawn t look ~at:blast.at ~angle:0. ~beneath:false (fun animation ->
@@ -938,6 +1038,6 @@ let draw t canvas ~x ~y =
          (fun { World.foot; way; age } -> { Scene.foot; way; age })
          (World.prints t.world))
     (List.filter_map (crater t) (World.craters t.world)
-    @ List.filter_map (figure t) (World.people t.world)
+    @ List.concat_map (figures t) (World.people t.world)
     @ List.filter_map (burning t flame_look) (World.flames t.world)
     @ List.filter_map (burning t blast_look) (World.blasts t.world))

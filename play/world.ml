@@ -27,6 +27,8 @@ type person = State.person = {
   indoors : bool;
   things : string list;
   counts : (string * int) list;
+  gun : float option;
+  worked : int;
 }
 
 type target = [ `Yes | `No ]
@@ -244,8 +246,15 @@ let set_alight (t : State.t) n (body : State.body) =
     | Some _ | None -> t
   in
   match body.man.role with
-  | Mission.Station { lasts; _ } when Option.is_some body.burns ->
-      flame ~lasts ~wide:70.
+  | Mission.Station { lasts; shape; _ } when Option.is_some body.burns ->
+      flame ~lasts
+        ~wide:
+          (match shape with
+          | Ring radius -> Float.max 70. radius
+          | Walls rings ->
+              List.fold_left
+                (fun far (x, y) -> Float.max far (Float.hypot x y))
+                0. (List.concat rings))
   | Vehicle { explodes = Some { burning; _ }; _ } when body.dead ->
       flame ~lasts:burning ~wide:45.
   | Station _ | Vehicle _ | Commando | Soldier _ | Barrel | House _ | Decoy
@@ -608,6 +617,32 @@ let at_hand (t : State.t) n (body : State.body) =
            (fun thing -> dives vehicle && String.equal thing Kit.diving_gear)
            body.things
 
+let worked (t : State.t) (body : State.body) =
+  match body.man.role with
+  | Mission.Device { does; _ } -> (
+      match does with
+      | Switch _ | Works _ -> if body.on then 1 else 0
+      | Ladder { hangs = true; _ } -> Device.takes does
+      | Panel ->
+          People.fold
+            (fun _ (other : State.body) found ->
+              match other.man.role with
+              | Mission.Device { does = Lock { panels; _ }; _ }
+                when List.exists (String.equal body.man.name) panels ->
+                  other.moves
+              | Device _ | Commando | Soldier _ | Barrel | Station _ | Vehicle _
+              | House _ | Decoy | Thing _ | Dog _ | Wagon _ | Scenery ->
+                  found)
+            t.bodies 0
+      | Telephone _ | Barrier _ | Crossing _ | Gate _ | Lock _ | Bridge _
+      | Petrol _ | Hollow _ | Mine
+      | Ladder { hangs = false; _ }
+      | Relay _ | Cell _ ->
+          body.moves)
+  | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
+  | Thing _ | Dog _ | Wagon _ | Scenery ->
+      0
+
 let people (t : State.t) =
   List.filter_map
     (fun (number, body) ->
@@ -632,6 +667,8 @@ let people (t : State.t) =
                 (at_hand t number body);
             move = body.doing;
             tool = body.held;
+            gun = Option.map (fun _ -> body.gun) (Guns.turret body);
+            worked = worked t body;
             load =
               Option.map
                 (fun (load : State.body) -> load.man.role)

@@ -20,6 +20,35 @@ let block ~width ~height colour =
   | Ok sprite -> sprite
   | Error `Sizes_differ -> Alcotest.fail "a block's own sizes"
 
+(* 3 wide and 2 high, each pixel a colour of its own, and what is cut of it. *)
+let test_part () =
+  let colours = Bytes.of_string "\000\001\002\003\004\005" in
+  let whole =
+    match
+      Formats.Sprite.make ~width:3 ~height:2 ~palette:(Array.init 256 Fun.id)
+        ~colours ~cover:(Bytes.make 6 '\002')
+    with
+    | Ok sprite -> sprite
+    | Error `Sizes_differ -> Alcotest.fail "its own sizes"
+  in
+  let cut ~x ~y ~width ~height =
+    Option.map
+      (fun part ->
+        List.init (Formats.Sprite.height part) (fun y ->
+            List.init (Formats.Sprite.width part) (fun x ->
+                match Formats.Sprite.pixel part ~x ~y with
+                | Clear -> -1
+                | Half colour | Whole colour -> colour)))
+      (Formats.Sprite.part whole ~x ~y ~width ~height)
+  in
+  let rows = Alcotest.(check (option (list (list int)))) in
+  rows "its right side"
+    (Some [ [ 1; 2 ]; [ 4; 5 ] ])
+    (cut ~x:1 ~y:0 ~width:2 ~height:2);
+  rows "no more than there is" (Some [ [ 5 ] ])
+    (cut ~x:2 ~y:1 ~width:90 ~height:90);
+  rows "nothing beside it" None (cut ~x:3 ~y:0 ~width:2 ~height:2)
+
 let draw tiles =
   match
     (Formats.Volumes.of_string (Made.map tiles), Formats.Wad.of_string wad)
@@ -557,6 +586,7 @@ let () =
           case "hidden"
             (shows "drawn" [ 0; 0; 0; 0; 0; 0; 0; 0 ]
                [ tile ~picture:"-a.rle" "0,0,2,1,0,0" ]);
+          case "part of a picture" test_part;
           case "a ruin" test_ruin;
           case "a picture missing" test_missing;
         ] );

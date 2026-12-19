@@ -96,6 +96,12 @@ type thing =
   | Uniform
   | Box of content
 
+(** What a building covers of the ground. *)
+type shape =
+  | Ring of float  (** its radius *)
+  | Walls of (float * float) list list
+      (** rings of corners, each from its own place *)
+
 type role =
   | Commando  (** whom the player leads *)
   | Soldier of {
@@ -106,6 +112,7 @@ type role =
     }
   | Barrel  (** which explodes *)
   | Station of {
+      shape : shape;
       radius : float;  (** of its explosion *)
       damage : int;
       lasts : int;  (** ticks *)

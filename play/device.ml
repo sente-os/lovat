@@ -2,7 +2,28 @@ module Script = Formats.Script
 module Place = Formats.Place
 
 type part = float * float
-type slide = { picture : string; wide : float * float; high : float }
+
+type piece = {
+  dx : float;
+  dy : float;
+  from_x : float;
+  from_y : float;
+  wide : float;
+  high : float;
+}
+
+type slide = { picture : string; shut : piece; open_ : piece }
+
+let shown { shut; open_; picture = _ } part =
+  let on a b = a +. ((b -. a) *. part) in
+  {
+    dx = on shut.dx open_.dx;
+    dy = on shut.dy open_.dy;
+    from_x = on shut.from_x open_.from_x;
+    from_y = on shut.from_y open_.from_y;
+    wide = on shut.wide open_.wide;
+    high = on shut.high open_.high;
+  }
 
 type t =
   | Switch of { on : string option; off : string option; begins : bool }
@@ -36,6 +57,7 @@ type t =
       part : part option;
       flames : (float * float) list;
       sends : string option;
+      shown_at : float * float;
     }
   | Hollow of { sends : string option; change : Formats.Volumes.swap option }
   | Mine
@@ -173,6 +195,10 @@ let kinds items =
                      Fields.pair [ Script.Word ".XY"; List flame ] "XY")
                    (Fields.lists fields "LLAMAS");
                sends = Some "BURN";
+               shown_at =
+                 Option.fold (Script.place fields "PUNTOANIMACION")
+                   ~none:(0., 0.) ~some:(fun (at : Formats.Place.t) ->
+                     (at.x, at.y));
              }) );
     ("ACSOCAVON", hollow);
     ("ACMINA", fun _ -> Some Mine);
@@ -199,18 +225,63 @@ let of_script items =
     (fun (name, kind) -> Option.bind (Fields.action items name) kind)
     (kinds items)
 
+(* The least of each is how it is when it is open, the most when it is shut. *)
+let narrows fields =
+  let piece end_ =
+    let number name ~usual = Fields.number fields (name ^ end_) ~usual in
+    let wide = number "ANCHO" ~usual:0. in
+    {
+      dx = number "DESPX" ~usual:0.;
+      dy = number "DESPY" ~usual:0.;
+      from_x = number "OFF" ~usual:0.;
+      from_y = 0.;
+      wide = number "SPRITE" ~usual:wide;
+      high = 1000.;
+    }
+  in
+  Option.map
+    (fun picture -> { picture; shut = piece "MAX"; open_ = piece "MIN" })
+    (Script.word fields "TILE")
+
+(* One that rolls up: each pair is how it is open, and shut. *)
+let rolls_up fields =
+  let pair name =
+    match Script.list fields name with
+    | Some [ Word open_; Word shut ] ->
+        Option.bind (float_of_string_opt open_) (fun open_ ->
+            Option.map (fun shut -> (open_, shut)) (float_of_string_opt shut))
+    | Some _ | None -> None
+  in
+  let wide = Fields.number fields "ANCHOS" ~usual:0. in
+  match
+    (Script.word fields "TILE", pair "DESPY", pair "OFFY", pair "ALTOS")
+  with
+  | ( Some picture,
+      Some (top, top_shut),
+      Some (row, row_shut),
+      Some (high, high_shut) ) ->
+      let piece dy from_y high =
+        {
+          dx = Fields.number fields "DESPX" ~usual:0.;
+          dy;
+          from_x = 0.;
+          from_y;
+          wide;
+          high;
+        }
+      in
+      Some
+        {
+          picture;
+          shut = piece top_shut row_shut high_shut;
+          open_ = piece top row high;
+        }
+  | _ -> None
+
 let slide items =
-  Option.bind (Fields.action items "ACANCHOVARIABLE") (fun fields ->
-      Option.map
-        (fun picture ->
-          {
-            picture;
-            wide =
-              ( Fields.number fields "ANCHOMIN" ~usual:0.,
-                Fields.number fields "ANCHOMAX" ~usual:0. );
-            high = Fields.number fields "ALTURA" ~usual:0.;
-          })
-        (Script.word fields "TILE"))
+  match Fields.action items "ACANCHOVARIABLE" with
+  | Some fields -> narrows fields
+  | None -> Option.bind (Fields.action items "ACSPRITEVAR") rolls_up
 
 let part_of = function
   | Barrier { part; _ }
@@ -225,11 +296,12 @@ let part_of = function
 
 (* How long a picture of one takes to open is not read from it: a guess. *)
 let takes = function
-  | Barrier _ | Gate { slides = true; _ } | Lock _ -> 20
+  | Barrier _ | Gate { slides = true; _ } | Lock _ | Panel -> 20
+  | Ladder _ -> 25
   | Gate { slides = false; _ } -> 40
   | Bridge { out; down; speed; _ } ->
       let far = Float.hypot (down.x -. out.x) (down.y -. out.y) in
       Int.max 1 (Float.to_int (Float.ceil (far /. Float.max 0.1 speed)))
   | Petrol _ | Switch _ | Works _ | Telephone _ | Crossing _ | Hollow _ | Mine
-  | Ladder _ | Relay _ | Cell _ | Panel ->
+  | Relay _ | Cell _ ->
       0

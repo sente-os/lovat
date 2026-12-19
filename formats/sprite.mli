@@ -27,6 +27,10 @@ val make :
     anything else for whole. The picture keeps both: they are not changed after.
 *)
 
+val part : t -> x:int -> y:int -> width:int -> height:int -> t option
+(** What of the picture is within that, from [x], [y]: [None], where nothing is.
+*)
+
 val recoloured : t -> int array -> t
 (** The same picture with another palette.
     @raise Invalid_argument where that is not of 256 colours. *)

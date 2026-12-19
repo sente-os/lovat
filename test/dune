@@ -8,6 +8,7 @@
   test_mind
   test_world
   test_kit
+  test_houses
   test_pose)
  (modules
   test_formats
@@ -16,6 +17,7 @@
   test_mind
   test_world
   test_kit
+  test_houses
   test_pose
   test_films
   test_settings

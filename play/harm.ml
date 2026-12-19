@@ -192,6 +192,39 @@ let tall (body : State.body) =
   | Device _ | Wagon _ | Scenery ->
       40.
 
+(* The nearest to a place of what a building covers, and how far that is. *)
+let nearest_wall rings ~at (from : Formats.Place.t) =
+  let x = from.x -. (at : Formats.Place.t).x and y = from.y -. at.y in
+  let nearer found (spot_x, spot_y) =
+    let far = Float.hypot (x -. spot_x) (y -. spot_y) in
+    match found with
+    | Some (least, _) when least <= far -> found
+    | Some _ | None -> Some (far, (spot_x, spot_y))
+  in
+  let on_side (ax, ay) (bx, by) =
+    let dx = bx -. ax and dy = by -. ay in
+    let long = (dx *. dx) +. (dy *. dy) in
+    let part =
+      if long > 0. then (((x -. ax) *. dx) +. ((y -. ay) *. dy)) /. long else 0.
+    in
+    let part = Float.max 0. (Float.min 1. part) in
+    (ax +. (part *. dx), ay +. (part *. dy))
+  in
+  let round found corners =
+    match corners with
+    | [] -> found
+    | first :: rest ->
+        fst
+          (List.fold_left
+             (fun (found, last) corner ->
+               (nearer found (on_side last corner), corner))
+             (found, first) (rest @ [ first ]))
+  in
+  Option.map
+    (fun (far, (spot_x, spot_y)) ->
+      (far, { at with Formats.Place.x = at.x +. spot_x; y = at.y +. spot_y }))
+    (List.fold_left round None rings)
+
 (* From its middle to the side that looks at a place. *)
 let width (body : State.body) ~from =
   match body.man.role with
@@ -200,8 +233,13 @@ let width (body : State.body) ~from =
       let angle = Walk.angle body.man.walk in
       State.distance at from
       -. Float.max 0. (State.off_side vehicle ~at ~angle from)
-  | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
-  | Dog _ | Device _ | Wagon _ | Scenery ->
+  | Station { shape = Ring radius; _ } -> radius
+  | Station { shape = Walls rings; _ } ->
+      let at = State.place body in
+      Option.fold (nearest_wall rings ~at from) ~none:State.wide
+        ~some:(fun (far, _) -> State.distance at from -. far)
+  | Commando | Soldier _ | Barrel | House _ | Decoy | Thing _ | Dog _ | Device _
+  | Wagon _ | Scenery ->
       State.wide
 
 (* From a blast, which begins 40 up, to the top of one's nearest side. *)
@@ -210,8 +248,14 @@ let reached (t : State.t) at (body : State.body) =
   let far = State.distance at goal in
   let wide = width body ~from:at in
   let goal =
-    if far <= wide then at
-    else State.towards goal ~angle:(State.facing goal at) ~far:wide
+    match body.man.role with
+    | Mission.Station { shape = Walls rings; _ } ->
+        Option.fold (nearest_wall rings ~at:goal at) ~none:goal ~some:snd
+    | Station { shape = Ring _; _ }
+    | Commando | Soldier _ | Barrel | Vehicle _ | House _ | Decoy | Thing _
+    | Dog _ | Device _ | Wagon _ | Scenery ->
+        if far <= wide then at
+        else State.towards goal ~angle:(State.facing goal at) ~far:wide
   in
   Ground.reached t.ground
     ~from:{ at with z = at.z +. 40. }

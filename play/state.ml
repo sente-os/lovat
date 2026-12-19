@@ -185,6 +185,8 @@ type person = {
   indoors : bool;
   things : string list;
   counts : (string * int) list;
+  gun : float option;
+  worked : int;
 }
 
 type target = [ `Yes | `No ]

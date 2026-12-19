@@ -21,6 +21,18 @@ let make ~width ~height ~palette ~colours ~cover =
   then Ok { width; height; palette; colours; cover }
   else Error `Sizes_differ
 
+let part t ~x ~y ~width ~height =
+  let left = Int.max 0 x and top = Int.max 0 y in
+  let width = Int.min t.width (x + width) - left in
+  let height = Int.min t.height (y + height) - top in
+  if width <= 0 || height <= 0 then None
+  else
+    let cut bytes =
+      let row n = Bytes.sub bytes (((top + n) * t.width) + left) width in
+      Bytes.concat Bytes.empty (List.init height row)
+    in
+    Some { t with width; height; colours = cut t.colours; cover = cut t.cover }
+
 let recoloured t palette =
   if Array.length palette <> 256 then
     invalid_arg "Sprite.recoloured: not 256 colours";

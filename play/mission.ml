@@ -70,6 +70,7 @@ and explosion = {
 
 type content = Rounds of { weapon : string; count : int } | Bombs
 type thing = Bomb of { fuse : int option } | Trap | Uniform | Box of content
+type shape = Ring of float | Walls of (float * float) list list
 
 type role =
   | Commando
@@ -81,6 +82,7 @@ type role =
     }
   | Barrel
   | Station of {
+      shape : shape;
       radius : float;
       damage : int;
       lasts : int;
@@ -286,6 +288,42 @@ let falls_to fields ~usual =
       ("EXPLOTACASA", By_house);
     ]
 
+let ring items =
+  match Script.anywhere items "R" with
+  | Some (Word word) -> float_of_string_opt word
+  | Some (List _) | None -> None
+
+let corners items =
+  match Script.anywhere items "VERT" with
+  | Some (List corners) ->
+      List.filter_map
+        (function
+          | Script.List [ Word x; Word y ] -> (
+              match (float_of_string_opt x, float_of_string_opt y) with
+              | Some x, Some y -> Some (x, y)
+              | Some _, None | None, (Some _ | None) -> None)
+          | List _ | Word _ -> None)
+        corners
+  | Some (Word _) | None -> []
+
+(* Its outline is a ring, or corners round its middle. *)
+let outline items =
+  let corners = corners items in
+  let most of_corner =
+    List.fold_left
+      (fun far corner -> Float.max far (of_corner corner))
+      0. corners
+  in
+  match corners with
+  | [] -> Round (Option.value (ring items) ~default:30.)
+  | _ :: _ ->
+      Box
+        {
+          ahead = most fst;
+          behind = most (fun (x, _) -> -.x);
+          aside = most (fun (_, y) -> Float.abs y);
+        }
+
 (* A machine that stands differs from a building in what brings it down. *)
 let station items fields ~building =
   let number name usual =
@@ -297,8 +335,13 @@ let station items fields ~building =
         { Formats.Volumes.volume; pictures = Fields.pictures fields "TILES" })
       (Script.word fields "MAPA")
   in
+  let stands = Option.value (Script.list items "VOLCOLISION") ~default:[] in
   Station
     {
+      shape =
+        (match corners stands with
+        | [] -> Ring (Option.value (ring stands) ~default:10.)
+        | corners -> Walls [ corners ]);
       radius = number "RADIO" 100.;
       damage = Float.to_int (number "DANO" 0.);
       lasts = Float.to_int (number "TIEMPO" 48.);
@@ -315,41 +358,6 @@ let station items fields ~building =
         Option.bind (action items "ACTRANSMITEIMPACTO") (fun fields ->
             Fields.name fields "CEREBRO");
     }
-
-(* Its outline is a ring, or corners round its middle. *)
-let outline items =
-  let ring =
-    match Script.anywhere items "R" with
-    | Some (Word word) -> float_of_string_opt word
-    | Some (List _) | None -> None
-  in
-  let corners =
-    match Script.anywhere items "VERT" with
-    | Some (List corners) ->
-        List.filter_map
-          (function
-            | Script.List [ Word x; Word y ] -> (
-                match (float_of_string_opt x, float_of_string_opt y) with
-                | Some x, Some y -> Some (x, y)
-                | Some _, None | None, (Some _ | None) -> None)
-            | List _ | Word _ -> None)
-          corners
-    | Some (Word _) | None -> []
-  in
-  let most of_corner =
-    List.fold_left
-      (fun far corner -> Float.max far (of_corner corner))
-      0. corners
-  in
-  match corners with
-  | [] -> Round (Option.value ring ~default:30.)
-  | _ :: _ ->
-      Box
-        {
-          ahead = most fst;
-          behind = most (fun (x, _) -> -.x);
-          aside = most (fun (_, y) -> Float.abs y);
-        }
 
 let explosion fields =
   let number = Fields.number fields in
@@ -841,8 +849,10 @@ let thing ?holder items ~at =
     | role, (Some _ | None) -> role
   in
   let animation =
-    Option.bind (Script.list items "GRAPH") (fun graph ->
-        Script.word graph "ANIM")
+    let of_ fields = Script.word fields "ANIM" in
+    match Option.bind (Script.list items "GRAPH") of_ with
+    | Some name -> Some name
+    | None -> Option.bind (action items "ACGASOLINA12") of_
   in
   let ways = routes items "PATRULLA" in
   let one animation =

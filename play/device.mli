@@ -4,11 +4,23 @@
 type part = float * float
 (** The part of the ground that holds this place. *)
 
-type slide = {
-  picture : string;  (** of the map *)
-  wide : float * float;  (** open, and shut *)
+type piece = {
+  dx : float;  (** its left side, from where the thing stands *)
+  dy : float;  (** its top *)
+  from_x : float;  (** the part of the picture that shows, as [from_y] is *)
+  from_y : float;
+  wide : float;
   high : float;
 }
+
+type slide = {
+  picture : string;  (** of the mission's own *)
+  shut : piece;
+  open_ : piece;
+}
+
+val shown : slide -> float -> piece
+(** What shows of it, 0 being shut and 1 open. *)
 
 type t =
   | Switch of { on : string option; off : string option; begins : bool }
@@ -45,6 +57,7 @@ type t =
       part : part option;
       flames : (float * float) list;  (** each from its middle *)
       sends : string option;
+      shown_at : float * float;  (** the middle of its picture, from its own *)
     }  (** a pool, once its tap is open *)
   | Hollow of { sends : string option; change : Formats.Volumes.swap option }
       (** breaks in a blast, the nearest alone of those it reaches *)
@@ -59,7 +72,7 @@ type t =
 val of_script : Formats.Script.t list -> t option
 
 val slide : Formats.Script.t list -> slide option
-(** How it is drawn, where the map's pictures show it as wide as it is shut. *)
+(** How it is drawn, where less of its picture shows the further it is open. *)
 
 val part_of : t -> part option
 (** The ground that can be walked on only while it is open. *)

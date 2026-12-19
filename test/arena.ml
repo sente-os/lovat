@@ -57,6 +57,7 @@ let station =
   one ~name:"RADIO"
     (Station
        {
+         shape = Ring 10.;
          radius = 150.;
          damage = 200;
          lasts = 50;

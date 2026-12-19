@@ -84,11 +84,55 @@ let of_person animation (person : World.person) =
              named "CANONERODISPARAR"
            else named move.name))
   in
-  match (move, person.alive) with
-  | Some (move, sequence), false when move.since >= Animation.ticks sequence ->
-      Some
-        (match Animation.find animation "TUMBA" with
-        | Some lying -> (lying, 0)
-        | None -> in_time sequence move)
-  | Some (move, sequence), (true | false) -> Some (in_time sequence move)
-  | None, (true | false) -> on_the_way ()
+  let machine () =
+    match person.one.role with
+    | Mission.Device { does; _ } ->
+        Option.bind (Animation.first animation) (fun sequence ->
+            let frames = Animation.frames sequence in
+            let last = Int.min (frames - 1) in
+            let part =
+              float_of_int person.worked
+              /. float_of_int (Int.max 1 (Device.takes does))
+            in
+            match does with
+            | Petrol _ ->
+                (* A jet first, and then a pool that grows. *)
+                if person.worked < 20 then None
+                else
+                  (* The last of its frames may show nothing. *)
+                  let rec shown frame =
+                    match Animation.picture sequence ~frame ~angle:0. with
+                    | None when frame > 0 -> shown (frame - 1)
+                    | Some _ | None -> frame
+                  in
+                  Some (sequence, shown (last ((person.worked - 20) / 8)))
+            | Ladder _ | Barrier _ | Gate _ ->
+                Some
+                  ( sequence,
+                    last (Float.to_int (part *. float_of_int (frames - 1))) )
+            | Switch _ | Works _ -> Some (sequence, last person.worked)
+            | Telephone _ | Crossing _ | Lock _ | Bridge _ | Hollow _ | Mine
+            | Relay _ | Cell _ | Panel ->
+                Some (sequence, 0))
+    | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
+    | Thing _ | Dog _ | Wagon _ | Scenery ->
+        None
+  in
+  let is_machine =
+    match person.one.role with
+    | Mission.Device _ -> true
+    | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
+    | Thing _ | Dog _ | Wagon _ | Scenery ->
+        false
+  in
+  if is_machine then machine ()
+  else
+    match (move, person.alive) with
+    | Some (move, sequence), false when move.since >= Animation.ticks sequence
+      ->
+        Some
+          (match Animation.find animation "TUMBA" with
+          | Some lying -> (lying, 0)
+          | None -> in_time sequence move)
+    | Some (move, sequence), (true | false) -> Some (in_time sequence move)
+    | None, (true | false) -> on_the_way ()

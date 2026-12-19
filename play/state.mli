@@ -197,6 +197,10 @@ type person = {
   indoors : bool;
   things : string list;
   counts : (string * int) list;
+  gun : float option;  (** the way its gun points, if it has one *)
+  worked : int;
+      (** for how many ticks a gate, a barrier, a ladder or a tap has opened,
+          less those it has shut for; 1, for a switch that is on *)
 }
 
 type target = [ `Yes | `No ]
