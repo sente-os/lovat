@@ -8,6 +8,7 @@ let quiet =
     Mind.at = origin;
     seen = [];
     heard = None;
+    decoy = false;
     body = None;
     hurt = false;
     way = `Going;

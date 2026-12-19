@@ -21,6 +21,7 @@ type role =
       ruin : Formats.Volumes.swap list;
     }
   | Boat of { speed : float; radius : float; seats : seat list }
+  | Decoy
   | Scenery
 
 type one = {
@@ -36,7 +37,7 @@ type one = {
 let ours one =
   match one.role with
   | Commando -> true
-  | Soldier _ | Barrel | Station _ | Boat _ | Scenery -> false
+  | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery -> false
 
 type item = { kind : string; at_hand : bool }
 
@@ -290,7 +291,7 @@ let thing items ~at =
     let watch =
       match role with
       | Commando -> None
-      | Soldier _ | Barrel | Station _ | Boat _ | Scenery ->
+      | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery ->
           watch items ~name:(name_of items ~at)
     in
     {
@@ -307,7 +308,7 @@ let thing items ~at =
   | Some animation, _ -> Some (one animation)
   (* The map shows it. *)
   | None, Station _ -> Some (one "")
-  | None, (Commando | Soldier _ | Barrel | Boat _ | Scenery) -> None
+  | None, (Commando | Soldier _ | Barrel | Boat _ | Decoy | Scenery) -> None
 
 (* [$Angulo] in a macro is the [.Angulo] of the thing that uses it, or what the
    macro's own list of variables gives: [CAngulo.0] is a text, by its first

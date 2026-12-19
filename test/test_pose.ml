@@ -55,6 +55,7 @@ let person =
     load = None;
     aims_at = None;
     aboard = false;
+    things = [];
   }
 
 let shows what ?(animation = man) name frame person =

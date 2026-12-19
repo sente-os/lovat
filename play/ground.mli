@@ -14,6 +14,9 @@ val water_at : t -> x:int -> y:int -> Formats.Place.t option
 val afloat : t -> Formats.Place.t -> bool
 (** Whether there is water there. *)
 
+val snow : t -> Formats.Place.t -> bool
+(** Whether one who stands there can bury himself. *)
+
 val stands : t -> Formats.Place.t -> step:float -> Formats.Place.t option
 (** Where one stands there, no more than [step] higher or lower. *)
 

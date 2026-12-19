@@ -34,6 +34,7 @@ type block = {
   edges : edge list;
   blind : bool;
   water : bool;  (** that a boat can be on *)
+  snow : bool;
 }
 
 (* The middle of a side one climbs: where he stands under it and on top. *)
@@ -274,6 +275,10 @@ let blocks ({ points; sectors } : Sectors.t) =
         match sector.surface with
         | Shallow | Deep -> true
         | Bare | Snow -> false);
+      snow =
+        (match sector.surface with
+        | Snow -> true
+        | Bare | Shallow | Deep -> false);
     }
   in
   Array.mapi block sectors
@@ -514,6 +519,9 @@ let water_at t ~x ~y =
 
 let afloat t place =
   Array.exists (fun block -> block.water && holds block.shape place) t.blocks
+
+let snow t place =
+  Array.exists (fun block -> block.snow && holds block.shape place) t.blocks
 
 let stands t (place : Place.t) ~step =
   List.find_map

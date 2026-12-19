@@ -11,6 +11,7 @@ type senses = {
   at : Place.t;
   seen : seen list;
   heard : Place.t option;
+  decoy : bool;
   body : Place.t option;
   hurt : bool;
   way : [ `Going | `There | `Blocked ];
@@ -28,7 +29,7 @@ type act =
   | Fire_at of int
 
 (* What drew him: a weaker thing never takes him from a stronger. *)
-type lure = Enemy | Sound | Body
+type lure = Body | Sound | Decoy | Enemy
 
 type phase =
   | On_round
@@ -78,6 +79,9 @@ let caught = 30.
 let side = 30
 let stare = 100
 let deafness = 15
+
+(* For how long one beside a decoy stares at it. *)
+let puzzled = 400
 let distance (a : Place.t) (b : Place.t) = Float.hypot (b.x -. a.x) (b.y -. a.y)
 
 let towards (a : Place.t) (b : Place.t) =
@@ -133,7 +137,7 @@ let nearest senses =
   | first :: _ -> Some first
   | [] -> None
 
-let strength = function Body -> 1 | Sound -> 2 | Enemy -> 3
+let strength = function Body -> 1 | Sound | Decoy -> 2 | Enemy -> 3
 
 let busy_with = function
   | On_round | Returning -> 0
@@ -196,7 +200,9 @@ let looks_round t lure =
 let look_about t senses =
   match (senses.heard, senses.body) with
   | Some place, _ when t.deaf = 0 && strength Sound >= busy_with t.phase ->
-      drawn { t with deaf = deafness } senses Sound place
+      drawn { t with deaf = deafness } senses
+        (if senses.decoy then Decoy else Sound)
+        place
   | _, Some place when (not t.wary) && busy_with t.phase = 0 ->
       let t, acts = drawn { t with wary = true } senses Body place in
       (t, Shout Body_found :: acts)
@@ -210,7 +216,17 @@ let look_about t senses =
       | Going { lure; place } -> (
           match senses.way with
           | `Going -> (t, [])
-          | `There -> looks_round t lure
+          | `There -> (
+              match lure with
+              (* Nothing else that he hears is of interest meanwhile. *)
+              | Decoy ->
+                  ( {
+                      t with
+                      deaf = puzzled;
+                      phase = Looking { lure; left = puzzled; next = [] };
+                    },
+                    [ Stop; Face (towards senses.at place) ] )
+              | Body | Sound | Enemy -> looks_round t lure)
           | `Blocked ->
               ( { t with phase = Looking { lure; left = stare; next = [] } },
                 [ Stop; Face (towards senses.at place) ] ))
@@ -220,7 +236,9 @@ let look_about t senses =
           ({ t with phase = Looking { lure; left = side; next } }, [ Face way ])
       | Looking { lure; left = _; next = [] } ->
           let cry =
-            match lure with Body -> [ Shout Alarm ] | Sound | Enemy -> []
+            match lure with
+            | Body -> [ Shout Alarm ]
+            | Sound | Decoy | Enemy -> []
           in
           ({ t with phase = Returning }, cry @ [ Resume ])
       | Turning _ | Aiming _ -> (t, []))

@@ -41,8 +41,12 @@ let station =
   one ~name:"RADIO"
     (Station { radius = 150.; damage = 200; lasts = 50; ruin = [] })
 
-let world ?(ground = open_field) ?(objectives = []) ones =
-  World.make ground ~objectives ones
+let world ?(ground = open_field) ?(objectives = []) ?(things = []) ones =
+  let item kind = { Mission.kind; at_hand = true } in
+  let knapsacks =
+    List.map (fun (man, kinds) -> (man, List.map item kinds)) things
+  in
+  World.make ground ~objectives ~knapsacks ones
 
 let person world number =
   List.find_opt
@@ -352,6 +356,158 @@ let test_nest () =
     "not from behind" true
     (alive (World.after 400. behind) 1)
 
+let things world number =
+  match person world number with Some { things; _ } -> things | None -> []
+
+let snow = ("0 0 0", 2, 384)
+let shallow = ("0 0 0", 1, 384)
+let everywhere square = ground (List.init 12 (fun _ -> square))
+
+(* Walks to and fro before a soldier's eyes, for so many ticks. *)
+let seen_walking world =
+  World.after 60. (World.go world [ 0 ] ~run:false [ place 250. 250. ])
+
+let test_camouflage () =
+  let use = "IT_CAMUFLARSE" in
+  let things = [ ("COMANDO", [ use ]) ] in
+  let began ?(ground = everywhere snow) angle =
+    world ~ground ~things [ green_beret 250. 150.; soldier ~angle 50. 150. ]
+  in
+  let walks world = health (seen_walking world) 0 < 1. in
+  Alcotest.(check bool) "seen, he is shot" true (walks (began 0.));
+  let buried = World.after 70. (World.take (began 180.) 0 (Some use)) in
+  let kept = seen_walking buried in
+  Alcotest.check near "he stays where he is" 250. (at kept 0).x;
+  Alcotest.check near "and as he is" 150. (at kept 0).y;
+  let out = World.take buried 0 None in
+  Alcotest.check near "a right click brings him out" 250.
+    (at (seen_walking out) 0).y;
+  let on_grass =
+    World.after 70. (World.take (began ~ground:open_field 180.) 0 (Some use))
+  in
+  Alcotest.check near "only in snow" 250. (at (seen_walking on_grass) 0).y
+
+(* Of two who find him there, one saw him do it. *)
+let test_hidden () =
+  let use = "IT_CAMUFLARSE" in
+  let finds ~angle =
+    let guard =
+      {
+        (soldier ~angle 100. 150.) with
+        role =
+          Soldier
+            {
+              temper = At_sight { settles = 20 };
+              leaves = false;
+              weapon = Rifle;
+              patrol = None;
+            };
+      }
+    in
+    let began =
+      world ~ground:(everywhere snow)
+        ~things:[ ("COMANDO", [ use ]) ]
+        [ green_beret 350. 150.; guard; marine 10. 290. ]
+    in
+    let buried = World.after 90. (World.take began 0 (Some use)) in
+    health buried 0 < 1.
+  in
+  Alcotest.(check bool) "before his eyes it is no use" true (finds ~angle:0.);
+  Alcotest.(check bool) "behind his back it is" false (finds ~angle:180.)
+
+let test_dive () =
+  let use = "IT_TRAJEBUZO" in
+  let dive ground =
+    let began =
+      world ~ground ~things:[ ("LANCHERO", [ use ]) ] [ marine 50. 150. ]
+    in
+    World.after 50. (World.take began 0 (Some use))
+  in
+  let there = place 250. 150. in
+  let under =
+    World.go (dive (everywhere shallow)) [ 0 ] ~run:true ~water:there []
+  in
+  Alcotest.check near "he swims" 100. (at (World.after 20. under) 0).x;
+  let there = World.after 100. under in
+  Alcotest.check near "as far as he is told" 250. (at there 0).x;
+  let out = World.take there 0 (Some use) in
+  Alcotest.check near "and walks on from there" 350.
+    (at (World.after 60. (World.go out [ 0 ] ~run:false [ place 350. 150. ])) 0)
+      .x;
+  let on_land =
+    World.go (dive open_field) [ 0 ] ~run:false [ place 50. 250. ]
+  in
+  Alcotest.check near "only in water" 250. (at (World.after 60. on_land) 0).y
+
+let test_first_aid () =
+  let kit = "IT_BOTIQUIN" in
+  let began =
+    world
+      ~things:[ ("CONDUC", [ kit ]) ]
+      [
+        one ~name:"CONDUC" Commando 50. 250.;
+        green_beret 250. 150.;
+        soldier 50. 150.;
+      ]
+  in
+  (* Hit once, and then the soldier is dead. *)
+  let hurt =
+    World.after 20. (World.go began [ 1 ] ~run:false [ place 250. 250. ])
+  in
+
+  let hurt =
+    World.after 10. (World.use (holding "IT_ARPON" hurt) 0 ~on:2 ~run:false)
+  in
+  let before = health hurt 1 in
+  let healed =
+    World.after 1. (World.use (World.take hurt 0 (Some kit)) 0 ~on:0 ~run:false)
+  in
+  Alcotest.check near "one who is well needs none" 1. (health healed 0);
+  Alcotest.(check bool) "hurt" true (before < 1.);
+  let helped =
+    World.after 60. (World.use (World.take hurt 0 (Some kit)) 0 ~on:1 ~run:true)
+  in
+  Alcotest.check near "better by 34 of two hundred"
+    (Float.min 1. (before +. (34. /. 200.)))
+    (health helped 1)
+
+let test_decoy () =
+  let decoy = "IT_SEGNUELO"
+  and off = "IT_ACTSENUELOOFF"
+  and on = "IT_ACTSENUELOON" in
+  let blind = { (soldier 250. 150.) with Mission.watch = None } in
+  let began =
+    world
+      ~things:[ ("COMANDO", [ "IT_MANO"; decoy ]) ]
+      [ green_beret 50. 50.; blind ]
+  in
+  let use thing world = World.take world 0 (Some thing) in
+  let left = World.after 30. (use decoy began) in
+  Alcotest.(check (list string))
+    "its switch in his hand" [ off; "IT_MANO" ] (things left 0);
+  Alcotest.check near "silent, nobody comes" 250. (at left 1).x;
+  let sounds = use off left in
+  Alcotest.(check (list string)) "on" [ on; "IT_MANO" ] (things sounds 0);
+  let came = World.after 200. sounds in
+  let there = at came 2 in
+  let far world =
+    let him = at world 1 in
+    Float.hypot (him.x -. there.x) (him.y -. there.y)
+  in
+  Alcotest.(check bool) "he comes" true (far came < 30.);
+  Alcotest.(check bool)
+    "and stares at it" true
+    (far (World.after 250. came) < 30.);
+  let quiet = World.after 1500. (use on came) in
+  Alcotest.check near "and goes back" 250. (at quiet 1).x;
+  let taken =
+    World.after 60.
+      (World.use (World.after 1. (use "IT_MANO" quiet)) 0 ~on:2 ~run:false)
+  in
+  Alcotest.(check (list string))
+    "his again" [ decoy; "IT_MANO" ] (things taken 0);
+  Alcotest.(check bool) "off the ground" true (Option.is_none (person taken 2))
+
 (* So far off that the bullets of a burst come down further apart than a man is
    wide: only chance brings one to him. *)
 let test_far_burst () =
@@ -388,6 +544,11 @@ let () =
         [
           case "a machine gun from afar" test_far_burst;
           case "a nest" test_nest;
+          case "camouflage" test_camouflage;
+          case "seen at it" test_hidden;
+          case "diving" test_dive;
+          case "first aid" test_first_aid;
+          case "a decoy" test_decoy;
           case "shoot" test_pistol;
           case "aim" test_aim;
           case "stab" test_knife;

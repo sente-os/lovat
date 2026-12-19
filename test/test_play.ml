@@ -150,7 +150,8 @@ let test_mission () =
            (fun (one : Play.Mission.one) ->
              match one.role with
              | Soldier { weapon = Nest; _ } -> Some one.animation
-             | Soldier _ | Commando | Barrel | Station _ | Boat _ | Scenery ->
+             | Soldier _ | Commando | Barrel | Station _ | Boat _ | Decoy
+             | Scenery ->
                  None)
            ones);
       let after ticks =

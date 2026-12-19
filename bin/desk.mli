@@ -6,6 +6,7 @@ type man = {
   name : string;
   health : float;  (** what is left of it, from 0 to 1 *)
   led : bool;
+  things : string list;  (** what he has at hand *)
 }
 
 val load :

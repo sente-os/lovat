@@ -13,11 +13,16 @@ let typed game key =
   match key with
   | 'c' -> Game.lie_down game
   | 's' -> Game.stand_up game
-  | 'x' -> Game.take game "IT_CUCHILLO"
-  | 'g' -> Game.take game "IT_PISTOLA"
-  | 'm' -> Game.take game "IT_METRALLETA"
-  | 'j' -> Game.take game "IT_ARPON"
-  | 'h' -> Game.take game "IT_MANO"
+  | 'x' -> Game.take game [ "IT_CUCHILLO" ]
+  | 'g' -> Game.take game [ "IT_PISTOLA" ]
+  | 'm' -> Game.take game [ "IT_METRALLETA" ]
+  | 'j' -> Game.take game [ "IT_ARPON" ]
+  | 'h' -> Game.take game [ "IT_MANO" ]
+  | 'k' -> Game.take game [ "IT_BOTIQUIN" ]
+  | 'f' -> Game.take game [ "IT_CAMUFLARSE" ]
+  | 'd' -> Game.take game [ "IT_TRAJEBUZO" ]
+  | 'q' -> Game.take game [ "IT_SEGNUELO" ]
+  | 'i' -> Game.take game [ "IT_ACTSENUELOON"; "IT_ACTSENUELOOFF" ]
   | '\n' when Option.is_some (Game.outcome game) -> Game.again game
   | '0' .. '9' -> Game.lead game (Char.code key - Char.code '0')
   | _ -> game

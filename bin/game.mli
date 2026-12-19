@@ -35,9 +35,9 @@ val click_panel : t -> Picture.Panel.part -> t
 (** On a face, that commando is led alone, or no longer if he was; on a thing,
     it is taken in hand, or put away if it was. *)
 
-val take : t -> string -> t
-(** [take t "IT_PISTOLA"], where all of those who are led have one, as a click
-    on it in the panel. *)
+val take : t -> string list -> t
+(** The first of those things, as [IT_PISTOLA], that all of those who are led
+    have, as a click on it in the panel. *)
 
 val put_away : t -> t
 (** What those who are led have in hand or carry. *)

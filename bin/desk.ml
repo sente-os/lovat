@@ -4,7 +4,7 @@ module Pictures = Map.Make (String)
 module Sprite = Formats.Sprite
 module Wad = Formats.Wad
 
-type man = { name : string; health : float; led : bool }
+type man = { name : string; health : float; led : bool; things : string list }
 type button = { face : Sprite.t; outline : Sprite.t option }
 
 type t = {
@@ -88,37 +88,34 @@ let load ~wad (mission : Mission.t) =
   let* pointers = wad (folder ^ "GLOBAL/CURSORES.WAD") in
   Ok { frame; blood; portraits; buttons; pointers }
 
-let in_common = function
+(* In the order of their knapsacks. *)
+let items t (mission : Mission.t) ~men =
+  match List.filter (fun man -> man.led) men with
   | [] -> []
-  | first :: rest ->
-      let has (item : Mission.item) =
-        List.exists (fun (other : Mission.item) ->
-            String.equal item.kind other.kind && other.at_hand)
+  | leds ->
+      let has kind man = List.exists (String.equal kind) man.things in
+      let kinds =
+        List.concat_map
+          (fun (_, items) ->
+            List.map (fun (item : Mission.item) -> item.kind) items)
+          mission.knapsacks
+      in
+      let once kinds kind =
+        if List.exists (String.equal kind) kinds then kinds
+        else kinds @ [ kind ]
       in
       List.filter
-        (fun (item : Mission.item) ->
-          item.at_hand && List.for_all (has item) rest)
-        first
-
-let items t (mission : Mission.t) ~men =
-  let is_led name =
-    List.exists (fun man -> man.led && String.equal man.name name) men
-  in
-  List.filter
-    (fun kind -> Pictures.mem kind t.buttons)
-    (List.map
-       (fun (item : Mission.item) -> item.kind)
-       (in_common
-          (List.filter_map
-             (fun (name, items) -> if is_led name then Some items else None)
-             mission.knapsacks)))
+        (fun kind ->
+          Pictures.mem kind t.buttons && List.for_all (has kind) leds)
+        (List.fold_left once [] kinds)
 
 let panel t (mission : Mission.t) ~men ~tool ~width ~height =
   let face (name, _) =
     Option.map
       (fun portrait ->
         match List.find_opt (fun man -> String.equal man.name name) men with
-        | Some { health; led; _ } -> { Panel.portrait; health; led }
+        | Some { health; led; name = _; things = _ } ->
+            { Panel.portrait; health; led }
         | None -> { portrait; health = 0.; led = false })
       (Pictures.find_opt name t.portraits)
   in

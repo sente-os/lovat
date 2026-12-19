@@ -140,6 +140,15 @@ let load ~folder ~mission =
   let names =
     List.map (fun (one : Mission.one) -> one.animation) mission.ones
   in
+  let has_decoy =
+    List.exists
+      (fun (_, items) ->
+        List.exists
+          (fun (item : Mission.item) -> String.equal item.kind "IT_SEGNUELO")
+          items)
+      mission.knapsacks
+  in
+  let names = if has_decoy then "SEGNUELO" :: names else names in
   let* looks =
     List.fold_left
       (fun looks name ->
@@ -156,7 +165,9 @@ let load ~folder ~mission =
         scene;
         ruins = 0;
         looks;
-        world = World.make ground ~objectives:mission.objectives mission.ones;
+        world =
+          World.make ground ~objectives:mission.objectives
+            ~knapsacks:mission.knapsacks mission.ones;
         mission;
         desk;
         led = Led.empty;
@@ -171,7 +182,7 @@ let again t =
     ruins = 0;
     world =
       World.make (World.ground t.world) ~objectives:t.mission.objectives
-        t.mission.ones;
+        ~knapsacks:t.mission.knapsacks t.mission.ones;
     led = Led.empty;
     shown = None;
   }
@@ -237,7 +248,7 @@ let figure t (person : World.person) =
     match person.one.role with
     | Boat _ -> true
     | Commando | Soldier _ -> not person.alive
-    | Barrel | Station _ | Scenery -> false
+    | Barrel | Station _ | Decoy | Scenery -> false
   in
   drawn t person.one.animation ~at:(place person)
     ~angle:(Walk.angle person.one.walk) ~beneath (fun animation ->
@@ -302,6 +313,7 @@ let men t =
             Desk.name = person.one.name;
             health = person.health;
             led = person.alive && Led.mem person.number t.led;
+            things = person.things;
           }
       else None)
     (World.people t.world)
@@ -309,24 +321,18 @@ let men t =
 let panel t ~width ~height =
   Desk.panel t.desk t.mission ~men:(men t) ~tool:(tool t) ~width ~height
 
-(* The things there are rules for yet. *)
-let known = function
-  | "IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON" | "IT_CUCHILLO" | "IT_MANO" ->
-      true
-  | _ -> false
-
 let put_away t = order (fun world n -> World.take world n None) t
 
 let take_item t kind =
   if Option.equal String.equal (tool t) (Some kind) then put_away t
-  else if known kind then
-    order (fun world n -> World.take world n (Some kind)) t
-  else t
+  else order (fun world n -> World.take world n (Some kind)) t
 
 let items t = Desk.items t.desk t.mission ~men:(men t)
 
-let take t kind =
-  if List.exists (String.equal kind) (items t) then take_item t kind else t
+let take t kinds =
+  let items = items t in
+  let there kind = List.exists (String.equal kind) items in
+  Option.fold (List.find_opt there kinds) ~none:t ~some:(take_item t)
 
 let click_panel t = function
   | Picture.Panel.Face number ->
@@ -382,10 +388,12 @@ let is_for kind (person : World.person) =
   match (kind, person.one.role) with
   | "IT_CUCHILLO", Soldier _ -> person.alive
   | "IT_MANO", Soldier _ -> not person.alive
-  | "IT_MANO", Barrel -> true
+  | "IT_MANO", (Barrel | Decoy) -> true
+  | "IT_BOTIQUIN", Commando -> person.alive && person.health < 1.
   | ("IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON"), (Soldier _ | Barrel) ->
       person.alive
-  | _, (Commando | Soldier _ | Barrel | Station _ | Boat _ | Scenery) -> false
+  | _, (Commando | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery) ->
+      false
 
 let is_gun = function
   | "IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON" -> true
@@ -432,7 +440,8 @@ let aim t ~x ~y =
         (first (fun person ->
              match person.one.role with
              | Boat _ -> true
-             | Commando | Soldier _ | Barrel | Station _ | Scenery -> false))
+             | Commando | Soldier _ | Barrel | Station _ | Decoy | Scenery ->
+                 false))
   in
   let found = target |> otherwise man |> otherwise boat in
   match found with
@@ -478,6 +487,7 @@ let pointer t ~x ~y =
     | Some "IT_CUCHILLO", Target _ -> Some "C_FACA.RLE"
     | Some "IT_CUCHILLO", (Nothing | Boat_at _ | Ground_there) ->
         Some "C_NFACA.RLE"
+    | Some "IT_BOTIQUIN", _ -> Some "C_MEDIC.RLE"
     | Some "IT_MANO", Target _ -> Some "C_MANO1.RLE"
     | Some "IT_MANO", (Nothing | Boat_at _ | Ground_there) -> Some "C_NMANO.RLE"
     | Some _, (Nothing | Boat_at _ | Ground_there | Target _) -> None

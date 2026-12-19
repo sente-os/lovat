@@ -30,6 +30,7 @@ type role =
       radius : float;
       seats : seat list;  (** the first is the one who rows it *)
     }
+  | Decoy  (** the player's, which draws soldiers by its sound *)
   | Scenery
 
 type one = {

@@ -4,7 +4,14 @@
 
 type t
 
-val make : Ground.t -> objectives:string list -> Mission.one list -> t
+val make :
+  Ground.t ->
+  objectives:string list ->
+  ?knapsacks:(string * Mission.item list) list ->
+  Mission.one list ->
+  t
+(** [knapsacks], as {!Mission.t}'s: nobody has anything where it is not given.
+*)
 
 val after : float -> t -> t
 (** That many of the original's ticks later. *)
@@ -28,6 +35,7 @@ type person = {
   load : Mission.role option;  (** what he carries *)
   aims_at : int option;  (** whom a soldier holds at gunpoint *)
   aboard : bool;  (** he sits in a boat *)
+  things : string list;  (** what he has at hand, as a knapsack names it *)
 }
 
 val people : t -> person list
@@ -67,8 +75,10 @@ val lie_down : t -> int -> t
 val stand_up : t -> int -> t
 
 val take : t -> int -> string option -> t
-(** Takes a thing of his knapsack in hand, as [IT_PISTOLA], or none. What he
-    carries he puts down. *)
+(** Takes a thing in hand, as [IT_PISTOLA], or none. What he carries he puts
+    down. Some are used at once: a decoy is put beside him and its switch
+    turned, he buries himself in snow, or dives. From there [None] brings him
+    out, and nothing else does. *)
 
 type target = [ `Yes | `No  (** too far, or behind something *) ]
 
@@ -77,7 +87,7 @@ val aims : t -> int -> at:int -> target option
 
 val use : t -> int -> on:int -> run:bool -> t
 (** What he has in hand, on someone or something: he shoots it, or goes there to
-    stab it or lift it. *)
+    stab it, lift it or heal him. *)
 
 (** {1 What happened} *)
 

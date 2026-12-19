@@ -20,7 +20,8 @@ let aiming = function
 let at_gun (person : World.person) =
   match person.one.role with
   | Mission.Soldier { weapon = Nest; _ } -> person.alive
-  | Soldier _ | Commando | Barrel | Station _ | Boat _ | Scenery -> false
+  | Soldier _ | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery ->
+      false
 
 let of_person animation (person : World.person) =
   let first names = List.find_map (Animation.find animation) names in
@@ -33,7 +34,7 @@ let of_person animation (person : World.person) =
   let steps =
     match (person.load, person.one.gait) with
     | Some Mission.Barrel, _ -> "LLEVABARRIL"
-    | Some (Commando | Soldier _ | Station _ | Boat _ | Scenery), _ ->
+    | Some (Commando | Soldier _ | Station _ | Boat _ | Decoy | Scenery), _ ->
         "LLEVARMUERTO"
     | None, Walking -> "ANDAR"
     | None, Running -> "CORRE"

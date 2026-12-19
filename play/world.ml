@@ -2,12 +2,15 @@ module Place = Formats.Place
 module People = Map.Make (Int)
 
 type move = { name : string; since : float; lasts : float; again : bool }
-type errand = Stab | Lift | Board
+type errand = Stab | Lift | Board | Heal
+
+(* What one hides in: for how many ticks, and whether it has worked yet. *)
+type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
 type cue = { sound : string; at : Place.t }
 type blast = { at : Place.t; since : float }
 
 (* What soldiers hear. *)
-type noise = { place : Place.t; radius : float; by : int }
+type noise = { place : Place.t; radius : float; by : int; decoy : bool }
 type climb = { foot : Place.t; top : Place.t; up : bool; gone : float }
 
 (* Bullets still to come of a burst, across where he aims. *)
@@ -47,6 +50,10 @@ type body = {
   climbs : climb option;
   stuck : int;  (** for how many ticks a boat has not got on *)
   before : Place.t;  (** where he was a tick ago *)
+  things : string list;  (** at hand in his knapsack *)
+  uses : int;  (** left of his first-aid kit *)
+  cover : cover option;
+  sounds : bool;  (** a decoy that is turned on *)
 }
 
 type outcome = Won | Lost
@@ -74,6 +81,7 @@ type person = {
   load : Mission.role option;
   aims_at : int option;
   aboard : bool;
+  things : string list;
 }
 
 type target = [ `Yes | `No ]
@@ -87,7 +95,7 @@ let soldiers_life = 100
 
 let life_of (man : Mission.one) =
   match man.role with
-  | Soldier _ | Station _ | Boat _ | Scenery -> soldiers_life
+  | Soldier _ | Station _ | Boat _ | Decoy | Scenery -> soldiers_life
   | Barrel -> 1
   | Commando -> (
       match man.name with
@@ -99,12 +107,17 @@ let life_of (man : Mission.one) =
 let is_soldier body =
   match body.man.role with
   | Mission.Soldier _ -> true
-  | Commando | Barrel | Station _ | Boat _ | Scenery -> false
+  | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery -> false
 
 let is_barrel body =
   match body.man.role with
   | Mission.Barrel -> true
-  | Commando | Soldier _ | Station _ | Boat _ | Scenery -> false
+  | Commando | Soldier _ | Station _ | Boat _ | Decoy | Scenery -> false
+
+let is_decoy body =
+  match body.man.role with
+  | Mission.Decoy -> true
+  | Commando | Soldier _ | Barrel | Station _ | Boat _ | Scenery -> false
 
 let is_ours body = Mission.ours body.man
 let place body = Walk.at body.man.walk
@@ -112,11 +125,13 @@ let acts body = not (body.dead || body.gone)
 let there body = not (body.gone || body.carried)
 
 let lying body =
+  Option.is_some body.cover
+  ||
   match body.man.gait with
   | Mission.Crawling -> true
   | Walking | Running -> false
 
-let body_of (man : Mission.one) =
+let body_of ?(things = []) (man : Mission.one) =
   let life = life_of man in
   {
     man;
@@ -129,7 +144,7 @@ let body_of (man : Mission.one) =
       (match man.role with
       | Soldier { temper; leaves; weapon = _; patrol = _ } ->
           Some (Mind.make temper ~leaves)
-      | Commando | Barrel | Station _ | Boat _ | Scenery -> None);
+      | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery -> None);
     round = None;
     bound = None;
     blocked = false;
@@ -150,14 +165,30 @@ let body_of (man : Mission.one) =
     climbs = None;
     stuck = 0;
     before = Walk.at man.walk;
+    things;
+    uses = 6;
+    cover = None;
+    sounds = false;
   }
 
-let make ground ~objectives ones =
+let make ground ~objectives ?(knapsacks = []) ones =
+  let things (one : Mission.one) =
+    let its (name, _) = Mission.ours one && String.equal name one.name in
+    match List.find_opt its knapsacks with
+    | None -> []
+    | Some (_, items) ->
+        List.filter_map
+          (fun (item : Mission.item) ->
+            if item.at_hand then Some item.kind else None)
+          items
+  in
   {
     objectives;
     outcome = None;
     ground;
-    bodies = People.of_list (List.mapi (fun n one -> (n, body_of one)) ones);
+    bodies =
+      People.of_list
+        (List.mapi (fun n one -> (n, body_of one ~things:(things one))) ones);
     part = 0.;
     clock = 0;
     noises = [];
@@ -172,7 +203,7 @@ let change t n f = { t with bodies = People.update n (Option.map f) t.bodies }
 let cue t sound at = { t with cues = { sound; at } :: t.cues }
 
 let noise t ~by place radius =
-  { t with noises = { place; radius; by } :: t.noises }
+  { t with noises = { place; radius; by; decoy = false } :: t.noises }
 
 let standing body ~angle =
   { body with man = { body.man with walk = Walk.standing (place body) ~angle } }
@@ -238,7 +269,7 @@ let hit t n ~damage harm =
   match find t n with
   | Some body when there body && not body.dead -> (
       match body.man.role with
-      | Boat _ | Scenery -> t
+      | Boat _ | Decoy | Scenery -> t
       | Station _ -> (
           match (harm, body.burns) with
           | Blast, None ->
@@ -257,7 +288,15 @@ let hit t n ~damage harm =
               (change t n (fun body ->
                    let body =
                      if is_ours body then
-                       { (still body) with errand = None; legs = [] }
+                       {
+                         (still body) with
+                         errand = None;
+                         legs = [];
+                         cover =
+                           (match body.cover with
+                           | Some { under = `Snow; _ } | None -> None
+                           | Some { under = `Water; _ } -> body.cover);
+                       }
                      else body
                    in
                    let body = { body with life = left; hurt = true } in
@@ -279,6 +318,7 @@ let hit t n ~damage harm =
                      blow = None;
                      burst = None;
                      held = None;
+                     cover = None;
                    }))
               (match harm with
               | Blade -> "MUERCUCH"
@@ -290,7 +330,7 @@ let tall body =
   match body.man.role with
   | Mission.Barrel -> 20.
   | (Commando | Soldier _) when body.dead || lying body -> 5.
-  | Commando | Soldier _ | Station _ | Boat _ | Scenery -> 40.
+  | Commando | Soldier _ | Station _ | Boat _ | Decoy | Scenery -> 40.
 
 (* From a blast, which begins 40 up, to the top of one's nearest side. *)
 let reached t at body =
@@ -322,7 +362,7 @@ let explode t n body =
   let t = change t n (fun body -> { body with fuse = false }) in
   match body.man.role with
   | Mission.Station { radius; damage; _ } -> blast t n at ~radius ~damage
-  | Barrel | Commando | Soldier _ | Boat _ | Scenery ->
+  | Barrel | Commando | Soldier _ | Boat _ | Decoy | Scenery ->
       blast
         (change t n (fun body -> { body with gone = true }))
         n at ~radius:100. ~damage:20000
@@ -369,7 +409,9 @@ let drawing = 5
 
 let ours t n =
   match find t n with
-  | Some body when is_ours body && acts body && Option.is_none body.climbs ->
+  | Some body
+    when is_ours body && acts body && Option.is_none body.climbs
+         && Option.is_none body.cover ->
       Some body
   | Some _ | None -> None
 
@@ -539,7 +581,24 @@ let go_from_wall t n places =
       change t n (fun body -> { body with legs; errand = None })
   | Some _ | None -> t
 
+(* A diver goes straight, and no further than the water. *)
+let dives t n =
+  match find t n with
+  | Some { cover = Some { under = `Water; _ }; dead = false; _ } -> true
+  | Some _ | None -> false
+
+let dive_to t n at =
+  change t n (fun body -> { body with bound = Some at; errand = None })
+
 let go t numbers ~run ?water places =
+  let t =
+    match water with
+    | Some at ->
+        List.fold_left
+          (fun t n -> if dives t n then dive_to t n at else t)
+          t numbers
+    | None -> t
+  in
   let t = List.fold_left (fun t n -> go_from_wall t n places) t numbers in
   let rides n =
     match find t n with
@@ -665,7 +724,7 @@ let float_on t n (body : body) =
   | _, Some _, None -> (
       match body.man.role with
       | Boat _ -> change t n (fun body -> { body with bound = None })
-      | Commando | Soldier _ | Barrel | Station _ | Scenery -> t)
+      | Commando | Soldier _ | Barrel | Station _ | Decoy | Scenery -> t)
   | _, _, _ -> t
 
 (* Whoever is in it goes where it goes. *)
@@ -692,7 +751,113 @@ let lie_down t n =
 let stand_up t n =
   on_ours t n (fun body -> { body with man = Order.stand_up body.man })
 
-let take t n tool =
+let decoy = "IT_SEGNUELO"
+let decoy_off = "IT_ACTSENUELOOFF"
+let decoy_on = "IT_ACTSENUELOON"
+let camouflage = "IT_CAMUFLARSE"
+let diving_gear = "IT_TRAJEBUZO"
+let first_aid = "IT_BOTIQUIN"
+let has (body : body) thing = List.exists (String.equal thing) body.things
+
+let refuse t n =
+  match find t n with Some body -> cue t "NODISP" (place body) | None -> t
+
+let swap_things (body : body) ~out ~into =
+  let kept =
+    List.filter (fun thing -> not (String.equal thing out)) body.things
+  in
+  { body with things = into @ kept }
+
+(* Down beside him, and its switch in his hand. *)
+let leave_decoy t n body =
+  match beside t body with
+  | None -> refuse t n
+  | Some at ->
+      let number =
+        match People.max_binding_opt t.bodies with
+        | Some (last, _) -> last + 1
+        | None -> 0
+      in
+      let man =
+        {
+          Mission.name = "SEGNUELO";
+          animation = "SEGNUELO";
+          role = Decoy;
+          gait = Walking;
+          run = 0.;
+          walk = Walk.standing at ~angle:0.;
+          watch = None;
+        }
+      in
+      change
+        { t with bodies = People.add number (body_of man) t.bodies }
+        n
+        (fun body -> swap_things body ~out:decoy ~into:[ decoy_off ])
+
+let turn_decoy t n ~on =
+  let turned body = if is_decoy body then { body with sounds = on } else body in
+  let out, into = if on then (decoy_off, decoy_on) else (decoy_on, decoy_off) in
+  change
+    { t with bodies = People.map turned t.bodies }
+    n
+    (fun body -> swap_things body ~out ~into:[ into ])
+
+let hide t n under =
+  let name, lasts, again =
+    match under with
+    | `Snow -> ("CAMUFLARSE", Float.infinity, false)
+    | `Water -> ("BUCEAR", Float.infinity, true)
+  in
+  change t n (fun body ->
+      let body = still body in
+      {
+        body with
+        errand = None;
+        held = None;
+        legs = [];
+        bound = None;
+        man = Order.stand_up body.man;
+        cover = Some { under; since = 0; hidden = false };
+        doing = Some { name; since = 0.; lasts; again };
+      })
+
+(* Water all round him, not only under his feet. *)
+let in_water t body =
+  let from = place body in
+  List.for_all (Ground.afloat t.ground)
+    (from
+    :: List.map
+         (fun angle -> towards from ~angle ~far:wide)
+         [ 0.; 90.; 180.; 270. ])
+
+let come_out t n body =
+  match body.cover with
+  | None -> t
+  | Some { under = `Water; _ }
+    when Option.is_none (Ground.stands t.ground (place body) ~step:35.) ->
+      refuse t n
+  | Some { under = `Water | `Snow; _ } ->
+      change t n (fun body ->
+          { body with cover = None; doing = None; bound = None; errand = None })
+
+(* What is used as soon as it is taken, where he has it: [None], it is held. *)
+let at_once t n (body : body) thing =
+  let is it = String.equal thing it && has body it in
+  if is decoy then Some (leave_decoy t n body)
+  else if is decoy_off then Some (turn_decoy t n ~on:true)
+  else if is decoy_on then Some (turn_decoy t n ~on:false)
+  else if is camouflage then
+    Some
+      (if Ground.snow t.ground (place body) && Option.is_none body.rides then
+         hide t n `Snow
+       else refuse t n)
+  else if is diving_gear then
+    Some
+      (if in_water t body && Option.is_none body.rides then hide t n `Water
+       else refuse t n)
+  else None
+
+let in_hand t n tool =
   match ours t n with
   | None -> t
   | Some _ ->
@@ -704,6 +869,23 @@ let take t n tool =
               play draw (float_of_int drawing)
                 { body with rest = Int.max drawing body.rest }
           | None -> body)
+
+let take t n tool =
+  match (find t n, tool) with
+  | Some ({ cover = Some { under; _ }; dead = false; _ } as body), _ -> (
+      match (under, tool) with
+      | _, None -> come_out t n body
+      | `Water, Some thing when String.equal thing diving_gear ->
+          come_out t n body
+      | (`Water | `Snow), Some _ -> t)
+  | _, None -> in_hand t n None
+  | _, Some thing -> (
+      match ours t n with
+      | None -> t
+      | Some body -> (
+          match at_once t n body thing with
+          | Some t -> t
+          | None -> in_hand t n tool))
 
 let in_reach t body (gun : gun) target =
   let from = place body and at = place target in
@@ -773,7 +955,19 @@ let can_lift body target =
   String.equal body.man.name "COMANDO"
   && Option.is_none body.carries
   && there target
-  && (is_barrel target || (target.dead && is_soldier target))
+  && (is_barrel target || is_decoy target || (target.dead && is_soldier target))
+
+let wounded body = is_ours body && acts body && body.life < body.full
+
+let heal t n ~whom =
+  let t =
+    change t whom (fun body ->
+        { body with life = Int.min body.full (body.life + 34) })
+  in
+  change t n (fun body ->
+      let body = { body with uses = body.uses - 1 } in
+      if body.uses > 0 then body
+      else { (swap_things body ~out:first_aid ~into:[]) with held = None })
 
 let use t n ~on ~run =
   match (ours t n, find t on) with
@@ -784,6 +978,10 @@ let use t n ~on ~run =
             { body with legs = []; errand = Some (errand, on, run) })
       in
       match gun tool with
+      | None when String.equal tool first_aid ->
+          if not (wounded target) then t
+          else if Int.equal on n then heal t n ~whom:on
+          else sent Heal
       | Some gun -> if target.dead then t else shoot t n body tool gun on target
       | None ->
           if String.equal tool knife && is_soldier target && acts target then
@@ -801,6 +999,13 @@ let use t n ~on ~run =
 
 let embark t n ~boat ~run =
   match (ours t n, find t boat) with
+  | None, Some ({ man = { role = Boat _; _ }; _ } as its) when dives t n ->
+      change t n (fun body ->
+          {
+            body with
+            errand = Some (Board, boat, false);
+            bound = Some (place its);
+          })
   | Some { rides = None; _ }, Some { man = { role = Boat _; _ }; _ } ->
       change t n (fun body ->
           {
@@ -824,13 +1029,14 @@ let on_errand t n body =
             match errand with
             | Stab -> acts target
             | Lift -> can_lift body target
+            | Heal -> wounded target
             | Board -> there target
           in
           let reached =
             match (errand, target.man.role) with
             | Board, Boat { radius; _ } ->
                 distance from at <= radius +. wide +. 2.
-            | (Stab | Lift | Board), _ ->
+            | (Stab | Lift | Board | Heal), _ ->
                 distance from at <= touching && Float.abs (from.z -. at.z) < 1.
           in
           (* A boat may lie where he can't walk. *)
@@ -847,14 +1053,15 @@ let on_errand t n body =
                        Ground.stands t.ground ~step:35.
                          (towards at ~angle ~far:(radius +. wide)))
                      (List.init 24 Fun.id))
-            | Commando | Soldier _ | Barrel | Station _ | Scenery -> [ at ]
+            | Commando | Soldier _ | Barrel | Station _ | Decoy | Scenery ->
+                [ at ]
           in
           let stopped body =
             let body = standing body ~angle:(facing from at) in
             { body with errand = None; man = Order.stand_up body.man }
           in
           match (wanted, errand) with
-          | false, (Stab | Lift | Board) ->
+          | false, (Stab | Lift | Board | Heal) ->
               change t n (fun body -> { (still body) with errand = None })
           | true, Board when reached -> board t n ~boat:whom
           | true, Stab when reached ->
@@ -863,6 +1070,16 @@ let on_errand t n body =
                     (play "SACACUCHILLO" 13. (stopped body)) with
                     blow = Some (6, whom);
                   })
+          | true, Heal when reached -> heal (change t n stopped) n ~whom
+          | true, Lift when reached && is_decoy target ->
+              let t =
+                change t n (fun body ->
+                    let body = { (stopped body) with held = None } in
+                    let body = swap_things body ~out:decoy_on ~into:[] in
+                    swap_things body ~out:decoy_off ~into:[ decoy ])
+              in
+              change t whom (fun body ->
+                  { body with gone = true; sounds = false })
           | true, Lift when reached ->
               let t =
                 change t n (fun body ->
@@ -871,7 +1088,7 @@ let on_errand t n body =
                     if is_barrel target then play "COGEBARRIL" 3. body else body)
               in
               change t whom (fun body -> { body with carried = true })
-          | true, (Stab | Lift | Board) ->
+          | true, (Stab | Lift | Board | Heal) ->
               (* The way again, whenever he has gone from where it ends. *)
               let stale =
                 match body.bound with
@@ -885,6 +1102,69 @@ let on_errand t n body =
                 if Walk.moving man.walk then
                   change t n (fun body -> { body with man; bound = Some at })
                 else change t n (fun body -> { body with errand = None })))
+
+(* How fast one dives is not known: as he crawls. *)
+let diving = 2.5
+
+let dive_on t n body =
+  match (body.cover, body.bound) with
+  | Some { under = `Water; _ }, Some bound -> (
+      let from = place body in
+      let boat =
+        match body.errand with
+        | Some (Board, number, _) ->
+            Option.bind (find t number) (fun boat ->
+                match boat.man.role with
+                | Boat { radius; _ }
+                  when distance from (place boat) <= radius +. wide +. 2. ->
+                    Some number
+                | Boat _ | Commando | Soldier _ | Barrel | Station _ | Decoy
+                | Scenery ->
+                    None)
+        | Some ((Stab | Lift | Heal), _, _) | None -> None
+      in
+      match boat with
+      | Some boat ->
+          board
+            (change t n (fun body ->
+                 { body with cover = None; doing = None; bound = None }))
+            n ~boat
+      | None ->
+          let angle = facing from bound in
+          let far = Float.min diving (distance from bound) in
+          let next = towards from ~angle ~far in
+          if far < 0.5 || not (Ground.afloat t.ground next) then
+            change t n (fun body -> { body with bound = None })
+          else
+            change t n (fun body ->
+                let walk = Walk.standing next ~angle in
+                { body with man = { body.man with walk } }))
+  | (Some _ | None), _ -> t
+
+(* Hidden once he has had the time, and as soon as nobody sees him. *)
+let hide_on sights t n body =
+  match body.cover with
+  | None -> t
+  | Some ({ under; since; hidden } as cover) ->
+      let needs = match under with `Snow -> 60 | `Water -> 40 in
+      let seen =
+        People.exists
+          (fun _ men ->
+            List.exists (fun (man : Mind.seen) -> Int.equal man.who n) men)
+          sights
+      in
+      let since = since + 1 in
+      change t n (fun body ->
+          {
+            body with
+            cover =
+              Some
+                {
+                  cover with
+                  since;
+                  hidden = hidden || (since >= needs && not seen);
+                };
+          })
 
 (* {1 Soldiers} *)
 
@@ -1019,12 +1299,15 @@ let act n t (act : Mind.act) =
 let patrol body =
   match body.man.role with
   | Mission.Soldier { patrol; _ } -> patrol
-  | Commando | Barrel | Station _ | Boat _ | Scenery -> None
+  | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery -> None
 
 let mates body other =
   match (patrol body, patrol other) with
   | Some one, Some another -> String.equal one another
   | _, _ -> false
+
+let hidden body =
+  match body.cover with Some { hidden; _ } -> hidden | None -> false
 
 let seen_by t body =
   match body.man.watch with
@@ -1035,6 +1318,7 @@ let seen_by t body =
         (fun (n, other) ->
           if
             is_ours other && acts other
+            && (not (hidden other))
             && Watch.sees t.ground watch ~at ~body:facing
                  { at = place other; lying = lying other }
           then
@@ -1072,7 +1356,7 @@ let heard noises n at =
   in
   let nearest a b = Float.compare (distance a.place at) (distance b.place at) in
   match List.sort nearest (List.filter reaches noises) with
-  | noise :: _ -> Some noise.place
+  | noise :: _ -> Some noise
   | [] -> None
 
 (* What one of a patrol sees, its others know. *)
@@ -1111,11 +1395,13 @@ let think noises sights t n =
       let own = Option.value (People.find_opt n sights) ~default:[] in
       let seen = shared sights t body own in
       let at = place body in
+      let heard = heard noises n at in
       let senses =
         {
           Mind.at;
           seen;
-          heard = heard noises n at;
+          heard = Option.map (fun noise -> noise.place) heard;
+          decoy = Option.fold heard ~none:false ~some:(fun noise -> noise.decoy);
           body = dead_seen t body mind;
           hurt = body.hurt;
           way =
@@ -1207,7 +1493,8 @@ let burn t n body =
   | Mission.Station { lasts; _ }, Some burnt ->
       change t n (fun body ->
           { body with burns = Some (burnt + 1); gone = burnt + 1 >= lasts })
-  | (Station _ | Commando | Soldier _ | Barrel | Boat _ | Scenery), _ -> t
+  | (Station _ | Commando | Soldier _ | Barrel | Boat _ | Decoy | Scenery), _ ->
+      t
 
 (* Once it is over it stays as it ended. *)
 let judge t =
@@ -1232,14 +1519,16 @@ let ruins t =
     (fun _ body ruins ->
       match (body.man.role, body.burns) with
       | Mission.Station { ruin; _ }, Some burnt when burnt >= 4 -> ruin @ ruins
-      | (Station _ | Commando | Soldier _ | Barrel | Boat _ | Scenery), _ ->
+      | ( (Station _ | Commando | Soldier _ | Barrel | Boat _ | Decoy | Scenery),
+          _ ) ->
           ruins)
     t.bodies []
 
 let mans_nest body =
   match body.man.role with
   | Mission.Soldier { weapon = Nest; _ } -> acts body
-  | Soldier _ | Commando | Barrel | Station _ | Boat _ | Scenery -> false
+  | Soldier _ | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery ->
+      false
 
 (* The gun of a nest, which points where its gunner does. *)
 let turn_guns t =
@@ -1264,6 +1553,15 @@ let turn_guns t =
   in
   if List.is_empty gunners then t
   else { t with bodies = People.map turn t.bodies }
+
+(* Soldiers hear it in every tick, the player now and then. *)
+let sound_on t n body =
+  if body.sounds && there body then
+    let place = place body in
+    let noise = { place; radius = 300.; by = n; decoy = true } in
+    let t = { t with noises = noise :: t.noises } in
+    if t.clock mod 30 = 0 then cue t "SEGNUELO" place else t
+  else t
 
 let tick t =
   let noises = t.noises in
@@ -1295,10 +1593,15 @@ let tick t =
   in
   let t =
     each
-      (with_acting (fun t n body -> if busy body then t else on_errand t n body))
+      (with_acting (fun t n body ->
+           if busy body || Option.is_some body.cover then t
+           else on_errand t n body))
       t
   in
   let t = turn_guns t in
+  let t = each (with_acting sound_on) t in
+  let t = each (with_acting dive_on) t in
+  let t = each (with_acting (hide_on sights)) t in
   let t = each (with_acting float_on) t in
   let t = each (with_acting climb_on) t in
   let t = each (with_acting carry_along) t in
@@ -1362,6 +1665,7 @@ let people t =
             alive = not body.dead;
             aims_at = Option.bind body.mind Mind.aiming_at;
             aboard = Option.is_some body.rides;
+            things = body.things;
             move = body.doing;
             tool = body.held;
             load =
