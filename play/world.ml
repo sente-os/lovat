@@ -38,6 +38,8 @@ type body = {
   dead : bool;
   gone : bool;  (** blown up *)
   carried : bool;
+  packed_by : int option;  (** folded in his knapsack *)
+  folds : (int * int) option;  (** ticks until it is, and in whose *)
   mind : Mind.t option;
   round : Walk.t option;  (** where he left it *)
   bound : Place.t option;  (** where he goes instead *)
@@ -209,6 +211,8 @@ let body_of ?(things = []) (man : Mission.one) =
     dead = false;
     gone = false;
     carried = false;
+    packed_by = None;
+    folds = None;
     mind =
       (match man.role with
       | Soldier { temper; leaves; weapon = _; patrol = _ } ->
@@ -259,13 +263,34 @@ let make ground ~objectives ?(knapsacks = []) ones =
             if item.at_hand then Some item.kind else None)
           items
   in
+  let bodies =
+    People.of_list
+      (List.mapi (fun n one -> (n, body_of one ~things:(things one))) ones)
+  in
+  (* Numbered after all of those, so that theirs are their places. *)
+  let pack bodies (n, (one : Mission.one)) =
+    match one.role with
+    | Commando ->
+        List.fold_left
+          (fun bodies (held : Mission.one) ->
+            match held.role with
+            | Vehicle _ ->
+                let body = body_of held in
+                People.add (People.cardinal bodies)
+                  { body with carried = true; packed_by = Some n }
+                  bodies
+            | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+            | Scenery ->
+                bodies)
+          bodies one.holds
+    | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy | Scenery ->
+        bodies
+  in
   {
     objectives;
     outcome = None;
     ground;
-    bodies =
-      People.of_list
-        (List.mapi (fun n one -> (n, body_of one ~things:(things one))) ones);
+    bodies = List.fold_left pack bodies (List.mapi (fun n one -> (n, one)) ones);
     part = 0.;
     clock = 0;
     noises = [];
@@ -366,7 +391,26 @@ let rec hit ?(indoors = false) t n ~damage harm =
   | Some body when (outside body || (there body && indoors)) && not body.dead
     -> (
       match body.man.role with
-      | Vehicle { explodes = None; _ } | House _ | Decoy | Scenery -> t
+      | Vehicle { explodes = None; _ } ->
+          let empty =
+            not
+              (People.exists
+                 (fun _ (body : body) ->
+                   match body.rides with
+                   | Some (its, _) -> Int.equal its n && acts body
+                   | None -> false)
+                 t.bodies)
+          in
+          if empty then
+            change t n (fun body ->
+                {
+                  (play "PINCHAR" Float.infinity body) with
+                  dead = true;
+                  bound = None;
+                  burns = Some 0;
+                })
+          else t
+      | House _ | Decoy | Scenery -> t
       | Vehicle { explodes = Some _; _ } -> (
           match harm with
           | Blast | Crushed ->
@@ -1165,6 +1209,7 @@ let decoy_off = "IT_ACTSENUELOOFF"
 let decoy_on = "IT_ACTSENUELOON"
 let camouflage = "IT_CAMUFLARSE"
 let diving_gear = "IT_TRAJEBUZO"
+let dinghy = "IT_BALSA"
 let photograph = "IT_CARA"
 let first_aid = "IT_BOTIQUIN"
 let has (body : body) thing = List.exists (String.equal thing) body.things
@@ -1194,6 +1239,7 @@ let leave_decoy t n body =
           run = 0.;
           walk = Walk.standing at ~angle:0.;
           watch = None;
+          holds = [];
         }
       in
       change
@@ -1247,6 +1293,68 @@ let come_out t n body =
       change t n (fun body ->
           { body with cover = None; doing = None; bound = None; errand = None })
 
+(* Into the water before him, or as near to that as there is room. *)
+let launch t n (body : body) =
+  let packed =
+    People.fold
+      (fun number (its : body) found ->
+        match (its.packed_by, its.man.role) with
+        | Some by, Vehicle vehicle when Int.equal by n -> Some (number, vehicle)
+        | (Some _ | None), _ -> found)
+      t.bodies None
+  in
+  let from = place body in
+  let fits vehicle angle =
+    let reach = girth vehicle in
+    let at = towards from ~angle ~far:(reach +. wide +. 1.) in
+    let afloat angle = Ground.afloat t.ground (towards at ~angle ~far:reach) in
+    if
+      Ground.afloat t.ground at
+      && List.for_all afloat [ 0.; 60.; 120.; 180.; 240.; 300. ]
+      && Ground.clear t.ground ~from at
+    then Some (at, angle)
+    else None
+  in
+  let ahead = Walk.angle body.man.walk in
+  let ways =
+    List.concat_map
+      (fun n ->
+        let turn = 11.25 *. float_of_int n in
+        [ ahead +. turn; ahead -. turn ])
+      (List.init 17 Fun.id)
+  in
+  let found =
+    if Ground.afloat t.ground from && Option.is_none body.rides then
+      Option.bind packed (fun (number, vehicle) ->
+          Option.map
+            (fun (at, angle) -> (number, at, angle))
+            (List.find_map (fits vehicle) ways))
+    else None
+  in
+  match found with
+  | None -> refuse t n
+  | Some (number, at, angle) ->
+      let t =
+        change t number (fun its ->
+            play "INFLAR" 20.
+              {
+                its with
+                man = { its.man with walk = Walk.standing at ~angle };
+                carried = false;
+                packed_by = None;
+                dead = false;
+                burns = None;
+                life = its.full;
+              })
+      in
+      say
+        (change t n (fun body ->
+             let body =
+               standing (swap_things body ~out:dinghy ~into:[]) ~angle
+             in
+             play "LANZABARCA" 9. { body with held = None }))
+        n Voice.Does
+
 (* What is used as soon as it is taken, where he has it: [None], it is held. *)
 let at_once t n (body : body) thing =
   let is it = String.equal thing it && has body it in
@@ -1264,6 +1372,7 @@ let at_once t n (body : body) thing =
       (if Ground.snow t.ground (place body) && Option.is_none body.rides then
          say (hide t n `Snow) n Voice.Does
        else refuse t n)
+  else if is dinghy then Some (launch t n body)
   else if is diving_gear then
     Some
       (if in_water t body && Option.is_none (shelter t body) then
@@ -1364,6 +1473,29 @@ let shoot t n body tool (gun : gun) target_number target =
         (noise (cue t "PISTOLA" from) ~by:n from 600.)
         target_number ~damage:40 Bullet
 
+let is_dinghy body =
+  match body.man.role with
+  | Mission.Vehicle { drive = Rowed; explodes = None; _ } -> true
+  | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+  | Scenery ->
+      false
+
+let can_fold t n (body : body) target =
+  let in_it =
+    People.exists
+      (fun _ (other : body) ->
+        Option.fold other.rides ~none:false ~some:(fun (its, _) ->
+            Int.equal its target)
+        && acts other)
+      t.bodies
+  in
+  match find t target with
+  | Some its ->
+      String.equal body.man.name "LANCHERO"
+      && is_dinghy its && there its && (not in_it)
+      && Option.fold its.folds ~none:true ~some:(fun (_, by) -> by = n)
+  | None -> false
+
 let can_lift body target =
   String.equal body.man.name "COMANDO"
   && Option.is_none body.carries
@@ -1418,7 +1550,10 @@ let use t n ~on ~run =
       | None ->
           if String.equal tool knife && is_soldier target && acts target then
             sent Stab
-          else if String.equal tool hand && can_lift body target then
+          else if
+            String.equal tool hand
+            && (can_lift body target || can_fold t n body on)
+          then
             (* He never runs to a barrel. *)
             answer
               (change t n (fun body ->
@@ -1464,14 +1599,14 @@ let on_errand t n body =
           let wanted =
             match errand with
             | Stab -> acts target
-            | Lift -> can_lift body target
+            | Lift -> can_lift body target || can_fold t n body whom
             | Heal -> wounded target
             | Board -> there target && acts target
             | Enter -> there target
           in
           let reached =
             match (errand, target.man.role) with
-            | Board, Vehicle vehicle ->
+            | (Board | Lift), Vehicle vehicle ->
                 let angle = Walk.angle target.man.walk in
                 off_side vehicle ~at ~angle from <= wide +. 2.
             | Enter, _ -> distance from at <= touching
@@ -1517,6 +1652,15 @@ let on_errand t n body =
                     blow = Some (6, whom);
                   })
           | true, Heal when reached -> heal (change t n stopped) n ~whom
+          | true, Lift when reached && is_dinghy target ->
+              if Option.is_some target.folds then t
+              else
+                let t =
+                  change t n (fun body ->
+                      play "LANZABARCA" 9. { (stopped body) with held = None })
+                in
+                change t whom (fun its ->
+                    { (play "INFLAR2" 20. its) with folds = Some (20, n) })
           | true, Lift when reached && is_decoy target ->
               let t =
                 change t n (fun body ->
@@ -2080,6 +2224,19 @@ let stay_on t n (body : body) =
       change t n (fun body ->
           { body with indoors = Some { stay with spent = stay.spent + 1; out } })
 
+(* Into the knapsack, once it is flat. *)
+let fold_up t n (its : body) =
+  match its.folds with
+  | None -> t
+  | Some (left, by) when left > 1 ->
+      change t n (fun its -> { its with folds = Some (left - 1, by) })
+  | Some (_, by) ->
+      change
+        (change t n (fun its ->
+             { its with folds = None; carried = true; packed_by = Some by }))
+        by
+        (fun body -> swap_things body ~out:dinghy ~into:[ dinghy ])
+
 let with_acting f t n =
   match find t n with
   | Some body when acts body -> f t n body
@@ -2313,6 +2470,9 @@ let tick t =
       t
   in
   let t = each (open_and_shut sights) t in
+  let t =
+    each (fun t n -> Option.fold (find t n) ~none:t ~some:(fold_up t n)) t
+  in
   let t = each (with_acting indoors_on) t in
   let t = each (with_acting stay_on) t in
   let t = turn_guns t in

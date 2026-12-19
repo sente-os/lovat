@@ -47,6 +47,7 @@ let person =
         run = 6.;
         walk = Walk.standing { Formats.Place.x = 0.; y = 0.; z = 0. } ~angle:0.;
         watch = None;
+        holds = [];
       };
     health = 1.;
     alive = true;

@@ -581,6 +581,7 @@ let is_for kind (person : World.person) =
   | "IT_CUCHILLO", Soldier _ -> person.alive
   | "IT_MANO", Soldier _ -> not person.alive
   | "IT_MANO", (Barrel | Decoy) -> true
+  | "IT_MANO", Vehicle { drive = Rowed; explodes = None; _ } -> true
   | "IT_BOTIQUIN", Commando -> person.alive && person.health < 1.
   | ("IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON"), (Soldier _ | Barrel) ->
       person.alive

@@ -32,6 +32,7 @@ names every key; those for several views and saving do nothing yet.
 | climb a wall, with the Green Beret | click on top of it |
 | hide in a house | click its door; then click outside to come out. One who was seen going in is followed |
 | get into the dinghy or the truck | click it; the Marine rows and the Driver drives, faster after a double click |
+| fold the dinghy, and put it out | `H`, then click it; from shallow water, click it in the knapsack |
 | get out of it, or of a house | click his photograph by the knapsack |
 | move the knapsack to the other side | Tab |
 | pause | P |

@@ -57,6 +57,7 @@ type one = {
   run : float;
   walk : Walk.t;
   watch : Watch.t option;
+  holds : one list;
 }
 
 let ours one =
@@ -435,6 +436,7 @@ let thing items ~at =
       run = run_of items;
       walk;
       watch;
+      holds = [];
     }
   in
   match (animation, role) with
@@ -492,12 +494,28 @@ let rec alone = function
   | item :: rest -> item :: alone rest
   | [] -> []
 
-let element ~macro items =
-  match (Script.place items "XYZ", Script.word items "MACRO") with
+let rec element ~macro ?holder items =
+  let at =
+    match holder with Some at -> Some at | None -> Script.place items "XYZ"
+  in
+  let holding ~at = function
+    | [] -> Ok []
+    | (first : one) :: rest ->
+        let* holds =
+          List.fold_left
+            (fun held inner ->
+              let* held = held in
+              let* ones = element ~macro ~holder:at inner in
+              Ok (held @ ones))
+            (Ok []) (lists items "ELEMENTOS")
+        in
+        Ok ({ first with holds } :: rest)
+  in
+  match (at, Script.word items "MACRO") with
   | Some _, Some name when unseen name -> Ok []
   (* Carried by another, or nowhere yet. *)
   | None, _ -> Ok []
-  | Some at, None -> Ok (Option.to_list (thing items ~at))
+  | Some at, None -> holding ~at (Option.to_list (thing (alone items) ~at))
   | Some at, Some name -> (
       match macro name with
       | None -> Error (No_macro name)
@@ -520,7 +538,11 @@ let element ~macro items =
                       ~at)
               (Option.value (Script.list common "ELEMENTOS") ~default:[])
           in
-          Ok (Option.to_list (thing (items @ alone common) ~at) @ within))
+          let* ones =
+            holding ~at
+              (Option.to_list (thing (alone items @ alone common) ~at))
+          in
+          Ok (ones @ within))
 
 (* One that never stops takes nobody prisoner: it shoots. *)
 let patrol_temper items ~corporal =
@@ -572,6 +594,7 @@ let patrol items =
                     };
                 gait = Walking;
                 run = run_of items;
+                holds = [];
                 watch =
                   Some
                     (Watch.make

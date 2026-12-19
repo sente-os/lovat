@@ -118,6 +118,12 @@ let macro = function
         {|.VARIABLES [ GGrafico.GUNNER ] .GRAPH [ .ANIM GUN ]
 .ELEMENTOS [ [ .CLASS BICHO .GRAPH [ .ANIM $Grafico ]
   .ACCIONES [ [ acMetrallero [ ] ] ] ] ]|}
+  | "TOY" ->
+      Some
+        {|.TIP 1TOY .VOLCOLISION [ CILINDRO [ .R 25 .H 5 ] ]
+.GRAPH [ .ANIM BOAT ] .ACCIONES [ [ acVehDescubierto [ ] ]
+  [ acPilotaje [ .TIPOVEH BALSA .ATROPELLA 0
+    .INFO [ [ .ENTRADA [ 15 -5 0 ] .ANGULOSALIDA 30 ] ] ] ] ]|}
   | _ -> None
 
 let test_mission () =
@@ -173,6 +179,31 @@ let test_mission () =
              | Decoy | Scenery ->
                  None)
            ones);
+      Alcotest.(check bool)
+        "a boat is in his knapsack" true
+        (match
+           List.concat_map (fun (one : Play.Mission.one) -> one.holds) ones
+         with
+        | [
+         {
+           role =
+             Vehicle
+               {
+                 drive = Rowed;
+                 speed = 5.;
+                 fast = 10.;
+                 outline = Round 25.;
+                 covered = false;
+                 crushes = None;
+                 explodes = None;
+                 seats = [ { ahead = 15.; aside = -5.; out = 30. } ];
+                 called = "1TOY";
+               };
+           _;
+         };
+        ] ->
+            true
+        | _ -> false);
       let after ticks =
         List.map
           (fun (one : Play.Mission.one) ->
@@ -191,6 +222,49 @@ let test_mission () =
         "the way they face"
         [ 0.; 0.; 135.; 30.; 45.; 45. ]
         (List.map (fun (one : Play.Mission.one) -> Walk.angle one.walk) ones)
+
+(* As the original's trucks are. *)
+let test_truck () =
+  let script =
+    {|.FASE0000 [ .PATRULLAS [ ] .ELEMENTOS [
+    [ .CLASS BICHO .TOKEN A .XYZ [ 1 2 3 ] .TIP 0CAM .GRAPH [ .ANIM CAR ]
+      .VOLCOLISION [ POLY [ .H 41
+        .VERT [ [ 70 30 ] [ -90 30 ] [ -90 -30 ] [ 70 -30 ] ] ] ]
+      .ORGANOS [ .MOTOR [ MotorAuto [ .VELMAX 5 .ANGREV 100 ] ] ]
+      .ACCIONES [
+        [ acExplotaVeh [ .RADIO 200 .DANO 180 .TIEMPO 190
+          .IMPACTOS [ .ATROPELLO 1 .DISPARO 20 ] ] ]
+        [ acPilotaje [ .TIPOVEH TIERRA .FUERZA 150 .NORMALVEL 6 ] ] ] ] ] ]|}
+  in
+  match Play.Mission.of_string ~macro script with
+  | Ok
+      {
+        ones =
+          [
+            {
+              role =
+                Vehicle
+                  {
+                    drive = Driven { reverses = 100. };
+                    speed = 6.;
+                    fast = 10.;
+                    outline = Box { ahead = 70.; behind = 90.; aside = 30. };
+                    covered = true;
+                    crushes = Some 150;
+                    explodes =
+                      Some
+                        { shots = 20; burning = 190; reach = 200.; harm = 180 };
+                    seats = [];
+                    called = "0CAM";
+                  };
+              _;
+            };
+          ];
+        _;
+      } ->
+      ()
+  | Ok _ -> Alcotest.fail "not what the script says"
+  | Error error -> Alcotest.fail (Play.Mission.error_to_string error)
 
 (* As the original's houses are: what is the same of all in a macro. *)
 let test_houses () =
@@ -265,7 +339,7 @@ let test_plain () =
 
 let test_bad_mission () =
   (match Play.Mission.of_string ~macro:(fun _ -> None) mission with
-  | Error (No_macro name) -> Alcotest.(check string) "its name" "GUARD" name
+  | Error (No_macro name) -> Alcotest.(check string) "its name" "TOY" name
   | Error (Bad_script _ | Not_a_mission) | Ok _ ->
       Alcotest.fail "a missing macro was passed over");
   match Play.Mission.of_string ~macro "" with
@@ -399,6 +473,7 @@ let commando at =
     gait = Walking;
     run = 6.;
     watch = None;
+    holds = [];
     walk = Walk.standing at ~angle:0.;
   }
 
@@ -654,6 +729,7 @@ let () =
         [
           case "who is where" test_mission;
           case "its houses" test_houses;
+          case "a truck" test_truck;
           case "where it says nothing" test_plain;
           case "damaged" test_bad_mission;
         ] );

@@ -172,6 +172,13 @@ its places, the first the driver's.
 **The dinghy** turns at 9.5 degrees a tick at most. Each of its sides is rowed at
 5 at most, so it is no faster after a double click.
 
+- The Marine folds an empty one with his hand, `INFLAR2` for 20 ticks, and has
+  it in his knapsack then, as `IT_BALSA`.
+- From there he puts it on the water before him, or as near to that as it has
+  room, `INFLAR` for 20. He has to stand in water.
+- Whatever hits an empty one punctures it, `PINCHAR`. Nobody gets into it then,
+  but folded and put out again it is whole.
+
 **The truck** turns a degree a tick for each unit of its speed, 10 at most.
 
 - Asked to turn by more it goes slower. That this is in proportion is a guess.
@@ -426,7 +433,8 @@ prisoner is among them, and patrols that should still be indoors may be.
 
 ## Not in the engine yet
 
-Of the first mission: nothing known is missing but what is below.
+Of the dinghy: that soldiers shoot an empty one, and that a punctured one sinks
+on deep water.
 
 Of houses: the soldiers who come out of a barracks, prisons, the door's own
 picture where a map has one.

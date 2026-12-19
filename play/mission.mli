@@ -76,6 +76,7 @@ type one = {
   run : float;  (** how fast one runs *)
   walk : Walk.t;
   watch : Watch.t option;  (** the eyes of one who looks for commandos *)
+  holds : one list;  (** what he has with him, or who is in it *)
 }
 
 val ours : one -> bool

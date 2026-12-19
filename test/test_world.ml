@@ -22,6 +22,7 @@ let one ?(name = "") ?(angle = 0.) ?watch role x y =
     run = 6.;
     walk = Walk.standing (place x y) ~angle;
     watch;
+    holds = [];
   }
 
 let green_beret = one ~name:"COMANDO" Commando
@@ -268,6 +269,12 @@ let river =
     (List.init 12 (fun n ->
          if n mod 4 = 1 || n mod 4 = 2 then ("0 0 0", 3, 384) else field))
 
+(* The same, where one can stand in the water. *)
+let shallows =
+  ground
+    (List.init 12 (fun n ->
+         if n mod 4 = 1 || n mod 4 = 2 then ("0 0 0", 1, 384) else field))
+
 let aboard world number =
   match person world number with Some { aboard; _ } -> aboard | None -> false
 
@@ -460,6 +467,43 @@ let test_prints () =
     (soldier_then wide_field);
   Alcotest.check way "in snow he finds who left them" (104., Some 0)
     (soldier_then white)
+
+let test_fold () =
+  let things world number =
+    match person world number with Some { things; _ } -> things | None -> []
+  in
+  let folded ?(by = 1) began =
+    let held = World.after 5. (World.take began by (Some "IT_MANO")) in
+    World.after 150. (World.use held by ~on:2 ~run:false)
+  in
+  let began =
+    world ~ground:river
+      ~things:[ ("COMANDO", [ "IT_MANO" ]); ("LANCHERO", [ "IT_MANO" ]) ]
+      [ green_beret 60. 50.; marine 60. 150.; dinghy 135. 150. ]
+  in
+  let in_hand = folded began in
+  Alcotest.(check bool) "it is gone" true (Option.is_none (person in_hand 2));
+  Alcotest.(check (list string))
+    "into his knapsack" [ "IT_BALSA"; "IT_MANO" ] (things in_hand 1);
+  Alcotest.(check bool)
+    "the marine's alone" true
+    (Option.is_some (person (folded ~by:0 began) 2));
+  let launched world = World.after 30. (World.take world 1 (Some "IT_BALSA")) in
+  Alcotest.(check bool)
+    "not on land" true
+    (Option.is_none (person (launched in_hand) 2));
+  (* He begins with one, in the water. *)
+  let carrier = { (marine 150. 150.) with holds = [ dinghy 0. 0. ] } in
+  let afloat =
+    launched
+      (world ~ground:shallows
+         ~things:[ ("LANCHERO", [ "IT_BALSA" ]) ]
+         [ green_beret 60. 50.; carrier ])
+  in
+  Alcotest.check near "before him" 191. (at afloat 2).x;
+  Alcotest.(check (list string)) "and not in it" [] (things afloat 1);
+  let in_it = World.after 60. (World.embark afloat 1 ~vehicle:2 ~run:false) in
+  Alcotest.(check bool) "he gets in" true (aboard in_it 1)
 
 (* What burns, and what is left of it. *)
 let test_fire () =
@@ -895,6 +939,7 @@ let () =
           case "drive a truck" test_truck;
           case "run people over" test_run_over;
           case "wreck it" test_wreck;
+          case "fold the dinghy" test_fold;
           case "leave prints" test_prints;
           case "leave fires" test_fire;
           case "hide in a house" test_house;
