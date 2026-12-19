@@ -32,20 +32,33 @@ window/   SDL2, in C: a window that shows a picture, and its input
 sound/    SDL2, in C: sounds, several at once
 bin/      the program: game.ml is the mission, desk.ml the screen's pictures and
           words, screen.ml what the mouse and the keys do on it
-page/     what Games shows of it before it is installed: its details and pictures
-package/  its Haiku package's recipe, which sente-os/packages builds, and that of
-          the SDL2 it is linked with, the same as Games'
 docs/     rules.md: how the original behaves, in words
 test/     tests, on files they make themselves
 ```
 
+Its Haiku package is made in Games, as its other engines' are, from a release
+here: its recipe and the page Games shows of it are in `sente-os/games`, in
+`package/ports/lovat/`, and the SDL2 it is linked with is the one there. CI here
+builds it on Linux alone.
+
+## A release
+
+1. Here: its entry in `CHANGES.md`, merged, then a release of that commit,
+   tagged with the version alone, with the entry as its notes:
+   `gh release create 0.2.0 --target main --title 0.2.0 --notes-file <entry>`.
+2. In Games: the version and the archive's SHA-256 in
+   `package/ports/lovat/`, its `build.sh`, `source` and `Lovat.rdef`, merged, then
+   *Release a port* with `lovat`, which publishes it.
+
+A change to the package alone, such as to SDL2, is the second step alone, with
+the next `REVISION`.
+
 ## Rules
 
 - Nothing of the game's is in the engine, its tests or its package: no file,
-  picture, sound or text of it. A test makes the bytes it reads. Only `page/`
-  shows the game, with its cover and pictures of it being played, as the page
-  of every game in Games does, and the README's two pictures in `docs/`, which
-  this engine drew.
+  picture, sound or text of it. A test makes the bytes it reads. Only the
+  README's two pictures in `docs/`, which this engine drew, show the game, and
+  its page in Games, as every game's does.
 - The original's program is studied apart from this code: what is learnt is
   written in words, in `docs/rules.md`, and the engine is written from them.
   Neither its machine code nor a decompiler's output is copied or translated
