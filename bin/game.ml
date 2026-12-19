@@ -606,9 +606,36 @@ let lead_within t ~left ~top ~right ~bottom =
   let number (person : World.person) = person.number in
   leading t (Led.of_list (List.map number (List.filter within (ours t))))
 
+(* What has no picture of its own, or too small a one, has a place for a click
+   on it: its script's, or about as big as a man, or all the ladder. *)
+let place_to_click t (person : World.person) =
+  let at_x, at_y = Formats.Place.on_map (place person) in
+  let round (left, top, width, height) =
+    (at_x + left, at_y + top, at_x + left + width, at_y + top + height)
+  in
+  match (person.one.role, person.one.picked) with
+  | Device { does = Ladder { bottom; top; hangs = _ }; _ }, _ ->
+      let bottom_x, bottom_y = Formats.Place.on_map bottom in
+      let top_x, top_y = Formats.Place.on_map top in
+      Some
+        ( Int.min bottom_x top_x - 14,
+          top_y - 10,
+          Int.max bottom_x top_x + 14,
+          bottom_y + 8 )
+  | Device _, Some box -> Some (round box)
+  | Device { slide = Some _; _ }, None -> edges t person
+  | Device _, None -> (
+      match edges t person with
+      | Some edges -> Some edges
+      | None -> Some (round (-15, -40, 30, 50)))
+  | ( ( Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
+      | Thing _ | Dog _ | Wagon _ | Scenery ),
+      (Some _ | None) ) ->
+      edges t person
+
 let under t people ~x ~y =
   let holds person =
-    match edges t person with
+    match place_to_click t person with
     | Some (left, top, right, bottom) ->
         left <= x && x < right && top <= y && y < bottom
     | None -> false
@@ -663,6 +690,8 @@ type aim =
   | Take_from of int
   | Vehicle_at of int
   | House_at of int
+  | Works_at of int  (** a switch, a gate, a ladder *)
+  | Fire_at of Formats.Place.t  (** with the gun of what he is in *)
   | Ground_there
   | Nothing
 
@@ -690,7 +719,7 @@ let is_gun = function
   | "IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON" | "IT_MIRILLA" -> true
   | _ -> false
 
-let aim t ~x ~y =
+let aim t ~too ~x ~y =
   let people = World.people t.world in
   let first keep =
     match under t (List.filter keep people) ~x ~y with
@@ -698,16 +727,16 @@ let aim t ~x ~y =
     | [] -> None
   in
   let chosen = tool t and men = led t in
+  (* At one's feet, or on the ground. *)
+  let spot () =
+    match under t people ~x ~y with
+    | person :: _ -> Some (place person)
+    | [] -> (
+        match Ground.shown_at (World.ground t.world) ~x ~y with
+        | at :: _ -> Some at
+        | [] -> Ground.water_at (World.ground t.world) ~x ~y)
+  in
   let throw () =
-    (* At a man's feet, or on the ground. *)
-    let at =
-      match under t people ~x ~y with
-      | person :: _ -> Some (place person)
-      | [] -> (
-          match Ground.shown_at (World.ground t.world) ~x ~y with
-          | at :: _ -> Some at
-          | [] -> Ground.water_at (World.ground t.world) ~x ~y)
-    in
     Option.map
       (fun at ->
         let gets_there (man : World.person) =
@@ -716,7 +745,7 @@ let aim t ~x ~y =
           | Some `No | None -> false
         in
         Throw_to { at; reached = List.exists gets_there men })
-      at
+      (spot ())
   in
   let from () =
     Option.map
@@ -774,12 +803,35 @@ let aim t ~x ~y =
       Option.bind (house_at t ~x ~y) (fun (number, hides) ->
           if hides then Some (House_at number) else None)
   in
+  let works () =
+    let one_can (target : World.person) =
+      List.exists
+        (fun (man : World.person) ->
+          World.can_work t.world man.number ~on:target.number)
+        men
+    in
+    Option.map (fun number -> Works_at number) (first one_can)
+  in
+  (* What can go somewhere shoots only when it is told to. *)
+  let shoots =
+    List.exists
+      (fun (man : World.person) ->
+        match World.has_gun t.world man.number with
+        | Some `Stands -> true
+        | Some `Goes -> too
+        | None -> false)
+      men
+  in
   let found =
     match chosen with
     | Some "IT_GRANADA" -> throw ()
+    | (Some _ | None) when shoots -> (
+        match man () with
+        | Some man when not too -> Some man
+        | Some _ | None -> Option.map (fun at -> Fire_at at) (spot ()))
     | Some _ | None ->
-        target |> otherwise man |> otherwise from |> otherwise vehicle
-        |> otherwise house
+        target |> otherwise man |> otherwise from |> otherwise works
+        |> otherwise vehicle |> otherwise house
   in
   match found with
   | Some aim -> aim
@@ -808,7 +860,7 @@ let followed t =
 (* {2 A click} *)
 
 let act t ~x ~y ~double ~too =
-  match aim t ~x ~y with
+  match aim t ~too ~x ~y with
   (* The first click of a double one has chosen him already. *)
   | Man (_ : int) when double -> t
   | Man number -> choose t ~too number
@@ -822,6 +874,8 @@ let act t ~x ~y ~double ~too =
       order (fun world n -> World.embark world n ~vehicle ~run:double) t
   | House_at house ->
       order (fun world n -> World.enter world n ~house ~run:double) t
+  | Works_at on -> order (fun world n -> World.work world n ~on ~run:double) t
+  | Fire_at at -> order (fun world n -> World.fire world n ~at) t
   | Nothing -> t
   | Ground_there ->
       let ground = World.ground t.world in
@@ -877,7 +931,8 @@ let name_of t (person : World.person) =
         | None, Rounds { weapon = "IT_METRALLETA"; _ } -> Some "MGN0"
         | None, Rounds { weapon = "IT_GRANADA"; _ } -> Some "GRN0"
         | None, Rounds _ -> Some "BULL")
-    | (Scenery | Station _ | House _ | Dog _ | Device _ | Wagon _), _ -> None
+    | (Scenery | Station _ | House _ | Dog _ | Device _ | Wagon _), _ ->
+        person.one.tip
   in
   Option.bind key (Desk.text t.desk)
 
@@ -940,22 +995,23 @@ let eye t ~x ~y =
 
 (* The sight is green, and red on what it would hit. *)
 let aiming t ~x ~y =
+  let aimed = aim t ~too:false ~x ~y in
   let picture =
-    match (tool t, aim t ~x ~y) with
+    match (tool t, aimed) with
     | (Some _ | None), Man _ | None, _ -> None
     | Some kind, Target { reached = true; _ } when is_gun kind ->
         Some "C_MIRA2.RLE"
     | Some kind, Target { reached = false; _ } when is_gun kind ->
         Some "C_NMIRA2.RLE"
     | ( Some kind,
-        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Ground_there
-        | Target _ | Throw_to _ ) )
+        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
+        | Fire_at _ | Ground_there | Target _ | Throw_to _ ) )
       when is_gun kind ->
         Some "C_MIRA1.RLE"
     | Some "IT_CUCHILLO", Target _ -> Some "C_FACA.RLE"
     | ( Some "IT_CUCHILLO",
-        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Ground_there
-        | Throw_to _ ) ) ->
+        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
+        | Fire_at _ | Ground_there | Throw_to _ ) ) ->
         Some "C_NFACA.RLE"
     | Some "IT_BOTIQUIN", _ -> Some "C_MEDIC.RLE"
     | Some "IT_GRANADA", Throw_to { reached = true; _ } -> Some "C_GRANA.RLE"
@@ -968,12 +1024,12 @@ let aiming t ~x ~y =
     | Some "IT_INSIGNIA", _ -> Some "C_GORRA1.RLE"
     | Some "IT_MANO", Target _ -> Some "C_MANO1.RLE"
     | ( Some "IT_MANO",
-        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Ground_there
-        | Throw_to _ ) ) ->
+        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
+        | Fire_at _ | Ground_there | Throw_to _ ) ) ->
         Some "C_NMANO.RLE"
     | ( Some _,
-        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Ground_there
-        | Target _ | Throw_to _ ) ) ->
+        ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
+        | Fire_at _ | Ground_there | Target _ | Throw_to _ ) ) ->
         None
   in
   match Option.bind picture (named t ~middle:true) with
@@ -982,8 +1038,9 @@ let aiming t ~x ~y =
       let aboard =
         List.exists (fun (person : World.person) -> person.aboard) (led t)
       in
-      match aim t ~x ~y with
-      | Take_from _ | Vehicle_at _ | House_at _ ->
+      match aimed with
+      | Fire_at _ -> named t ~middle:true "C_MIRA1.RLE"
+      | Take_from _ | Vehicle_at _ | House_at _ | Works_at _ ->
           named t ~middle:true "C_USAR1.RLE"
       | Ground_there ->
           named t ~middle:false

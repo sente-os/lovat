@@ -522,6 +522,8 @@ let commando at =
     duty = Play.Mission.at_large;
     captive = false;
     job = None;
+    tip = None;
+    picked = None;
     walk = Walk.standing at ~angle:0.;
   }
 

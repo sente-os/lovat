@@ -68,6 +68,8 @@ let building (first : Volumes.volume) volumes ~name ~strong ~ruin =
     duty = Mission.at_large;
     captive = false;
     job = None;
+    tip = None;
+    picked = None;
   }
 
 let add (map : Volumes.t) (mission : Mission.t) =

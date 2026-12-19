@@ -20,6 +20,13 @@ let rings = 400
 
 (* {1 Worked by a man} *)
 
+let is_jail (body : State.body) =
+  match body.man.role with
+  | Mission.House { jail; _ } -> jail
+  | Device _ | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | Decoy
+  | Thing _ | Dog _ | Wagon _ | Scenery ->
+      false
+
 let can_work (body : State.body) (target : State.body) =
   State.there target
   && Option.is_none body.carries
@@ -32,8 +39,9 @@ let can_work (body : State.body) (target : State.body) =
   | Some (Gate { opens = None; _ }) -> true
   | Some (Gate { opens = Some _; _ })
   | Some (Crossing _ | Bridge _ | Petrol _ | Hollow _ | Mine | Relay _ | Panel)
-  | None ->
+    ->
       false
+  | None -> is_jail target
 
 let throw_switch (t : State.t) n (its : State.body) =
   let t = State.cue t "SWITCH" (State.place its) in
@@ -131,6 +139,19 @@ let work (t : State.t) n ~on =
             (* He lets it down from above. *)
             State.change t on (fun its -> { its with on = true })
           else Harm.refuse t n
+      | None when is_jail its ->
+          let inside (body : State.body) =
+            Option.fold body.indoors ~none:false
+              ~some:(fun (stay : State.stay) -> Int.equal stay.house on)
+          in
+          let freed =
+            List.filter_map
+              (fun (n, body) ->
+                if body.State.captive && inside body then Some n else None)
+              (People.bindings t.bodies)
+          in
+          Doors.order_out (free t inside) freed ~run:false
+            (Doors.doorsteps t its)
       | Some
           (Crossing _ | Bridge _ | Petrol _ | Hollow _ | Mine | Relay _ | Panel)
       | None ->

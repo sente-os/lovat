@@ -54,6 +54,8 @@ let person =
         duty = Play.Mission.at_large;
         captive = false;
         job = None;
+        tip = None;
+        picked = None;
       };
     health = 1.;
     alive = true;

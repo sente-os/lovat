@@ -153,6 +153,8 @@ type one = {
   duty : duty;
   captive : bool;
   job : job option;
+  tip : string option;
+  picked : (int * int * int * int) option;
 }
 
 let ours_by = function
@@ -536,13 +538,18 @@ let vehicle items =
                   | Some _ | None -> None))
             (drive items ~kind))
 
-let house items fields =
-  let number name = Option.value (Script.number fields name) ~default:0. in
-  let box =
+(* Where a click is on it, as its script has it. *)
+let picked items =
+  match
     List.filter_map
       (function Script.Word word -> int_of_string_opt word | List _ -> None)
       (Option.value (Script.list items "BOXSELECCIONREL") ~default:[])
-  in
+  with
+  | [ left; top; width; height ] -> Some (left, top, width, height)
+  | _ -> None
+
+let house items fields =
+  let number name = Option.value (Script.number fields name) ~default:0. in
   House
     {
       hides = number "CARCEL" <= 0. && number "NUMREGENSOLDIERS" <= 0.;
@@ -552,10 +559,7 @@ let house items fields =
         Option.map String.uppercase_ascii
           (Option.bind (action items "ACCASALOGICA") (fun fields ->
                Script.word fields "TOKENCASA"));
-      box =
-        (match box with
-        | [ left; top; width; height ] -> (left, top, width, height)
-        | _ -> (-15, -55, 31, 50));
+      box = Option.value (picked items) ~default:(-15, -55, 31, 50);
     }
 
 let weapons =
@@ -885,6 +889,8 @@ let thing ?holder items ~at =
       duty = duty items ~holder ~ways;
       captive = ours_by role && is_captive items;
       job;
+      tip = Option.map String.uppercase_ascii (Script.word items "TIP");
+      picked = picked items;
     }
   in
   match (animation, role) with
@@ -1124,6 +1130,8 @@ let patrol items =
                 skills = [];
                 captive = false;
                 job = None;
+                tip = None;
+                picked = None;
                 duty =
                   {
                     inside = home;

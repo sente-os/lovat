@@ -37,6 +37,8 @@ let one ?(name = "") ?(angle = 0.) ?watch role x y =
     duty = Mission.at_large;
     captive = false;
     job = None;
+    tip = None;
+    picked = None;
   }
 
 let green_beret = one ~name:"COMANDO" Commando

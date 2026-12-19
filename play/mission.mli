@@ -195,6 +195,9 @@ type one = {
   duty : duty;
   captive : bool;  (** to be freed before the player can lead him *)
   job : job option;
+  tip : string option;  (** the key of its name, as [1OIL] *)
+  picked : (int * int * int * int) option;
+      (** where a click is on it, as a house's [box] *)
 }
 
 val ours : one -> bool

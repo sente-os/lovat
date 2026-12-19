@@ -103,6 +103,8 @@ let leave_decoy (t : State.t) n (body : State.body) =
           duty = Mission.at_large;
           captive = false;
           job = None;
+          tip = None;
+          picked = None;
         }
       in
       State.change
