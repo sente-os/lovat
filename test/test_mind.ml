@@ -170,6 +170,26 @@ let test_patrol () =
 
 (* He goes 50 on from it, or only looks that way; a newer one draws him on, and a
    sound more than either. *)
+let test_decoys () =
+  let there =
+    { quiet with heard = Some (place 80. 0.); decoy = true; way = `There }
+  in
+  let shoots temper =
+    let _, did = lives 2000 there (Mind.make temper ~leaves:true) in
+    List.filter_map
+      (function n, Mind.Shoot_decoy _ -> Some n | _, _ -> None)
+      did
+  in
+  Alcotest.(check int)
+    "one alone never shoots it" 0
+    (List.length (shoots (Nervous 50)));
+  match shoots (Patient { moves = 100; approaches = false }) with
+  | first :: _ ->
+      Alcotest.(check bool)
+        "a patrol does once it has stared twice" true
+        (first > 800 && first < 900)
+  | [] -> Alcotest.fail "never shot"
+
 let test_prints () =
   let at x = { quiet with print = Some (place x 0., 0.); way = `Going } in
   let walks (_, did) =
@@ -207,6 +227,7 @@ let () =
       ( "a lone soldier",
         [
           case "a gunner" test_at_sight;
+          case "decoys" test_decoys;
           case "holds one who stands still" test_still;
           case "shoots one who walks" test_walking;
           case "shoots at once" test_at_once;

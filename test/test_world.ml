@@ -906,7 +906,35 @@ let test_decoy () =
   in
   Alcotest.(check (list string))
     "his again" [ "IT_MANO"; decoy ] (things taken 0);
-  Alcotest.(check bool) "off the ground" true (Option.is_none (person taken 2))
+  Alcotest.(check bool) "off the ground" true (Option.is_none (person taken 2));
+  let patrols =
+    {
+      blind with
+      role =
+        Soldier
+          {
+            temper = Patient { moves = 100; approaches = false };
+            leaves = true;
+            weapon = Rifle;
+            patrol = Some "PATRULLA";
+          };
+    }
+  in
+  let heard =
+    world
+      ~things:[ ("COMANDO", [ "IT_MANO"; decoy ]) ]
+      [ green_beret 50. 50.; patrols ]
+    |> use decoy |> World.after 30. |> use off
+  in
+  let twice = World.after 800. heard in
+  Alcotest.(check bool)
+    "a patrol is fooled twice" true
+    (Option.is_some (person twice 2));
+  let shot = World.after 400. twice in
+  Alcotest.(check bool)
+    "and then shoots it" true
+    (Option.is_none (person shot 2));
+  Alcotest.(check (list string)) "with its switch" [ "IT_MANO" ] (things shot 0)
 
 (* So far off that the bullets of a burst come down further apart than a man is
    wide: only chance brings one to him. *)

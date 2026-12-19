@@ -80,11 +80,35 @@ let fire (t : State.t) n ~at:target =
       | Nothing -> t)
   | _, _ -> t
 
+(* It is gone then, and its switch with it. *)
+let shoot_decoy (t : State.t) n (body : State.body) at =
+  let is (its : State.body) =
+    State.is_decoy its && State.there its
+    && State.distance (State.place its) at <= State.touching
+  in
+  if not (People.exists (fun _ its -> is its) t.bodies) then t
+  else
+    let from = State.place body in
+    let t = State.change t n (State.play "DISPARAR" 6.) in
+    let t = State.noise (State.cue t "FUSIL" from) ~by:n from 400. in
+    let without out body = Kit.swap_things body ~out ~into:[] in
+    {
+      t with
+      bodies =
+        People.map
+          (fun (its : State.body) ->
+            if is its then { its with gone = true; sounds = false }
+            else if State.is_ours its then
+              without Kit.decoy_on (without Kit.decoy_off its)
+            else its)
+          t.bodies;
+    }
+
 let act n (t : State.t) (act : Mind.act) =
   match (act, State.find t n) with
   | _, None -> t
   (* In a vehicle he does nothing but shoot. *)
-  | ( (Stop | Face _ | Run_to _ | Walk_to _ | Resume | Shout _),
+  | ( (Stop | Face _ | Run_to _ | Walk_to _ | Resume | Shout _ | Shoot_decoy _),
       Some { rides = Some _; _ } ) ->
       t
   | Stop, Some _ ->
@@ -112,6 +136,7 @@ let act n (t : State.t) (act : Mind.act) =
   | Shout shout, Some body ->
       submit (shouted t n (State.place body) shout) body shout
   | Fire_at target, Some _ -> fire t n ~at:target
+  | Shoot_decoy at, Some body -> shoot_decoy t n body at
 
 let patrol (body : State.body) =
   match body.man.role with

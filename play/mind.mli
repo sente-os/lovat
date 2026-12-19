@@ -42,6 +42,7 @@ type act =
   | Resume  (** back to where he left his round, and on with it *)
   | Shout of shout
   | Fire_at of int
+  | Shoot_decoy of Formats.Place.t  (** the player's decoy that is there *)
 
 type t
 

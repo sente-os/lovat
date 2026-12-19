@@ -172,7 +172,7 @@ gives him more.
 
 - The decoy is put down beside him, and turned on and off from anywhere. While
   on, it is heard in every tick. Who comes to it stares at it for 400 ticks.
-  A patrol shoots it the third time; the engine doesn't have that yet.
+  A patrol shoots it the third time, and its switch is gone with it.
 - The Green Beret buries himself on ground of kind 2 alone, in 60 ticks. The
   Marine dives where all of him is over water, in 40. Then neither is seen.
 - One who is seen at it is not hidden. That is the manual's word; that he is

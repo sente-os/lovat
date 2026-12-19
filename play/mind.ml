@@ -28,6 +28,7 @@ type act =
   | Resume
   | Shout of shout
   | Fire_at of int
+  | Shoot_decoy of Place.t
 
 (* What drew him: a weaker thing never takes him from a stronger. *)
 type lure = Print | Body | Sound | Decoy | Enemy
@@ -52,11 +53,20 @@ type t = {
   nerve : int;
   deaf : int;  (** for how long he heeds no other sound *)
   wary : bool;  (** he has found a dead comrade *)
+  lured : int;  (** how often he has come to a decoy *)
   phase : phase;
 }
 
 let make temper ~leaves =
-  { temper; leaves; nerve = 0; deaf = 0; wary = false; phase = On_round }
+  {
+    temper;
+    leaves;
+    nerve = 0;
+    deaf = 0;
+    wary = false;
+    lured = 0;
+    phase = On_round;
+  }
 
 let calm t =
   match t.phase with
@@ -86,6 +96,7 @@ let side = 30
 let stare = 100
 let deafness = 15
 let beyond_print = 50.
+let fooled = 2
 
 (* For how long one beside a decoy stares at it. *)
 let puzzled = 400
@@ -224,6 +235,9 @@ let follows_print t (at, angle) =
     ( { t with phase = Looking { lure = Print; left = 125; next = [] } },
       [ Stop; Face angle ] )
 
+let patrols t =
+  match t.temper with Patient _ -> true | Nervous _ | At_sight _ -> false
+
 (* With nobody in sight. *)
 let look_about t senses =
   match (senses.heard, senses.body, senses.print) with
@@ -248,10 +262,19 @@ let look_about t senses =
           | `Going -> (t, [])
           | `There -> (
               match lure with
+              | Decoy when patrols t && t.lured >= fooled ->
+                  ( { t with lured = 0; phase = Returning },
+                    [
+                      Stop;
+                      Face (towards senses.at place);
+                      Shoot_decoy place;
+                      Resume;
+                    ] )
               (* Nothing else that he hears is of interest meanwhile. *)
               | Decoy ->
                   ( {
                       t with
+                      lured = t.lured + 1;
                       deaf = puzzled;
                       phase = Looking { lure; left = puzzled; next = [] };
                     },
@@ -381,5 +404,6 @@ let parts =
     part "nerve" Form.int (fun t -> t.nerve) (fun nerve t -> { t with nerve });
     part "deaf" Form.int (fun t -> t.deaf) (fun deaf t -> { t with deaf });
     part "wary" Form.bool (fun t -> t.wary) (fun wary t -> { t with wary });
+    part "lured" Form.int (fun t -> t.lured) (fun lured t -> { t with lured });
     part "phase" phase_form (fun t -> t.phase) (fun phase t -> { t with phase });
   ]
