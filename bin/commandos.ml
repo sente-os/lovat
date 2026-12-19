@@ -13,7 +13,7 @@ let sizes game =
 
 (* Plays until the window is closed, or for [frames] frames, over the map and
    back, and says how fast they were. *)
-let play game speaker ~frames =
+let play game speaker ~zoom ~frames =
   let sdl result = Result.map_error Window.error_to_string result in
   let largest, size = sizes game in
   let* window = sdl (Window.open_ ~title:"Commandos" ~smallest ~largest size) in
@@ -44,7 +44,7 @@ let play game speaker ~frames =
       let canvas = Screen.draw screen in
       let x, y = Screen.middle screen in
       Speaker.play speaker (Screen.cues screen) ~x ~y
-        ~width:(Canvas.width canvas);
+        ~width:(Screen.across screen);
       let* () =
         sdl
           (Window.show window (Canvas.pixels canvas)
@@ -56,7 +56,8 @@ let play game speaker ~frames =
     ~finally:(fun () -> Window.close window)
     (fun () ->
       let briefed = Option.is_some frames in
-      frame (Screen.make game ~briefed size) ~count:0 ~last:began ~slowest:0.)
+      let screen = Screen.zoomed (Screen.make game ~briefed size) zoom in
+      frame screen ~count:0 ~last:began ~slowest:0.)
 
 let save game path =
   let canvas =
@@ -72,7 +73,7 @@ let save game path =
 
 let usage =
   "commandos <the game's folder> [--mission N] [--after SECONDS] [--view N] \
-   [--lead N] [--picture FILE.ppm | --frames N]"
+   [--lead N] [--zoom SCALE] [--picture FILE.ppm | --frames N]"
 
 let () =
   let folder = ref None in
@@ -82,6 +83,7 @@ let () =
   let frames = ref None in
   let view_of = ref None in
   let lead = ref 0 in
+  let zoom = ref 1. in
   Arg.parse
     [
       ("--mission", Arg.Set_int mission, "N the mission's number, from 0");
@@ -95,6 +97,7 @@ let () =
         Arg.Int (fun n -> view_of := Some n),
         "N show what guard N sees, counted from 1" );
       ("--lead", Arg.Set_int lead, "N begin with the commando of key N chosen");
+      ("--zoom", Arg.Set_float zoom, "SCALE begin with the map that large");
       ( "--frames",
         Arg.Int (fun n -> frames := Some n),
         "N scroll by itself for N frames, and say how fast they were" );
@@ -115,7 +118,7 @@ let () =
             let speaker = Speaker.open_ archive in
             Fun.protect
               ~finally:(fun () -> Speaker.close speaker)
-              (fun () -> play game speaker ~frames:!frames))
+              (fun () -> play game speaker ~zoom:!zoom ~frames:!frames))
   in
   match outcome with
   | Ok () -> ()

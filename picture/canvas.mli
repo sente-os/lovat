@@ -41,6 +41,12 @@ val paste : t -> from:t -> x:int -> y:int -> unit
 (** [from] whole, its top left corner at [x], [y]. Outside the canvas, nothing.
 *)
 
+val paste_picked :
+  t -> from:t -> x:int -> y:int -> columns:int array -> rows:int array -> unit
+(** As {!paste}, of the picture that has these columns and rows of [from], each
+    as often as it is named: one larger or smaller than it. Those that [from]
+    has not are the nearest it has. *)
+
 val box : t -> left:int -> top:int -> right:int -> bottom:int -> int -> unit
 (** The line round a box, through these pixels. *)
 

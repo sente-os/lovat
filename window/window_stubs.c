@@ -122,7 +122,7 @@ value commandos_window_input(value window) {
   CAMLlocal2(input, text);
   struct window *w = Window_val(window);
   SDL_Event event;
-  SDL_Keymod held = KMOD_NONE;
+  SDL_Keymod held = KMOD_NONE, now;
   int quit = 0, x, y, wide, high, clicks = 0, click_x = 0, click_y = 0;
   char typed[32];
   size_t letters = 0;
@@ -145,11 +145,12 @@ value commandos_window_input(value window) {
   }
   typed[letters] = '\0';
   keys = SDL_GetKeyboardState(NULL);
+  now = SDL_GetModState();
   buttons = SDL_GetMouseState(&x, &y);
   SDL_GetWindowSize(w->window, &wide, &high);
 
   text = caml_copy_string(typed);
-  input = caml_alloc_tuple(18);
+  input = caml_alloc_tuple(23);
   Store_field(input, 0, Val_bool(quit));
   Store_field(input, 1, Val_bool(keys[SDL_SCANCODE_LEFT]));
   Store_field(input, 2, Val_bool(keys[SDL_SCANCODE_RIGHT]));
@@ -170,6 +171,19 @@ value commandos_window_input(value window) {
   Store_field(input, 15, text);
   Store_field(input, 16, Val_int(wide));
   Store_field(input, 17, Val_int(high));
+  /* Not every keyboard has a number pad: the same signs are on the row of
+     digits, the star as Shift+8. */
+  Store_field(input, 18,
+              Val_bool(keys[SDL_SCANCODE_KP_MULTIPLY] ||
+                       (keys[SDL_SCANCODE_8] && (now & KMOD_SHIFT) != 0)));
+  Store_field(input, 19,
+              Val_bool(keys[SDL_SCANCODE_KP_PLUS] ||
+                       keys[SDL_SCANCODE_EQUALS]));
+  Store_field(input, 20,
+              Val_bool(keys[SDL_SCANCODE_KP_MINUS] ||
+                       keys[SDL_SCANCODE_MINUS]));
+  Store_field(input, 21, Val_bool((now & KMOD_SHIFT) != 0));
+  Store_field(input, 22, Val_bool((now & KMOD_CTRL) != 0));
   CAMLreturn(input);
 }
 

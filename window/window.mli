@@ -38,12 +38,18 @@ type key =
   | Tab
   | F1
 
+type zoom = In | Out | Normal
+
 type input = {
   quit : bool;  (** the window was closed *)
   left : bool;  (** held down now, as each is, and the arrow keys alike *)
   right : bool;
   up : bool;
   down : bool;
+  zoom : zoom option;
+      (** plus, minus or star is held down, on the number pad or not *)
+  shift_held : bool;
+  control_held : bool;
   mouse : (int * int) option;
       (** where in the window, while the mouse is over it *)
   click : click option;  (** the left button's last *)

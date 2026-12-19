@@ -309,6 +309,20 @@ map and over the panel; `C_TIERRA` where those who are led would walk,
 **The view begins** at the mission script's own `.XY`, on the map's picture.
 That this is its middle is a guess.
 
+**Zooming.** Plus brings the map nearer and minus further for as long as it is
+held, and star shows it at its own size again.
+
+- A tick adds or takes 0.1 of the map's own size, 0.02 with Control, 0.25
+  with Shift and 0.4 with both; half of that while it is smaller than its own
+  size.
+- It is at most 3.4 times its own size, and never so small that it doesn't
+  fill the screen. What is in the middle stays there.
+- Each pixel of the screen is the one of the map that is under it: nothing is
+  smoothed. What lies over the map, as the bar, keeps its size.
+- The original takes the keys of the number pad. Ours takes those of the row
+  of digits too, as many keyboards have no pad.
+- How fast the view scrolls at another size is a guess: as fast on the screen.
+
 ## How far it is checked
 
 The missions' own starts are a test of the rules on seeing, since a mission
@@ -324,6 +338,6 @@ Of the first mission: hiding in its three houses, the truck, footprints in the
 snow, folding the dinghy, the flames and the crater of an explosion, and what
 the men answer.
 
-Of the screen: zooming, several views at once (F2 to F7), the red mark that
+Of the screen: several views at once (F2 to F7), the red mark that
 Shift-click leaves on the ground and whoever sees it is shown by, a face that
 flashes when the man is hit, and the count of shots and doses left.

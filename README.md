@@ -10,12 +10,13 @@ your men are alive. A shot sets off a barrel of fuel, and the Green Beret can
 carry one.
 
 A mission begins with the Colonel's notes. F1 opens the game's own help, which
-names every key; those for zooming, several views and saving do nothing yet.
+names every key; those for several views and saving do nothing yet.
 
 | To | Do this |
 |---|---|
 | look around | the arrow keys, or the mouse at an edge; or click the notebook at the side, then a place on it |
 | see more of the map | make the window larger |
+| see it from nearer or further | hold + or -, and * for its own size, on the number pad or not; Control makes it slower, Shift faster |
 | read the notes again | click the notebook's folded corner, or Ctrl+B |
 | choose a man | click him or his face, or press his number: 1 the Green Beret, 3 the Marine, 5 the Driver; 0 chooses nobody |
 | choose several | Control-click their faces, or drag round them with the right button |

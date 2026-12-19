@@ -25,5 +25,11 @@ val cues : t -> Play.World.cue list
 val middle : t -> int * int
 (** On the map's picture, of what is seen. *)
 
+val across : t -> int
+(** How wide the part that is seen is, on the map's picture. *)
+
+val zoomed : t -> float -> t
+(** With the map at that scale, as {!Picture.View.scaled}. *)
+
 val draw : t -> Picture.Canvas.t
 (** The whole screen. It is drawn over by the next. *)

@@ -100,6 +100,20 @@ let paste t ~from ~x ~y =
           (sub t.pixels (((y + row) * t.width) + x + first) length))
     done
 
+let paste_picked t ~from ~x ~y ~columns ~rows =
+  let nearest length n = Int.max 0 (Int.min (length - 1) n) in
+  let columns = Array.map (nearest from.width) columns in
+  let rows = Array.map (nearest from.height) rows in
+  let first = Int.max 0 (-x) in
+  let last = Int.min (Array.length columns) (t.width - x) - 1 in
+  for row = Int.max 0 (-y) to Int.min (Array.length rows) (t.height - y) - 1 do
+    let source = rows.(row) * from.width in
+    let target = ((y + row) * t.width) + x in
+    for column = first to last do
+      t.pixels.{target + column} <- from.pixels.{source + columns.(column)}
+    done
+  done
+
 let box t ~left ~top ~right ~bottom colour =
   for x = left to right do
     set t ~x ~y:top colour;

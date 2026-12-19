@@ -26,6 +26,11 @@ type raw_input = {
   raw_typed : string;
   raw_width : int;
   raw_height : int;
+  raw_normal : bool;
+  raw_in : bool;
+  raw_out : bool;
+  raw_shift : bool;
+  raw_control : bool;
 }
 
 type click = {
@@ -37,6 +42,7 @@ type click = {
 }
 
 type key = Char of char | Control of char | Enter | Escape | Tab | F1
+type zoom = In | Out | Normal
 
 type input = {
   quit : bool;
@@ -44,6 +50,9 @@ type input = {
   right : bool;
   up : bool;
   down : bool;
+  zoom : zoom option;
+  shift_held : bool;
+  control_held : bool;
   mouse : (int * int) option;
   click : click option;
   marking : bool;
@@ -88,6 +97,13 @@ let input t =
     right = raw.raw_right;
     up = raw.raw_up;
     down = raw.raw_down;
+    zoom =
+      (if raw.raw_normal then Some Normal
+       else if raw.raw_in then Some In
+       else if raw.raw_out then Some Out
+       else None);
+    shift_held = raw.raw_shift;
+    control_held = raw.raw_control;
     mouse = (if raw.raw_inside then Some (raw.raw_x, raw.raw_y) else None);
     click =
       (if raw.raw_clicks > 0 then

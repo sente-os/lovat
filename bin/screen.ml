@@ -1,6 +1,7 @@
 module Canvas = Picture.Canvas
 module Notebook = Picture.Notebook
 module Panel = Picture.Panel
+module View = Picture.View
 
 type page = Notes | Help of int | Paused
 
@@ -14,8 +15,7 @@ type t = {
   game : Game.t;
   screen : Canvas.t;
   seen : Canvas.t;  (** the part of the map that is seen *)
-  x : float;  (** its left side, on the map *)
-  y : float;
+  view : View.t;
   side : Panel.side;
   notebook : Notebook.t;
   page : page option;
@@ -32,41 +32,43 @@ let cues t = t.cues
 let edge = 12
 let scroll_speed = 700.
 
+(* How much nearer a zooming key brings the map in a tick. *)
+let zoom_step (input : Window.input) =
+  match (input.control_held, input.shift_held) with
+  | false, false -> 0.1
+  | true, false -> 0.02
+  | false, true -> 0.25
+  | true, true -> 0.4
+
+let ticks_in_a_second = 20.
+
 (* {1 Its size} *)
 
 let size t = (Canvas.width t.screen, Canvas.height t.screen)
 
-let canvases game ~side (width, height) =
+let room ~side (width, height) =
   let _, _, wide, high = Panel.room ~width ~height ~side in
-  ( Canvas.create ~width ~height,
-    Canvas.create
-      ~width:(Int.min wide (Game.width game))
-      ~height:(Int.min high (Game.height game)) )
+  (wide, high)
 
-let within ~low ~high n = Float.max low (Float.min high n)
+(* For the part of the map that a view sees. *)
+let canvas view =
+  let _, _, width, height = View.seen view in
+  Canvas.create ~width ~height
 
-(* Within the map. *)
-let look_from t (x, y) =
-  {
-    t with
-    x =
-      within ~low:0. x
-        ~high:(float_of_int (Game.width t.game - Canvas.width t.seen));
-    y =
-      within ~low:0. y
-        ~high:(float_of_int (Game.height t.game - Canvas.height t.seen));
-  }
+(* With the view moved, resized or nearer. *)
+let looking t view =
+  let _, _, width, height = View.seen view in
+  let fits = width = Canvas.width t.seen && height = Canvas.height t.seen in
+  { t with view; seen = (if fits then t.seen else canvas view) }
 
-let look_at t (x, y) =
-  look_from t
-    ( float_of_int (x - (Canvas.width t.seen / 2)),
-      float_of_int (y - (Canvas.height t.seen / 2)) )
+let look_at t place = looking t (View.look_at t.view place)
+let middle t = View.middle t.view
 
-let left t = Float.to_int t.x
-let top t = Float.to_int t.y
+let across t =
+  let _, _, width, _ = View.seen t.view in
+  width
 
-let middle t =
-  (left t + (Canvas.width t.seen / 2), top t + (Canvas.height t.seen / 2))
+let zoomed t scale = looking t (View.scaled t.view scale)
 
 let largest game =
   let _, _, wide, high =
@@ -83,27 +85,31 @@ let away game =
 
 let make game ~briefed size =
   let side = Panel.Right in
-  let screen, seen = canvases game ~side size in
+  let width, height = size in
+  let view =
+    View.look_at
+      (View.make
+         ~map:(Game.width game, Game.height game)
+         ~room:(room ~side size))
+      (Game.start game)
+  in
   let page =
     if briefed || Option.is_none (Desk.notes (Game.desk game)) then None
     else Some Notes
   in
-  look_at
-    {
-      game;
-      screen;
-      seen;
-      x = 0.;
-      y = 0.;
-      side;
-      notebook = away game;
-      page;
-      marked = None;
-      mouse = None;
-      rested = 0.;
-      cues = [];
-    }
-    (Game.start game)
+  {
+    game;
+    screen = Canvas.create ~width ~height;
+    seen = canvas view;
+    view;
+    side;
+    notebook = away game;
+    page;
+    marked = None;
+    mouse = None;
+    rested = 0.;
+    cues = [];
+  }
 
 (* What was in the middle stays there. *)
 let resized t new_size =
@@ -112,15 +118,11 @@ let resized t new_size =
   if (width = old_width && height = old_height) || width <= 0 || height <= 0
   then t
   else
-    let middle = middle t in
-    let screen, seen = canvases t.game ~side:t.side new_size in
-    look_at { t with screen; seen } middle
+    looking
+      { t with screen = Canvas.create ~width ~height }
+      (View.in_room t.view (room ~side:t.side new_size))
 
-let look_along t part =
-  let along all seen = part *. float_of_int (all - seen) in
-  look_from t
-    ( along (Game.width t.game) (Canvas.width t.seen),
-      along (Game.height t.game) (Canvas.height t.seen) )
+let look_along t part = looking t (View.along t.view part)
 
 (* {1 What is where} *)
 
@@ -129,19 +131,18 @@ let look_along t part =
 let map_at t =
   let width, height = size t in
   let left, top, wide, high = Panel.room ~width ~height ~side:t.side in
-  ( left + ((wide - Canvas.width t.seen) / 2),
-    top + ((high - Canvas.height t.seen) / 2) )
+  let shown_wide, shown_high = View.shown t.view in
+  (left + ((wide - shown_wide) / 2), top + ((high - shown_high) / 2))
 
 let on_map t (x, y) =
   let across, down = map_at t in
-  (left t + x - across, top t + y - down)
+  View.on_map t.view (x - across, y - down)
 
 let panel t =
   let width, height = size t in
   Game.panel t.game
     ~notebook:(Notebook.shown t.notebook)
-    ~seen:(left t, top t, Canvas.width t.seen, Canvas.height t.seen)
-    ~width ~height ~side:t.side
+    ~seen:(View.seen t.view) ~width ~height ~side:t.side
 
 let part_at t (x, y) = Panel.at (panel t) ~x ~y
 
@@ -340,15 +341,29 @@ let scrolled t seconds (input : Window.input) =
         let step = scroll_speed *. seconds in
         (if forward then step else 0.) -. if back then step else 0.
       in
-      look_from t
-        ( t.x
-          +. by
-               (input.left || at (fun (x, _) -> x < edge))
-               (input.right || at (fun (x, _) -> x >= width - edge)),
-          t.y
-          +. by
-               (input.up || at (fun (_, y) -> y < edge))
-               (input.down || at (fun (_, y) -> y >= height - edge)) )
+      looking t
+        (View.move t.view
+           ~across:
+             (by
+                (input.left || at (fun (x, _) -> x < edge))
+                (input.right || at (fun (x, _) -> x >= width - edge)))
+           ~down:
+             (by
+                (input.up || at (fun (_, y) -> y < edge))
+                (input.down || at (fun (_, y) -> y >= height - edge))))
+
+let nearer t seconds (input : Window.input) =
+  let scale = View.scale t.view in
+  (* Further away a step is half as long. *)
+  let step =
+    zoom_step input *. seconds *. ticks_in_a_second
+    *. if scale < 1. then 0.5 else 1.
+  in
+  match input.zoom with
+  | Some Normal -> zoomed t 1.
+  | Some In -> zoomed t (scale +. step)
+  | Some Out -> zoomed t (scale -. step)
+  | None -> t
 
 let pointed t seconds (input : Window.input) =
   let same =
@@ -362,8 +377,6 @@ let pointed t seconds (input : Window.input) =
     mouse = input.mouse;
     rested = (if same then t.rested +. seconds else 0.);
   }
-
-let ticks_in_a_second = 20.
 
 let after seconds (input : Window.input) t =
   let t = pointed (resized t input.size) seconds input in
@@ -382,7 +395,7 @@ let after seconds (input : Window.input) t =
       let t = { t with cues = Game.cues t.game } in
       let t = List.fold_left typed t input.typed in
       let t = Option.fold input.click ~none:t ~some:(click t) in
-      scrolled (mark t input) seconds input
+      scrolled (nearer (mark t input) seconds input) seconds input
 
 (* {1 Drawing it} *)
 
@@ -440,7 +453,10 @@ let draw_mouse t at =
 
 let draw_mark t { from; until; on_panel } =
   let across, down = map_at t in
-  let on_screen (x, y) = (x - left t + across, y - top t + down) in
+  let on_screen place =
+    let x, y = View.on_screen t.view place in
+    (x + across, y + down)
+  in
   if Option.is_none on_panel then
     box (on_screen from) (on_screen until) (Canvas.box t.screen mark_colour)
 
@@ -464,10 +480,11 @@ let draw t =
     let width, height = size t in
     Panel.room ~width ~height ~side:t.side
   in
-  if wide > Canvas.width t.seen || high > Canvas.height t.seen then
-    Canvas.clear t.screen;
-  Game.draw t.game t.seen ~x:(left t) ~y:(top t);
-  Canvas.paste t.screen ~from:t.seen ~x ~y;
+  let shown_wide, shown_high = View.shown t.view in
+  if wide > shown_wide || high > shown_high then Canvas.clear t.screen;
+  let left, top, _, _ = View.seen t.view in
+  Game.draw t.game t.seen ~x:left ~y:top;
+  View.draw t.view t.seen ~onto:t.screen ~x ~y;
   Option.iter (draw_mark t) t.marked;
   let over = Option.bind t.mouse (part_at t) in
   Panel.draw (panel t) ?over t.screen;

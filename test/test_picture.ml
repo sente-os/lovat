@@ -436,6 +436,101 @@ let test_health () =
     [ (36, Some 38); (18, Some 38); (1, Some 38); (0, None); (36, Some 38) ]
     (List.map blood [ 1.; 0.5; 0.001; 0.; 7. ])
 
+(* {1 The view} *)
+
+module View = Picture.View
+
+let view () = View.make ~map:(2000, 1000) ~room:(600, 400)
+let place = Alcotest.(pair int int)
+let part = Alcotest.(pair (pair int int) (pair int int))
+
+let seen t =
+  let left, top, width, height = View.seen t in
+  ((left, top), (width, height))
+
+let test_look () =
+  let t = View.look_at (view ()) (1000, 500) in
+  Alcotest.check part "round the middle" ((700, 300), (600, 400)) (seen t);
+  Alcotest.check place "the middle" (1000, 500) (View.middle t);
+  Alcotest.check place "from the screen" (710, 320) (View.on_map t (10, 20));
+  Alcotest.check place "and back" (10, 20) (View.on_screen t (710, 320));
+  Alcotest.check part "not over an edge"
+    ((1400, 0), (600, 400))
+    (seen (View.look_at t (1990, 3)));
+  Alcotest.check part "moved"
+    ((710, 280), (600, 400))
+    (seen (View.move t ~across:10. ~down:(-20.)));
+  Alcotest.check part "at the end"
+    ((1400, 600), (600, 400))
+    (seen (View.along t 1.))
+
+let test_zoom () =
+  let t = View.look_at (view ()) (1000, 500) in
+  let twice = View.scaled t 2. in
+  Alcotest.check place "the middle stays" (1000, 500) (View.middle twice);
+  Alcotest.check part "half as much" ((850, 400), (301, 201)) (seen twice);
+  Alcotest.check place "from the screen" (855, 410) (View.on_map twice (10, 20));
+  Alcotest.check place "and back" (10, 20) (View.on_screen twice (855, 410));
+  Alcotest.check part "back at its own size" (seen t)
+    (seen (View.scaled twice 1.));
+  let scale n = View.scale (View.scaled t n) in
+  Alcotest.(check (float 1e-6)) "no larger than" 3.4 (scale 9.);
+  Alcotest.(check (float 1e-6)) "no smaller than its room" 0.4 (scale 0.01);
+  let all = View.scaled t 0. in
+  Alcotest.check place "the room is full" (600, 400) (View.shown all);
+  let larger = View.in_room all (1000, 900) in
+  Alcotest.(check (float 1e-6)) "and stays so" 0.9 (View.scale larger)
+
+let test_small_map () =
+  let t = View.make ~map:(300, 200) ~room:(600, 400) in
+  Alcotest.check place "its own size" (300, 200) (View.shown t);
+  Alcotest.check part "all of it"
+    ((0, 0), (300, 200))
+    (seen (View.look_at t (10, 190)));
+  Alcotest.(check (float 1e-6)) "no smaller" 1. (View.scale (View.scaled t 0.2));
+  Alcotest.check place "larger" (600, 400) (View.shown (View.scaled t 2.))
+
+(* Whatever the scale and the place, what is seen is within the map, and the
+   pixel drawn is the one that a click there would be on. *)
+let test_view_drawn () =
+  let map_width = 50 and map_height = 40 in
+  let colour x y = (y * map_width) + x + 1 in
+  List.iter
+    (fun (scale, at) ->
+      let t = View.make ~map:(map_width, map_height) ~room:(20, 15) in
+      let t = View.look_at (View.scaled t scale) at in
+      let left, top, width, height = View.seen t in
+      Alcotest.(check bool)
+        "within the map" true
+        (left >= 0 && top >= 0
+        && left + width <= map_width
+        && top + height <= map_height);
+      let part = Canvas.create ~width ~height in
+      for y = 0 to height - 1 do
+        for x = 0 to width - 1 do
+          Canvas.set part ~x ~y (colour (left + x) (top + y))
+        done
+      done;
+      let screen = Canvas.create ~width:22 ~height:18 in
+      View.draw t part ~onto:screen ~x:2 ~y:3;
+      for y = 0 to 14 do
+        for x = 0 to 19 do
+          let on_x, on_y = View.on_map t (x, y) in
+          Alcotest.(check int)
+            "the pixel clicked on" (colour on_x on_y)
+            (Canvas.pixels screen).{((y + 3) * 22) + x + 2}
+        done
+      done)
+    [
+      (1., (25, 20));
+      (0., (25, 20));
+      (0.7, (3, 39));
+      (0.55, (49, 39));
+      (1.3, (49, 0));
+      (2.9, (17, 23));
+      (3.4, (49, 39));
+    ]
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "picture"
@@ -469,6 +564,13 @@ let () =
       ("letters", [ case "words" test_letters ]);
       ("canvas", [ case "tinted" test_tint; case "pasted" test_paste ]);
       ("notebook", [ case "slides" test_notebook ]);
+      ( "view",
+        [
+          case "where it looks" test_look;
+          case "nearer and further" test_zoom;
+          case "a small map" test_small_map;
+          case "drawn" test_view_drawn;
+        ] );
       ( "panel",
         [
           case "the bar" test_bar;
