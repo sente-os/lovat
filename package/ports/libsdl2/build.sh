@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=libsdl2 VERSION=2.32.10 REVISION=10
+NAME=libsdl2 VERSION=2.32.10 REVISION=11
 SUMMARY="SDL 2, to build Games' native games with"
 DESCRIPTION="The library their screen, sound and controls go through, static: \
 each game is linked with it, and needs nothing of this package to run."
@@ -14,7 +14,9 @@ HOMEPAGE="https://www.libsdl.org"
 # one, and SDL's software renderer where the processor would draw it; frames
 # put straight into the screen, before the program draws the next; the
 # display's modes in points, as air/OS's scaled windows are measured; and a
-# window kept on the screen, its framebuffer the size app_server made it.
+# window kept on the screen, its framebuffer never smaller than the screen. A
+# window also closes on its own thread, as Haiku R1/beta6 can hang a program
+# that closes it from another.
 git apply "$REPO/packages/$NAME/haiku.patch"
 cmake_library -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_STATIC_PIC=ON -DSDL_TEST=OFF \
 	-DSDL_OPENGL=ON -DSDL_OPENGLES=OFF -DSDL_VULKAN=OFF
