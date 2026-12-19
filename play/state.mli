@@ -1,0 +1,215 @@
+(** The world as it stands, and the least that can be asked of it or done to it.
+    Every other module of the world is built on this one. *)
+
+module People : Map.S with type key = int
+
+type move = { name : string; since : float; lasts : float; again : bool }
+type errand = Stab | Lift | Board | Heal | Enter
+
+(* What one hides in: for how many ticks, and whether it has worked yet. *)
+type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
+type cue = { sound : string; at : Formats.Place.t }
+type blast = { at : Formats.Place.t; since : float }
+type print = { foot : Formats.Place.t; way : float; age : float }
+
+(* One that a soldier can follow: many others lie between it and the next. *)
+type track = {
+  whose : int;
+  spot : Formats.Place.t;
+  points : float;
+  left_at : int;
+}
+
+(* What soldiers hear. *)
+type noise = { place : Formats.Place.t; radius : float; by : int; decoy : bool }
+
+type climb = {
+  foot : Formats.Place.t;
+  top : Formats.Place.t;
+  up : bool;
+  gone : float;
+}
+
+(* Where one is who has gone into a house, and what he is to do outside: those
+   told in the same tick go together. *)
+type order_out = { places : Formats.Place.t list; run : bool; told : int }
+type stay = { house : int; spent : int; out : order_out option }
+
+(* Bullets still to come of a burst, across where he aims. *)
+type burst = {
+  aim : Formats.Place.t;
+  shots : int;
+  left : int;
+  arc : float;  (** to each side of it, in degrees *)
+  every : int;  (** so many ticks *)
+}
+
+type body = {
+  man : Mission.one;
+  life : int;
+  full : int;
+  dead : bool;
+  gone : bool;  (** blown up *)
+  carried : bool;
+  packed_by : int option;  (** folded in his knapsack *)
+  folds : (int * int) option;  (** ticks until it is, and in whose *)
+  mind : Mind.t option;
+  round : Walk.t option;  (** where he left it *)
+  bound : Formats.Place.t option;  (** where he goes instead *)
+  blocked : bool;
+  held : string option;
+  carries : int option;
+  errand : (errand * int * bool) option;  (** what, whom, and running *)
+  doing : move option;
+  blow : (int * int) option;  (** ticks until a knife's lands, and on whom *)
+  rest : int;  (** ticks until he can shoot again *)
+  rounds : int;  (** for a machine gun of the player's *)
+  burst : burst option;
+  wanted : bool;
+  hurt : bool;  (** hit since he last thought *)
+  fuse : bool;  (** explodes in the next tick *)
+  burns : int option;  (** for how many ticks its explosion has gone on *)
+  rides : (int * int) option;  (** a vehicle, and a seat of it from 0 *)
+  legs : Ground.stage list;  (** what is left of a way over walls *)
+  climbs : climb option;
+  hurries : bool;  (** a vehicle that goes at its faster speed *)
+  stuck : int;  (** for how many ticks a vehicle has not got on *)
+  before : Formats.Place.t;  (** where he was a tick ago *)
+  things : string list;  (** at hand in his knapsack *)
+  uses : int;  (** left of his first-aid kit *)
+  cover : cover option;
+  sounds : bool;  (** a decoy that is turned on *)
+  indoors : stay option;
+  follows : int option;  (** the house he saw someone go into *)
+  door : int;  (** a house's: how far it is open, of {!door_open} *)
+  unused : int;  (** for how many ticks nobody has gone through it *)
+  trod : Formats.Place.t;  (** where he left his last print *)
+  noticed : (int * int) list;
+      (** by whose they were, when the last track he saw was left *)
+}
+
+type outcome = Won | Lost
+
+type t = {
+  objectives : string list;
+  outcome : outcome option;
+  ground : Ground.t;
+  bodies : body People.t;
+  part : float;  (** of a tick, gone since the last whole one *)
+  clock : int;
+  noises : noise list;
+  cues : cue list;  (** since the last {!after} *)
+  heard : cue list;  (** up to its end *)
+  says : (int * Voice.line) list;  (** since the last {!after}, last first *)
+  said : (int * Voice.line) list;  (** up to its end, in turn *)
+  blasts : blast list;
+  flames : blast list;
+  craters : Formats.Place.t list;
+  prints : print list;  (** the newest first, as [tracks] *)
+  tracks : track list;
+}
+
+type person = {
+  number : int;
+  one : Mission.one;
+  health : float;
+  alive : bool;
+  move : move option;
+  tool : string option;
+  load : Mission.role option;
+  aims_at : int option;
+  aboard : bool;
+  covered : bool;
+  indoors : bool;
+  things : string list;
+}
+
+type target = [ `Yes | `No ]
+
+val touching : float
+(** How near the middles of two men who touch are. *)
+
+val wide : float
+(** Half a man's width. *)
+
+val off_side :
+  Mission.vehicle ->
+  at:Formats.Place.t ->
+  angle:float ->
+  Formats.Place.t ->
+  float
+(** How far it is from a vehicle's side; 0 and less on it. *)
+
+val at_side :
+  Mission.vehicle ->
+  at:Formats.Place.t ->
+  angle:float ->
+  towards:float ->
+  Formats.Place.t
+(** Where one touches it, that way from its middle. *)
+
+val girth : Mission.vehicle -> float
+(** How far its furthest side is from its middle. *)
+
+val is_soldier : body -> bool
+val is_barrel : body -> bool
+val is_decoy : body -> bool
+val is_ours : body -> bool
+val place : body -> Formats.Place.t
+
+val acts : body -> bool
+(** Neither dead nor gone. *)
+
+val there : body -> bool
+(** In the world, and nobody carries it. *)
+
+val outside : body -> bool
+(** There, and not in a house. *)
+
+val lying : body -> bool
+val body_of : ?things:string list -> Mission.one -> body
+
+val make :
+  Ground.t ->
+  objectives:string list ->
+  ?knapsacks:(string * Mission.item list) list ->
+  Mission.one list ->
+  t
+
+val ground : t -> Ground.t
+val find : t -> int -> body option
+val change : t -> int -> (body -> body) -> t
+val cue : t -> string -> Formats.Place.t -> t
+val say : t -> int -> Voice.line -> t
+
+val noise : t -> by:int -> Formats.Place.t -> float -> t
+(** It can be heard that far. *)
+
+val standing : body -> angle:float -> body
+(** He stops, facing that way. *)
+
+val still : body -> body
+(** He stops as he is. *)
+
+val distance : Formats.Place.t -> Formats.Place.t -> float
+
+val facing : Formats.Place.t -> Formats.Place.t -> float
+(** The way from the one to the other. *)
+
+val towards : Formats.Place.t -> angle:float -> far:float -> Formats.Place.t
+(** The place that far that way. *)
+
+val play : string -> float -> body -> body
+(** He does that sequence for so many ticks. *)
+
+val beside : t -> body -> Formats.Place.t option
+(** A free place next to him. *)
+
+val drop : t -> int -> t
+(** He puts down what he carries. *)
+
+val ours : t -> int -> body option
+(** One of the player's men who can be led. *)
+
+val busy : body -> bool
+(** Doing something that cannot be broken off. *)

@@ -1,0 +1,26 @@
+(** What hurts and kills, and what is left of it: bullets, blades, blasts and
+    wheels. *)
+
+type harm = Bullet | Blade | Harpoon | Blast | Crushed
+
+val shelter : State.t -> State.body -> int option
+(** The covered vehicle that takes the hits meant for him, if he is in one. *)
+
+val hit : ?indoors:bool -> State.t -> int -> damage:int -> harm -> State.t
+(** [hit t n ~damage harm] is what [harm] does to number [n], or to what
+    shelters him. [indoors] reaches one who is in a house. *)
+
+val width : State.body -> from:Formats.Place.t -> float
+(** Half its width, as it looks from there. *)
+
+val within : State.t -> int -> (int * State.body) list
+(** Who is in the house. *)
+
+val explode : State.t -> int -> State.body -> State.t
+(** Number [n] blows up, with all it does around it. *)
+
+val refuse : State.t -> int -> State.t
+(** He says that he cannot. *)
+
+val answer : State.t -> int -> run:bool -> Voice.line -> State.t
+(** He says the line, unless it was said on the first of two clicks. *)
