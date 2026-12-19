@@ -1,5 +1,4 @@
 module Animation = Formats.Animation
-module Archive = Formats.Archive
 module Canvas = Picture.Canvas
 module Mission = Play.Mission
 module Scene = Picture.Scene
@@ -36,34 +35,6 @@ type t = {
 }
 
 let ( let* ) = Result.bind
-
-let read path =
-  match In_channel.with_open_bin path In_channel.input_all with
-  | contents -> Ok contents
-  | exception Sys_error message -> Error message
-
-let in_archive archive path =
-  Option.to_result
-    ~none:(Printf.sprintf "the game's archive has no %s" path)
-    (Archive.find archive path)
-
-(* The game's files are named in capitals, small letters or both, even within
-   one folder, and Haiku tells them apart. *)
-let rec in_folder folder = function
-  | [] -> Ok folder
-  | name :: rest -> (
-      let same other =
-        String.equal
-          (String.uppercase_ascii other)
-          (String.uppercase_ascii name)
-      in
-      match Sys.readdir folder with
-      | exception Sys_error message -> Error message
-      | names -> (
-          match List.find_opt same (Array.to_list names) with
-          | Some found -> in_folder (Filename.concat folder found) rest
-          | None -> Error (Printf.sprintf "%s has no %s" folder name)))
-
 let wad bytes = Result.map_error Wad.error_to_string (Wad.of_string bytes)
 
 let missing =
@@ -71,9 +42,9 @@ let missing =
       Printf.sprintf "the map's picture %s is missing" name)
 
 (* Some missions are played on the map of another. *)
-let scene archive ~folder ~number (mission : Mission.t) =
+let scene files ~number (mission : Mission.t) =
   let* volumes =
-    in_archive archive
+    Files.read files
       ("DATOS/MISIONES/"
       ^ Option.value mission.volumes
           ~default:(Printf.sprintf "MAPA%04d.VOL" number))
@@ -86,18 +57,13 @@ let scene archive ~folder ~number (mission : Mission.t) =
       (Option.value mission.pictures
          ~default:(Printf.sprintf "FASE%04d" number))
   in
-  let* bytes =
-    match Archive.find archive pictures with
-    | Some bytes -> Ok bytes
-    | None ->
-        Result.bind (in_folder folder (String.split_on_char '/' pictures)) read
-  in
+  let* bytes = Files.read files pictures in
   let* tiles = wad bytes in
   missing (Scene.make volumes tiles)
 
-let ground archive ~number (mission : Mission.t) =
+let ground files ~number (mission : Mission.t) =
   let* sectors =
-    in_archive archive
+    Files.read files
       ("DATOS/MISIONES/"
       ^ Option.value mission.sectors
           ~default:(Printf.sprintf "MAPA%04d.SEC" number))
@@ -110,9 +76,9 @@ let ground archive ~number (mission : Mission.t) =
    with nobody on them. *)
 let packed script = String.starts_with ~prefix:"SAVB" script
 
-let people archive ~mission =
+let people files ~mission =
   let* script =
-    in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.MIS" mission)
+    Files.read files (Printf.sprintf "DATOS/MISIONES/MAPA%04d.MIS" mission)
   in
   if packed script then (
     prerr_endline
@@ -120,14 +86,13 @@ let people archive ~mission =
     Ok Mission.empty)
   else
     let macro name =
-      Archive.find archive (Printf.sprintf "DATOS/MISIONES/%s.MAC" name)
+      Files.find files (Printf.sprintf "DATOS/MISIONES/%s.MAC" name)
     in
     Result.map_error Mission.error_to_string (Mission.of_string ~macro script)
 
-let look archive name =
+let look files name =
   let file extension =
-    in_archive archive
-      (Printf.sprintf "DATOS/RECURSOS/ELEM/%s.%s" name extension)
+    Files.read files (Printf.sprintf "DATOS/RECURSOS/ELEM/%s.%s" name extension)
   in
   let* animation = file "ANM" in
   let* animation =
@@ -143,17 +108,12 @@ let blast_look = "EXPLOS1"
 let flame_look = "FUEGO"
 let crater_look = "BOQUETET"
 
-let load ~folder ~mission =
-  let* path = in_folder folder [ "WARGAME.DIR" ] in
-  let* bytes = read path in
-  let* archive =
-    Result.map_error Archive.error_to_string (Archive.of_string bytes)
-  in
+let load files ~mission =
   let number = mission in
-  let* mission = people archive ~mission in
-  let* scene = scene archive ~folder ~number mission in
-  let* ground = ground archive ~number mission in
-  let* desk = Desk.load mission ~file:(in_archive archive) in
+  let* mission = people files ~mission in
+  let* scene = scene files ~number mission in
+  let* ground = ground files ~number mission in
+  let* desk = Desk.load mission ~file:(Files.read files) in
   let names =
     List.map (fun (one : Mission.one) -> one.animation) mission.ones
   in
@@ -172,32 +132,31 @@ let load ~folder ~mission =
         let* looks = looks in
         if String.equal name "" || Looks.mem name looks then Ok looks
         else
-          let* look = look archive name in
+          let* look = look files name in
           Ok (Looks.add name look looks))
       (Ok Looks.empty)
       ([ blast_look; flame_look; crater_look ] @ names)
   in
   Ok
-    ( {
-        whole = scene;
-        scene;
-        ruins = 0;
-        looks;
-        world =
-          World.make ground ~objectives:mission.objectives
-            ~knapsacks:mission.knapsacks mission.ones;
-        mission;
-        desk;
-        led = Led.empty;
-        chosen = [];
-        said = [];
-        shown = None;
-        followed = None;
-        reach = None;
-        turned = Turned.empty;
-        clock = 0.;
-      },
-      archive )
+    {
+      whole = scene;
+      scene;
+      ruins = 0;
+      looks;
+      world =
+        World.make ground ~objectives:mission.objectives
+          ~knapsacks:mission.knapsacks mission.ones;
+      mission;
+      desk;
+      led = Led.empty;
+      chosen = [];
+      said = [];
+      shown = None;
+      followed = None;
+      reach = None;
+      turned = Turned.empty;
+      clock = 0.;
+    }
 
 let again t =
   {
@@ -246,6 +205,15 @@ let start t =
   | Some start, _ -> start
   | None, person :: _ -> Formats.Place.on_map (place person)
   | None, [] -> (width t / 2, height t / 2)
+
+let intro t = t.mission.intro
+
+let place_of t name =
+  Option.map
+    (fun (person : World.person) -> Formats.Place.on_map (place person))
+    (List.find_opt
+       (fun (person : World.person) -> String.equal person.one.name name)
+       (World.people t.world))
 
 let ticks_in_a_second = 20.
 

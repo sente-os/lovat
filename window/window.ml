@@ -41,7 +41,16 @@ type click = {
   alt : bool;
 }
 
-type key = Char of char | Control of char | Enter | Escape | Tab | F1
+type key =
+  | Char of char
+  | Control of char
+  | F of int
+  | Arrow of [ `Up | `Down | `Left | `Right ]
+  | Enter
+  | Escape
+  | Tab
+  | Backspace
+
 type zoom = In | Out | Normal
 
 type input = {
@@ -84,9 +93,14 @@ let key = function
   | '\n' -> Some Enter
   | '\027' -> Some Escape
   | '\t' -> Some Tab
-  | '\001' -> Some F1
+  | '\b' -> Some Backspace
+  | '\001' -> Some (Arrow `Up)
+  | '\002' -> Some (Arrow `Down)
+  | '\003' -> Some (Arrow `Left)
+  | '\004' -> Some (Arrow `Right)
+  | '\016' .. '\026' as key -> Some (F (Char.code key - 15))
   | 'A' .. 'Z' as letter -> Some (Control (Char.lowercase_ascii letter))
-  | ('a' .. 'z' | '0' .. '9') as typed -> Some (Char typed)
+  | ('a' .. 'z' | '0' .. '9' | ' ' | '-') as typed -> Some (Char typed)
   | _ -> None
 
 let input t =

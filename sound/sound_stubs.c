@@ -24,6 +24,7 @@ static SDL_AudioDeviceID device;
 static struct sound **sounds;
 static int sound_count;
 static struct voice voices[VOICES]; /* the device's, so only under its lock */
+static int loudness = 256;          /* of all of them, out of 256; as they are */
 
 static value result(value payload, int is_error) {
   CAMLparam1(payload);
@@ -53,8 +54,8 @@ static void mix(void *unused, Uint8 *bytes, int size) {
       right += voice->sound->samples[2 * voice->at + 1] * voice->right / 256;
       if (++voice->at >= voice->sound->length) voice->sound = NULL;
     }
-    out[2 * n] = clipped(left);
-    out[2 * n + 1] = clipped(right);
+    out[2 * n] = clipped(left * loudness / 256);
+    out[2 * n + 1] = clipped(right * loudness / 256);
   }
 }
 
@@ -197,6 +198,16 @@ value commandos_sound_stop(value number) {
     SDL_LockAudioDevice(device);
     for (int v = 0; v < VOICES; v++)
       if (is_of(&voices[v], Int_val(number))) voices[v].sound = NULL;
+    SDL_UnlockAudioDevice(device);
+  }
+  CAMLreturn(Val_unit);
+}
+
+value commandos_sound_volume(value part) {
+  CAMLparam1(part);
+  if (device) {
+    SDL_LockAudioDevice(device);
+    loudness = (int)(Double_val(part) * 256);
     SDL_UnlockAudioDevice(device);
   }
   CAMLreturn(Val_unit);

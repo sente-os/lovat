@@ -107,6 +107,7 @@ type t = {
   volumes : string option;  (** the file of its map, if it names one *)
   sectors : string option;  (** that of its ground *)
   pictures : string option;  (** that of its map's pictures, less [.WAD] *)
+  intro : string option;  (** that of its briefing *)
   start : (int * int) option;
       (** where on the map's picture the player looks first *)
 }

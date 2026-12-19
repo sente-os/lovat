@@ -1,0 +1,106 @@
+type t = {
+  volume : int;
+  halts : bool;
+  speaks : bool;
+  warns : bool;
+  ambient : bool;
+  merits : (int * int) list;
+}
+
+let loudest = 10
+
+let usual =
+  {
+    volume = loudest;
+    halts = false;
+    speaks = true;
+    warns = true;
+    ambient = true;
+    merits = [];
+  }
+
+let won t ~mission ~merit =
+  let before =
+    Option.value (List.assoc_opt mission t.merits) ~default:Int.min_int
+  in
+  let rest =
+    List.filter (fun (other, _) -> not (Int.equal other mission)) t.merits
+  in
+  { t with merits = (mission, Int.max before merit) :: rest }
+
+let read t line =
+  match String.split_on_char ' ' (String.trim line) with
+  | [ "volume"; n ] -> (
+      match int_of_string_opt n with
+      | Some volume when 0 <= volume && volume <= loudest -> { t with volume }
+      | Some _ | None -> t)
+  | [ "halts"; is ] ->
+      { t with halts = Option.value (bool_of_string_opt is) ~default:t.halts }
+  | [ "speaks"; is ] ->
+      { t with speaks = Option.value (bool_of_string_opt is) ~default:t.speaks }
+  | [ "warns"; is ] ->
+      { t with warns = Option.value (bool_of_string_opt is) ~default:t.warns }
+  | [ "ambient"; is ] ->
+      {
+        t with
+        ambient = Option.value (bool_of_string_opt is) ~default:t.ambient;
+      }
+  | [ "won"; mission; merit ] -> (
+      match (int_of_string_opt mission, int_of_string_opt merit) with
+      | Some mission, Some merit -> won t ~mission ~merit
+      | Some _, None | None, _ -> t)
+  | _ -> t
+
+let of_string text = List.fold_left read usual (String.split_on_char '\n' text)
+
+let to_string t =
+  String.concat ""
+    (Printf.sprintf "volume %d\nhalts %b\nspeaks %b\nwarns %b\nambient %b\n"
+       t.volume t.halts t.speaks t.warns t.ambient
+    :: List.rev_map
+         (fun (mission, merit) -> Printf.sprintf "won %d %d\n" mission merit)
+         t.merits)
+
+let reached t =
+  let is_won mission = List.mem_assoc mission t.merits in
+  List.filter
+    (fun mission ->
+      mission = Campaign.first || is_won mission
+      || List.exists
+           (fun (won, _) ->
+             Option.equal Int.equal (Campaign.next won) (Some mission))
+           t.merits)
+    Campaign.missions
+
+let merit t =
+  List.fold_left
+    (fun all (mission, merit) ->
+      if Campaign.is_training mission then all else all + merit)
+    0 t.merits
+
+let folder ~home =
+  List.fold_left Filename.concat home [ "config"; "settings"; "Commandos" ]
+
+let file folder = Filename.concat folder "settings"
+
+let load ~folder =
+  match In_channel.with_open_bin (file folder) In_channel.input_all with
+  | text -> of_string text
+  | exception Sys_error _ -> usual
+
+let rec make_folder path =
+  if not (Sys.file_exists path) then (
+    make_folder (Filename.dirname path);
+    Sys.mkdir path 0o755)
+
+(* Written beside it first, so that a full disk leaves the old ones. *)
+let save ~folder t =
+  let written = file folder ^ ".new" in
+  match
+    make_folder folder;
+    Out_channel.with_open_bin written (fun channel ->
+        Out_channel.output_string channel (to_string t));
+    Sys.rename written (file folder)
+  with
+  | () -> Ok ()
+  | exception Sys_error message -> Error message

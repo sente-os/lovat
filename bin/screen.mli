@@ -12,7 +12,12 @@ val largest : Game.t -> int * int
 
 val game : t -> Game.t
 
-val after : float -> Window.input -> t -> t
+val seen_out : t -> float
+(** For how many seconds the mission has been over. *)
+
+val after : float -> Window.input -> t -> t * bool
+(** And whether the player asks for the menu. *)
+
 (** That many seconds later, with what the player did meanwhile. While a page
     lies over it, the mission waits. *)
 

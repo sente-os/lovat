@@ -144,3 +144,31 @@ let to_ppm t =
     Buffer.add_uint8 b (colour land 31 * 255 / 31)
   done;
   Buffer.contents b
+
+let paste_whole t ~from ~width ~height ~wide =
+  let high = Int.min t.height (Float.to_int (float_of_int t.width /. wide)) in
+  let across = Int.min t.width (Float.to_int (float_of_int high *. wide)) in
+  let left = (t.width - across) / 2 and top = (t.height - high) / 2 in
+  clear t;
+  for y = 0 to high - 1 do
+    let row = y * height / high * width in
+    for x = 0 to across - 1 do
+      set t ~x:(left + x) ~y:(top + y)
+        (Bigarray.Array1.get from (row + (x * width / across)))
+    done
+  done
+
+let blend t a b ~part =
+  let same other = other.width = t.width && other.height = t.height in
+  if not (same a && same b) then invalid_arg "Canvas.blend: sizes differ";
+  let part = Float.to_int (Float.max 0. (Float.min 1. part) *. 32.) in
+  (* Green above the other two, so that none runs into the next. *)
+  let spread n = n lor (n lsl 16) land 0x07e0f81f in
+  for n = 0 to (t.width * t.height) - 1 do
+    let from = spread (Bigarray.Array1.get a.pixels n) in
+    let into = spread (Bigarray.Array1.get b.pixels n) in
+    let mixed =
+      (((from * (32 - part)) + (into * part)) lsr 5) land 0x07e0f81f
+    in
+    Bigarray.Array1.set t.pixels n (mixed lor (mixed lsr 16) land 0xffff)
+  done

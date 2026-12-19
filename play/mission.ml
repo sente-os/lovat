@@ -79,6 +79,7 @@ type t = {
   volumes : string option;
   sectors : string option;
   pictures : string option;
+  intro : string option;
   start : (int * int) option;
 }
 
@@ -93,6 +94,7 @@ let empty =
     volumes = None;
     sectors = None;
     pictures = None;
+    intro = None;
     start = None;
   }
 
@@ -698,6 +700,7 @@ let of_string ~macro text =
       volumes = file "VOLUMENES";
       sectors = file "SECTORES";
       pictures = file "WADMAP";
+      intro = file "INTROSCRIPT";
       start =
         Option.map
           (fun (x, y) -> (Float.to_int x, Float.to_int y))

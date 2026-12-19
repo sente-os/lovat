@@ -1,0 +1,36 @@
+(** What is kept from one run to the next: the player's choices, how far they
+    have come and what they have earned. *)
+
+type t = {
+  volume : int;  (** from 0 to {!loudest} *)
+  halts : bool;  (** a man who is called to stop does *)
+  speaks : bool;  (** the men answer *)
+  warns : bool;  (** a man's face flashes when he is seen *)
+  ambient : bool;  (** birds, wind and water are heard *)
+  merits : (int * int) list;
+      (** the missions that were won, each with the best it earned *)
+}
+
+val usual : t
+val loudest : int
+val of_string : string -> t
+
+val to_string : t -> string
+(** A line for each. {!of_string} takes what it can't read as {!usual}. *)
+
+val won : t -> mission:int -> merit:int -> t
+
+val reached : t -> int list
+(** The missions that may be played: those that were won, and the next. *)
+
+val merit : t -> int
+(** All of it. *)
+
+val folder : home:string -> string
+(** Where the system keeps settings, in a folder of the game's own. *)
+
+val load : folder:string -> t
+(** {!usual}, where there are none yet. *)
+
+val save : folder:string -> t -> (unit, string) result
+(** Makes the folder where it is missing. *)

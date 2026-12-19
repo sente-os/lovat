@@ -27,5 +27,8 @@ val sounds : t -> sound -> bool
 val stop : t -> sound -> unit
 (** Wherever it has come to. *)
 
+val volume : t -> float -> unit
+(** How loud all of them are, from 0 to 1, those that play now too. *)
+
 val playing : t -> int
 (** How many play now. *)

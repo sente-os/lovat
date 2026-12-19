@@ -3,25 +3,30 @@ module Sounds = Map.Make (String)
 type device = {
   device : Sound.t;
   mutable loaded : Sound.sound option Sounds.t;
-  archive : Formats.Archive.t;
+  files : Files.t;
   mutable voices : Play.Voice.t;
   mutable speaks : (string * Sound.sound) option;  (** the last who did *)
+  mutable music : Sound.sound option;
+  mutable told : Sound.sound option;  (** what is read aloud *)
 }
 
 type t = device option
 
 let complain message = prerr_endline ("commandos: no sound: " ^ message)
 
-let open_ archive =
+let open_ files ~volume =
   match Sound.open_ () with
   | Ok device ->
+      Sound.volume device volume;
       Some
         {
           device;
           loaded = Sounds.empty;
-          archive;
+          files;
           voices = Play.Voice.start;
           speaks = None;
+          music = None;
+          told = None;
         }
   | Error error ->
       complain (Sound.error_to_string error);
@@ -31,26 +36,26 @@ let close = Option.iter (fun t -> Sound.close t.device)
 let path name = Printf.sprintf "DATOS/RECURSOS/SONIDO/WAVE/%s.WAV" name
 
 (* Each is read the first time it is heard. *)
-let sound t name =
-  match Sounds.find_opt name t.loaded with
+let at_path t path =
+  match Sounds.find_opt path t.loaded with
   | Some sound -> sound
   | None ->
-      let path = path name in
       let sound =
-        match Formats.Archive.find t.archive path with
-        | None ->
-            complain ("the game's archive has no " ^ path);
+        match Files.read t.files path with
+        | Error message ->
+            complain message;
             None
-        | Some bytes -> (
+        | Ok bytes -> (
             match Sound.load t.device bytes with
             | Ok sound -> Some sound
             | Error error ->
                 complain (Sound.error_to_string error);
                 None)
       in
-      t.loaded <- Sounds.add name sound t.loaded;
+      t.loaded <- Sounds.add path sound t.loaded;
       sound
 
+let sound t name = at_path t (path name)
 let voice name = "ESA/" ^ name
 
 let say_one t (man, (line : Play.Voice.line)) =
@@ -65,9 +70,7 @@ let say_one t (man, (line : Play.Voice.line)) =
     | Some _ | None -> true
   in
   if silent then (
-    let has name =
-      Option.is_some (Formats.Archive.find t.archive (path (voice name)))
-    in
+    let has name = Option.is_some (Files.find t.files (path (voice name))) in
     let voices, said = Play.Voice.next t.voices ~has man line in
     t.voices <- voices;
     Option.iter
@@ -95,3 +98,36 @@ let play t cues ~x ~y ~width =
         (sound t cue.sound)
   in
   Option.iter (fun device -> List.iter (one device) cues) t
+
+let volume t part = Option.iter (fun t -> Sound.volume t.device part) t
+
+(* One after another, so that the old one is gone before the new begins. *)
+let replaced t old path =
+  Option.iter (Sound.stop t.device) old;
+  let sound = Option.bind path (at_path t) in
+  Option.iter (Sound.play t.device ~left:1. ~right:1.) sound;
+  sound
+
+let music t path = Option.iter (fun t -> t.music <- replaced t t.music path) t
+let tell t path = Option.iter (fun t -> t.told <- replaced t t.told path) t
+
+let tell_bytes t bytes =
+  let begin_ t bytes =
+    match Sound.load t.device bytes with
+    | Ok sound ->
+        Sound.play t.device sound ~left:1. ~right:1.;
+        t.told <- Some sound
+    | Error error -> complain (Sound.error_to_string error)
+  in
+  tell t None;
+  Option.iter (fun t -> Option.iter (begin_ t) bytes) t
+
+let telling t =
+  match t with
+  | Some { device; told = Some sound; _ } -> Sound.sounds device sound
+  | Some { told = None; _ } | None -> false
+
+let musical t =
+  match t with
+  | Some { device; music = Some sound; _ } -> Sound.sounds device sound
+  | Some { music = None; _ } | None -> false

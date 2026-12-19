@@ -2,15 +2,19 @@
 
 type t
 
-val load :
-  folder:string -> mission:int -> (t * Formats.Archive.t, string) result
-(** And the game's archive, for its sounds. *)
+val load : Files.t -> mission:int -> (t, string) result
 
 val again : t -> t
 (** The mission from its beginning. *)
 
 val width : t -> int
 val height : t -> int
+
+val intro : t -> string option
+(** The file of its briefing. *)
+
+val place_of : t -> string -> (int * int) option
+(** Where on the map's picture the first one of that name is. *)
 
 val start : t -> int * int
 (** Where on the map's picture the player looks first: where the mission's

@@ -22,6 +22,8 @@ type t = {
   marked : marked option;
   mouse : (int * int) option;
   rested : float;  (** for how many seconds the mouse has been there *)
+  over_for : float;  (** for how many seconds the mission has been over *)
+  leaves : bool;  (** the player asks for the menu *)
   cues : Play.World.cue list;
   said : (string * Play.Voice.line) list;
 }
@@ -29,6 +31,7 @@ type t = {
 let game t = t.game
 let cues t = t.cues
 let said t = t.said
+let seen_out t = t.over_for
 
 (* How near an edge the mouse scrolls from, and how far in a second. *)
 let edge = 12
@@ -110,6 +113,8 @@ let make game ~briefed size =
     marked = None;
     mouse = None;
     rested = 0.;
+    over_for = 0.;
+    leaves = false;
     cues = [];
     said = [];
   }
@@ -191,14 +196,11 @@ let typed t (key : Window.key) =
   | Char 'p' -> { t with page = Some Paused }
   | Char ('0' .. '9' as digit) ->
       with_game t (Game.lead t.game (Char.code digit - Char.code '0'))
-  | Enter when Option.is_some (Game.outcome t.game) ->
-      let game = Game.again t.game in
-      look_at (with_game t game) (Game.start game)
-  | Escape -> with_game t (Game.give_up t.game)
+  | Escape -> { t with leaves = true }
   | Tab -> other_side t
-  | F1 -> help t 0
+  | F 1 -> help t 0
   | Control 'b' -> notes t
-  | Char _ | Control _ | Enter -> t
+  | Char _ | Control _ | Enter | F _ | Arrow _ | Backspace -> t
 
 (* {1 A page over the screen} *)
 
@@ -231,7 +233,7 @@ let on_page t page (input : Window.input) =
         help t (Char.code digit - Char.code '0')
     | Help 0, _ -> closed
     | Help _, _ -> help t 0
-    | (Notes | Paused), F1 -> help t 0
+    | (Notes | Paused), F 1 -> help t 0
     | (Notes | Paused), _ -> closed
   in
   match (input.typed, input.click) with
@@ -381,8 +383,7 @@ let pointed t seconds (input : Window.input) =
     rested = (if same then t.rested +. seconds else 0.);
   }
 
-let after seconds (input : Window.input) t =
-  let t = pointed (resized t input.size) seconds input in
+let gone_on seconds (input : Window.input) t =
   match t.page with
   | Some page ->
       { (on_page t page input) with marked = None; cues = []; said = [] }
@@ -401,6 +402,17 @@ let after seconds (input : Window.input) t =
       let t = Option.fold input.click ~none:t ~some:(click t) in
       scrolled (nearer (mark t input) seconds input) seconds input
 
+let after seconds (input : Window.input) t =
+  let t =
+    gone_on seconds input (pointed (resized t input.size) seconds input)
+  in
+  let over_for =
+    match Game.outcome t.game with
+    | Some _ -> t.over_for +. seconds
+    | None -> 0.
+  in
+  ({ t with over_for; leaves = false }, t.leaves)
+
 (* {1 Drawing it} *)
 
 (* RGB565: all of every colour, and all of its red. *)
@@ -415,9 +427,7 @@ let draw_outcome t outcome =
   in
   let width, height = size t in
   let x = width / 2 and y = height / 3 in
-  Picture.Words.draw t.screen ~x ~y ~size:5 white words;
-  Picture.Words.draw t.screen ~x ~y:(y + 60) ~size:2 white
-    "ENTER BEGINS IT AGAIN"
+  Picture.Words.draw t.screen ~x ~y ~size:5 white words
 
 let lay_pointer t (x, y) = function
   | None -> ()

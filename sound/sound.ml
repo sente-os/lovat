@@ -10,6 +10,7 @@ external raw_load : string -> (int, string) result = "commandos_sound_load"
 external raw_play : int -> float -> float -> unit = "commandos_sound_play"
 external raw_sounds : int -> bool = "commandos_sound_sounds"
 external raw_stop : int -> unit = "commandos_sound_stop"
+external raw_volume : float -> unit = "commandos_sound_volume"
 external raw_playing : unit -> int = "commandos_sound_playing"
 
 let sdl result = Result.map_error (fun message -> Sdl message) result
@@ -20,4 +21,5 @@ let within part = Float.max 0. (Float.min 1. part)
 let play () sound ~left ~right = raw_play sound (within left) (within right)
 let sounds () sound = raw_sounds sound
 let stop () sound = raw_stop sound
+let volume () part = raw_volume (within part)
 let playing () = raw_playing ()

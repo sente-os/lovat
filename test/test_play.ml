@@ -69,7 +69,8 @@ let test_nowhere () =
 let mission =
   {|.FASE0000 [
   .DATOSFICHEROSMISION [ .BOXTOOLTIP TOY.TIP
-    .VOLUMENES TOY.VOL .SECTORES TOY.SEC .WADMAP TOYS ]
+    .VOLUMENES TOY.VOL .SECTORES TOY.SEC .WADMAP TOYS
+    .INTROSCRIPT TOY.SCR ]
   .BRIEFING [ .TEXTOS TOY.STR ]
   .MAP [ .SCALE 0.5 .XY [ 5 6.5 ] .BITMAP TOY.RLE ]
   .XY [ 30 40 ]
@@ -142,6 +143,7 @@ let test_mission () =
         volumes;
         sectors;
         pictures;
+        intro;
       } ->
       Alcotest.(check (option (pair string (list (float 0.)))))
         "its notebook"
@@ -158,8 +160,9 @@ let test_mission () =
           Some "TOY.VOL";
           Some "TOY.SEC";
           Some "TOYS";
+          Some "TOY.SCR";
         ]
-        [ briefing; tips; volumes; sectors; pictures ];
+        [ briefing; tips; volumes; sectors; pictures; intro ];
       Alcotest.(check (option (pair int int)))
         "where it begins"
         (Some (30, 40))

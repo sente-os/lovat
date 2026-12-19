@@ -106,14 +106,25 @@ static char key_typed(const SDL_Keysym *key) {
     return '\x1b';
   case SDLK_TAB:
     return '\t';
-  case SDLK_F1:
+  case SDLK_BACKSPACE:
+    return '\b';
+  case SDLK_UP:
     return '\x01';
+  case SDLK_DOWN:
+    return '\x02';
+  case SDLK_LEFT:
+    return '\x03';
+  case SDLK_RIGHT:
+    return '\x04';
   default:
     break;
   }
   if (key->sym >= SDLK_a && key->sym <= SDLK_z)
     return (char)(control ? key->sym - SDLK_a + 'A' : key->sym);
   if (key->sym >= SDLK_0 && key->sym <= SDLK_9) return (char)key->sym;
+  if (key->sym == SDLK_SPACE || key->sym == SDLK_MINUS) return (char)key->sym;
+  if (key->sym >= SDLK_F1 && key->sym <= SDLK_F12)
+    return (char)(key->sym - SDLK_F1 + 0x10);
   return 0;
 }
 

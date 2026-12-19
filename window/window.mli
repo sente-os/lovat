@@ -31,12 +31,14 @@ type click = {
 }
 
 type key =
-  | Char of char  (** a small letter or a digit *)
+  | Char of char  (** a small letter, a digit, a space or a hyphen *)
   | Control of char  (** a small letter, with Control held down *)
+  | F of int  (** from 1 *)
+  | Arrow of [ `Up | `Down | `Left | `Right ]
   | Enter
   | Escape
   | Tab
-  | F1
+  | Backspace
 
 type zoom = In | Out | Normal
 

@@ -47,6 +47,17 @@ val paste_picked :
     as often as it is named: one larger or smaller than it. Those that [from]
     has not are the nearest it has. *)
 
+val paste_whole :
+  t -> from:pixels -> width:int -> height:int -> wide:float -> unit
+(** The whole of a picture that has so many pixels, as large as there is room
+    for, in the middle, and black round it. [wide] is how wide it is to look for
+    its height. *)
+
+val blend : t -> t -> t -> part:float -> unit
+(** [blend t a b ~part] fills [t] with what is between [a], where [part] is 0,
+    and [b], where it is 1.
+    @raise Invalid_argument where they differ in size. *)
+
 val box : t -> left:int -> top:int -> right:int -> bottom:int -> int -> unit
 (** The line round a box, through these pixels. *)
 
