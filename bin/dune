@@ -1,0 +1,3 @@
+(executable
+ (name commandos)
+ (libraries formats picture window))

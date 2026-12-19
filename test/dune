@@ -1,0 +1,4 @@
+(tests
+ (names test_formats test_picture)
+ (modules test_formats test_picture made)
+ (libraries formats picture alcotest))

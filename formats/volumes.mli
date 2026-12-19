@@ -1,0 +1,36 @@
+(** A mission's map, [MAPA0000.VOL]: its volumes, as houses and trees, and the
+    tiles that show each. *)
+
+type tile = {
+  x : int;  (** where it is on the map's picture, as [y] is *)
+  y : int;
+  width : int;
+  height : int;
+  from_x : int;  (** where in its picture it begins, as [from_y] is *)
+  from_y : int;
+  picture : string;
+  mirrored : bool;  (** left for right *)
+  flipped : bool;  (** top for bottom *)
+  light : bool;
+}
+
+type volume = {
+  name : string;
+  y : int;
+      (** how far its middle is down the ground, which the map's picture shows
+          from above and the front, so foreshortened *)
+  bottom : int;  (** its lowest point's height above the ground *)
+  height : int;  (** from its lowest point to its highest *)
+  tiles : tile list;
+}
+
+type t = {
+  width : int;  (** the map's picture's, in pixels, as [height] is *)
+  height : int;
+  volumes : volume list;  (** in the file's order *)
+}
+
+type error = Bad_line of { line : int; text : string } | No_size
+
+val error_to_string : error -> string
+val of_string : string -> (t, error) result
