@@ -190,6 +190,62 @@ and through any wall. After one, a soldier is deaf for 15 ticks.
 Its ground is 0 for land, 1 for shallow water, 2 for snow or sand, 3 for deep
 water.
 
+## The screen
+
+The engine doesn't follow this yet: it puts the faces and the things straight
+on the map. All in pixels, for a screen W wide and H high. The pictures are
+in `DATOS/RECURSOS/BMPS/SYSTEM/`.
+
+- The top bar is at 0, 0: `BARRA01.BMP`, and `BARRA02.BMP` right after it, 45
+  high. They and the strap come in a set a screen size, `GLOBAL/640X480.WAD`,
+  `800X600.WAD` and `1024X768.WAD`.
+- The faces stand on it from 5, one in every 65. The first of a face's
+  pictures is grey and turned away, the eighth in colour, looking at the
+  player, and the tenth a skull. The manual shows the men who aren't led in
+  grey.
+- The red of a man's health is 47 into his frame, 37 high when he is well, and
+  ends 39 down.
+- The buttons on the bar are in `GLOBAL/GLOBAL.WAD`. With x where `BARRA02`
+  begins: lie down, `AGACHAR`, at x + 15, 14; stand up, `DEPIE`, at x + 65, 0.
+  The eye, `P_OJOAL0`, comes right after the bar; the camera, `CAMARA`, is 70
+  left of it, and help, `INTERROG`, 100 left of it and 5 down.
+- The strap, `BARS0000.RLE` and `BARS0001.RLE` under it, runs down the right
+  edge from 45.
+- The knapsack, `MOCHILA.RLE`, 112 by 149, is in the bottom right corner while
+  somebody is led. Tab moves it and the strap to the left.
+- Each thing lies at a place of its own, from the knapsack's top left corner:
+
+| Thing | At | Thing | At |
+|---|---|---|---|
+| `IT_MANO` | 50, -66 | `IT_PISTOLA` | 59, 46 |
+| `IT_CUCHILLO` | -7, 7 | `IT_METRALLETA` | -12, -2 |
+| `IT_ARPON` | 16, 6 | `IT_BALLESTA` | 60, 27 |
+| `IT_SEGNUELO` | -9, 48 | `IT_ACTSENUELOON`, `OFF` | 8, 79 |
+| `IT_TRAJEBUZO` | 57, 85 | `IT_BALSA` | -23, 52 |
+| `IT_CAMUFLARSE` | 60, 90 | `IT_BOTIQUIN` | 42, -12 |
+| `IT_PIOLET` | -8, 27 | `IT_LLAVE` | 17, 32 |
+| `IT_GRANADA` | 20, 45 | `IT_BOMBATIEMPO` | 8, 118 |
+| `IT_ACTIVADOR` | -8, 79 | `IT_CARTUCHO` | 71, 45 |
+| `IT_LANZALLAMAS` | 31, -13 | `IT_FUSIL` | 71, -165 |
+| `IT_MIRILLA` | 0, 12 | `IT_INSIGNIA` | 8, 52 |
+| `IT_UNIFORME` | -23, 52 | `IT_ALICATE` | 67, 11 |
+| `IT_JERINGUILLALETAL` | 68, 56 | `IT_CEPO` | -8, -13 |
+| `IT_CARA`, a man's photograph | 4, -120 | | |
+
+- A thing has a line round it while the mouse is over it, and other colours
+  while it is pressed.
+- The map notebook slides out from the right edge, under the bar. Put away, 20
+  of it shows: that 20 means this is a guess. The mission's script names its
+  picture, how small the map is on it and where the map begins: `.MAP`, with
+  `.BITMAP`, `.SCALE` and `.XY`. It shows the player's men in blue, soldiers
+  in red, and what is seen as a rectangle. A click on it moves the view.
+- The number keys choose a man by who he is: 1 the Green Beret, 2 the Sniper,
+  3 the Marine, 4 the Sapper, 5 the Driver, 6 the Spy, 7 a guest. A click on a
+  face with Control leads him too.
+- The view begins at the mission script's own `.XY`, on the map's picture.
+  That this is its middle is a guess.
+- The briefing is the file that `.BRIEFING` names, `MB00.STR` for the first.
+
 ## How far it is checked
 
 The missions' own starts are a test of the rules on seeing, since a mission
