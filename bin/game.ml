@@ -209,6 +209,24 @@ let again t =
 let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
 let outcome t = World.outcome t.world
+let merit t = World.merit t.world
+let words t = Desk.text t.desk
+
+(* A new line is written there as a stroke and an n. *)
+let lines words =
+  let after_stroke part =
+    if String.starts_with ~prefix:"n" part then
+      String.sub part 1 (String.length part - 1)
+    else part
+  in
+  match String.split_on_char '\\' words with
+  | [] -> []
+  | first :: rest ->
+      List.filter
+        (fun line -> not (String.equal line ""))
+        (List.map String.trim (first :: List.map after_stroke rest))
+
+let why t = Option.fold (words t (World.why t.world)) ~none:[] ~some:lines
 let cues t = World.cues t.world
 let said t = t.said
 

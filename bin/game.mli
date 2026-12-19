@@ -25,6 +25,15 @@ val after : float -> t -> t
 
 val outcome : t -> Play.World.outcome option
 
+val why : t -> string list
+(** Why it was lost, in the game's own words, line by line. *)
+
+val words : t -> string -> string option
+(** The game's own, of that key. *)
+
+val merit : t -> int
+(** As {!Play.World.merit}. *)
+
 val cues : t -> Play.World.cue list
 (** What is heard, as {!Play.World.cues}. *)
 

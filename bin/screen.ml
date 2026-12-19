@@ -429,8 +429,9 @@ let mark_colour = 0xf800
 let draw_outcome t outcome =
   let words =
     match (outcome : Play.World.outcome) with
-    | Won -> "MISSION ACCOMPLISHED"
-    | Lost -> "MISSION FAILED"
+    | Won ->
+        Option.value (Game.words t.game "MCOM") ~default:"MISSION COMPLETED"
+    | Lost -> Option.value (Game.words t.game "GOVE") ~default:"GAME OVER"
   in
   let width, height = size t in
   let x = width / 2 and y = height / 3 in

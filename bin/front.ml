@@ -159,7 +159,10 @@ let ended t played outcome =
   let mission = played.mission in
   let t =
     match (outcome : Play.World.outcome) with
-    | Won -> with_settings t (Play.Settings.won t.settings ~mission ~merit:0)
+    | Won ->
+        with_settings t
+          (Play.Settings.won t.settings ~mission
+             ~merit:(Game.merit (Screen.game played.screen)))
     | Lost -> t
   in
   Speaker.music t.speaker
@@ -252,7 +255,7 @@ let after seconds (input : Window.input) t =
 
 (* {1 Drawing it} *)
 
-let draw_judged t { played = _; outcome; since = _ } =
+let draw_judged t { played; outcome; since = _ } =
   let width, height = t.size in
   let canvas = Canvas.create ~width ~height in
   Menu.lay_behind t.art canvas;
@@ -260,7 +263,21 @@ let draw_judged t { played = _; outcome; since = _ } =
   let x = width / 2 in
   Menu.title t.art canvas ~x ~y:(height / 4)
     (words (match outcome with Won -> "MCOM" | Lost -> "GOVE"));
-  Menu.line t.art canvas ~x ~y:(height / 2) (words "KCON");
+  let game = Screen.game played.screen in
+  let told =
+    match outcome with
+    | Lost -> Game.why game
+    | Won ->
+        [
+          Printf.sprintf "%s %d" (words "4X00") (Game.merit game);
+          Printf.sprintf "%s %d" (words "4X01") (Play.Settings.merit t.settings);
+        ]
+  in
+  List.iteri
+    (fun n line ->
+      Menu.line t.art canvas ~x ~y:((height * 2 / 5) + (30 * n)) line)
+    told;
+  Menu.line t.art canvas ~x ~y:(height * 2 / 3) (words "KCON");
   canvas
 
 let draw_credits t page =

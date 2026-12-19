@@ -19,10 +19,10 @@ let way_off = function
 
 (* These wait until the explosions are over. *)
 let waits_out number = number = 0 || number = 17
-let all_dead = { State.outcome = Lost; why = "MUERTOS" }
-let one_dead = { State.outcome = Lost; why = "MUERTO" }
-let no_vehicle = { State.outcome = Lost; why = "VEHICULO" }
-let left_behind = { State.outcome = Lost; why = "ATRAS" }
+let all_dead = { State.outcome = Lost; why = "ALMU" }
+let one_dead = { State.outcome = Lost; why = "AMUC" }
+let no_vehicle = { State.outcome = Lost; why = "NOES" }
+let left_behind = { State.outcome = Lost; why = "ALOL" }
 let won = { State.outcome = Won; why = "" }
 let wait = 100
 
