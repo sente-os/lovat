@@ -192,27 +192,37 @@ water.
 
 ## The screen
 
-The engine doesn't follow this yet: it puts the faces and the things straight
-on the map. All in pixels, for a screen W wide and H high. The pictures are
-in `DATOS/RECURSOS/BMPS/SYSTEM/`.
+All in pixels, for a screen W wide and H high. The pictures are in
+`DATOS/RECURSOS/BMPS/SYSTEM/`. Where it isn't said to be a guess, or ours, it
+was read in the original's program.
+
+**What lies over what**, from the bottom: the map; the bar and the strap; the
+faces; the notebook; the knapsack, the things on it and the buttons. The bar
+and the strap are beside the map, not over it.
 
 - The top bar is at 0, 0: `BARRA01.BMP`, and `BARRA02.BMP` right after it, 45
   high. They and the strap come in a set a screen size, `GLOBAL/640X480.WAD`,
-  `800X600.WAD` and `1024X768.WAD`.
-- The faces stand on it from 5, one in every 65. The first of a face's
-  pictures is grey and turned away, the eighth in colour, looking at the
-  player, and the tenth a skull. The manual shows the men who aren't led in
-  grey.
+  `800X600.WAD` and `1024X768.WAD`. Ours has windows of any size: it takes the
+  largest set that fits, and repeats the second picture for as long as the
+  window goes on.
+- The faces stand on it from 5, one in every 65. A face has ten pictures: the
+  first is grey and turned away, the eighth in colour, looking at the player,
+  and the tenth a skull. He turns through them once he is led, and back once
+  he isn't. How fast is a guess.
 - The red of a man's health is 47 into his frame, 37 high when he is well, and
   ends 39 down.
 - The buttons on the bar are in `GLOBAL/GLOBAL.WAD`. With x where `BARRA02`
   begins: lie down, `AGACHAR`, at x + 15, 14; stand up, `DEPIE`, at x + 65, 0.
-  The eye, `P_OJOAL0`, comes right after the bar; the camera, `CAMARA`, is 70
-  left of it, and help, `INTERROG`, 100 left of it and 5 down.
-- The strap, `BARS0000.RLE` and `BARS0001.RLE` under it, runs down the right
-  edge from 45.
+  On the screen of 1024 that is where a sixth face would be, and ours moves
+  them right of the last face. The eye, `P_OJOAL0`, is at the right end of the
+  bar; the camera, `CAMARA`, is 70 left of it, and the question mark,
+  `INTERROG`, 100 left of it and 5 down.
+- The strap, `BARS0000.RLE` and `BARS0001.RLE` under it, 36 wide, runs down
+  the right edge from 45, whether or not anybody is led.
 - The knapsack, `MOCHILA.RLE`, 112 by 149, is in the bottom right corner while
-  somebody is led. Tab moves it and the strap to the left.
+  somebody is led. Tab moves it, the strap and the notebook to the left; the
+  knapsack and the strap are then mirrored, and so are the places of the
+  things, but not their pictures.
 - Each thing lies at a place of its own, from the knapsack's top left corner:
 
 | Thing | At | Thing | At |
@@ -232,19 +242,70 @@ in `DATOS/RECURSOS/BMPS/SYSTEM/`.
 | `IT_JERINGUILLALETAL` | 68, 56 | `IT_CEPO` | -8, -13 |
 | `IT_CARA`, a man's photograph | 4, -120 | | |
 
+- Which thing lies over which is a guess: in the order of the mission's script.
 - A thing has a line round it while the mouse is over it, and other colours
-  while it is pressed.
-- The map notebook slides out from the right edge, under the bar. Put away, 20
-  of it shows: that 20 means this is a guess. The mission's script names its
-  picture, how small the map is on it and where the map begins: `.MAP`, with
-  `.BITMAP`, `.SCALE` and `.XY`. It shows the player's men in blue, soldiers
-  in red, and what is seen as a rectangle. A click on it moves the view.
-- The number keys choose a man by who he is: 1 the Green Beret, 2 the Sniper,
-  3 the Marine, 4 the Sapper, 5 the Driver, 6 the Spy, 7 a guest. A click on a
-  face with Control leads him too.
-- The view begins at the mission script's own `.XY`, on the map's picture.
-  That this is its middle is a guess.
-- The briefing is the file that `.BRIEFING` names, `MB00.STR` for the first.
+  while it is pressed: its file has a second palette, whose name begins with
+  `P_`. That what is in hand stays in them is a guess.
+
+**The map notebook** is at the side, 47 down. Put away, a fifth of its width
+shows, or 13 hundredths of one that is wider than it is high.
+
+- A click on it brings it out, and then a click on it moves the view there. It
+  stays while the mouse is over it, and slides back once the mouse is gone.
+- It slides by 5 hundredths of its width in the first tick and 5 more in each
+  after, up to 40.
+- The mission's script has it in `.MAP`: `.BITMAP`, its picture in
+  `LIBRETAS/`; `.SCALE`, how small the map is on it; `.XY`, where the map
+  begins on it.
+- It shows the player's men in blue, 0, 0, 255, soldiers in red, 255, 0, 0,
+  each a cross of five pixels, and what is seen as a rectangle, whose colour
+  isn't known: green is a guess.
+- A red circle is drawn round what is to be blown up, in seven pictures,
+  `CIRC0000` to `CIRC0006`. Ours shows the last alone, and where its middle is
+  was measured on the picture.
+- Its folded corner, `DOBLEZ`, is 6 from its left and at its bottom. It opens
+  the briefing's notes, as Ctrl+B does.
+
+**The notes** are the page `MISC/MBRIEFMA.BMP`, in the middle of the screen,
+with the words that `.BRIEFING` names, `MB00.STR` for the first mission.
+
+- `DATE`, `PLAC` and `TITL` are 110, 125 and 140 down, with their labels at 90
+  from `GLOBAL.STR`, and themselves at 150. The lines `0000` and on are at 90
+  from 180 down, 12 apart, at most 25 of them, until one is `%k`.
+- The letters are `COMANDO.FNT`: red for the labels, black for the rest, on
+  205, 210, 163.
+- Ours shows them as a mission begins, adds a line that names the keys, and
+  waits while they or the help are there. What closes them in the original
+  isn't read: in ours any key or click does.
+
+**The help** is nine pages of the game's own, `HELPMENU.BMP` and `HELP01` to
+`HELP08`, behind F1. They name some keys ours doesn't have yet.
+
+**Choosing men.** The number keys choose a man by who he is: 1 the Green
+Beret, 2 the Sniper, 3 the Marine, 4 the Sapper, 5 the Driver, 6 the Spy, 7 a
+guest; 0 nobody. A click on a face leads him alone, or nobody where he was
+led; with Control it adds him, or takes him away.
+
+**The eye, the camera and the question mark** each change the pointer for the
+next click.
+
+- The eye shows the view of the guard it is clicked on, as Shift-click does. A
+  right click on the eye shows no view again.
+- The camera goes with whoever it is clicked on, as Alt-click does. A sign at
+  the lower left, `CAMAESQU`, says so, and a click on it, or Alt-click on the
+  ground, lets go.
+- The question mark tells what something is called. The names are in
+  `GLOBAL.STR`, and those of parts of the map in the file that `.BOXTOOLTIP`
+  names: left, top, width, height and the name's key. Ours names whatever is
+  under it at once, and a thing on the panel also when the mouse rests there
+  for half a second.
+
+**The pointer** is an arrow, `C_FLECHA`, where a click does nothing on the
+map and over the panel; `C_TIERRA` where those who are led would walk,
+`C_AGUA` where they would row, and `C_USAR1` on a boat they would get into.
+
+**The view begins** at the mission script's own `.XY`, on the map's picture.
+That this is its middle is a guess.
 
 ## How far it is checked
 
@@ -260,3 +321,7 @@ prisoner is among them, and patrols that should still be indoors may be.
 Of the first mission: hiding in its three houses, the truck, footprints in the
 snow, folding the dinghy, the flames and the crater of an explosion, and what
 the men answer.
+
+Of the screen: zooming, several views at once (F2 to F7), the red mark that
+Shift-click leaves on the ground and whoever sees it is shown by, a face that
+flashes when the man is hit, and the count of shots and doses left.

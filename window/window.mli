@@ -1,5 +1,5 @@
-(** The program's one window, in SDL2: it shows part of a picture, and says what
-    the keys and the mouse do. Called from one thread alone. *)
+(** The program's one window, in SDL2: it shows a picture, and says what the
+    keys and the mouse do. Called from one thread alone. *)
 
 type pixels =
   (int, Bigarray.int16_unsigned_elt, Bigarray.c_layout) Bigarray.Array1.t
@@ -10,42 +10,56 @@ type error = Sdl of string  (** what SDL2 says *)
 
 val error_to_string : error -> string
 
-val open_ : title:string -> width:int -> height:int -> (t, error) result
-(** A window that shows [width] by [height] of a picture's pixels, scaled to the
-    window's size. The mouse has no pointer over it: the picture is to show one.
-*)
+val open_ :
+  title:string ->
+  smallest:int * int ->
+  largest:int * int ->
+  int * int ->
+  (t, error) result
+(** A window of that width and height, or as much of it as the screen has room
+    for, which the player can make any size between the other two. The mouse has
+    no pointer over it: the picture is to show one. *)
 
 val close : t -> unit
 
 type click = {
-  at : int * int;  (** in what is shown *)
+  at : int * int;  (** in the window *)
   double : bool;  (** the second of two *)
-  shift : bool;  (** with Shift held down *)
+  shift : bool;  (** with Shift held down, as the others *)
+  control : bool;
+  alt : bool;
 }
 
+type key =
+  | Char of char  (** a small letter or a digit *)
+  | Control of char  (** a small letter, with Control held down *)
+  | Enter
+  | Escape
+  | Tab
+  | F1
+
 type input = {
-  quit : bool;  (** the window was closed, or Escape pressed *)
+  quit : bool;  (** the window was closed *)
   left : bool;  (** held down now, as each is, and the arrow keys alike *)
   right : bool;
   up : bool;
   down : bool;
   mouse : (int * int) option;
-      (** where in what is shown, while the mouse is over the window *)
+      (** where in the window, while the mouse is over it *)
   click : click option;  (** the left button's last *)
   marking : bool;  (** the right button is held down *)
-  typed : string;
-      (** letters, in small ones, digits, and ['\n'] for Enter, each once *)
+  typed : key list;  (** each once, however long it is held *)
+  size : int * int;  (** the window's width and height now *)
 }
 
 val input : t -> input
 (** What has happened since it was last asked. *)
 
-val show :
-  t -> pixels -> picture_width:int -> x:int -> y:int -> (unit, error) result
-(** Shows the part of the picture whose top left corner is at [x], [y], and
-    waits for the screen's next refresh, or where the system cannot say when
-    that is, until 8 ms have passed since the last.
-    @raise Invalid_argument where that part is not all within the picture. *)
+val show : t -> pixels -> width:int -> height:int -> (unit, error) result
+(** Shows the picture of that size over the whole window, and waits for the
+    screen's next refresh, or where the system cannot say when that is, until 8
+    ms have passed since the last.
+    @raise Invalid_argument where there are not so many pixels. *)
 
 val seconds : unit -> float
 (** Since SDL2 began: for how long a thing took. *)

@@ -1,0 +1,29 @@
+(** The player's screen: a mission, the part of its map that is seen, what lies
+    over it, and what the mouse and the keys do. *)
+
+type t
+
+val make : Game.t -> briefed:bool -> int * int -> t
+(** Of that width and height. It begins with the notes of the briefing, unless
+    the player is [briefed] already. *)
+
+val largest : Game.t -> int * int
+(** A larger one has no more of the map to show. *)
+
+val game : t -> Game.t
+
+val after : float -> Window.input -> t -> t
+(** That many seconds later, with what the player did meanwhile. While a page
+    lies over it, the mission waits. *)
+
+val look_along : t -> float -> t
+(** From the map's top left corner, at 0, to its bottom right one, at 1. *)
+
+val cues : t -> Play.World.cue list
+(** What is heard of the time the last {!after} took. *)
+
+val middle : t -> int * int
+(** On the map's picture, of what is seen. *)
+
+val draw : t -> Picture.Canvas.t
+(** The whole screen. It is drawn over by the next. *)

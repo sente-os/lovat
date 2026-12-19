@@ -9,20 +9,29 @@ The first mission is won when the radio station has blown up and all three of
 your men are alive. A shot sets off a barrel of fuel, and the Green Beret can
 carry one.
 
+A mission begins with the Colonel's notes. F1 opens the game's own help, which
+names every key; those for zooming, several views and saving do nothing yet.
+
 | To | Do this |
 |---|---|
-| look around | the arrow keys, or the mouse at an edge |
-| choose a man | click him or his face, or press its number from the left; 0 chooses nobody |
-| choose several | drag round them with the right button |
+| look around | the arrow keys, or the mouse at an edge; or click the notebook at the side, then a place on it |
+| see more of the map | make the window larger |
+| read the notes again | click the notebook's folded corner, or Ctrl+B |
+| choose a man | click him or his face, or press his number: 1 the Green Beret, 3 the Marine, 5 the Driver; 0 chooses nobody |
+| choose several | Control-click their faces, or drag round them with the right button |
 | walk somewhere | click there; double-click to run |
-| lie down, and crawl | C |
-| stand up | S |
-| see what a guard sees | Shift-click him, and again to stop |
-| take something in hand | click it at the right, or press its key |
+| lie down, and crawl | C, or the man lying on the bar |
+| stand up | S, or the man standing there |
+| see what a guard sees | click the eye, then him; or Shift-click him, and again to stop |
+| follow somebody | click the camera, then him; or Alt-click him. Click the small camera at the lower left to stop |
+| learn what something is called | click the question mark, then point at it |
+| take something in hand | click it in the knapsack, or press its key |
 | use it | click who or what it is for; double-click to run there |
 | put it away, put down what he carries, come out of hiding | click with the right button |
 | climb a wall, with the Green Beret | click on top of it |
 | get into the dinghy | click it; the Marine rows |
+| move the knapsack to the other side | Tab |
+| pause | P |
 | begin again, once it is over | Enter |
 
 | Key | What it takes | Key | What it takes |

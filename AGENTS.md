@@ -17,15 +17,17 @@ lint` runs wherever litany does.
 ## Layout
 
 ```
-formats/  the original's files: its archive, pictures, maps, animations, scripts
+formats/  the original's files: its archive, pictures, maps, animations, scripts,
+          letters and words
 picture/  a map drawn from its tiles, who is on it, behind what hides them, and
-          the panel over it
+          the panel round it, with its notebook
 play/     a mission: who is in it, the ways they walk, where one can, and
           whom a guard sees; what soldiers do about it, and what the player's
           men can do; how it is won and lost
-window/   SDL2, in C: a window that shows part of a picture, and its input
+window/   SDL2, in C: a window that shows a picture, and its input
 sound/    SDL2, in C: sounds, several at once
-bin/      the program
+bin/      the program: game.ml is the mission, desk.ml the screen's pictures and
+          words, screen.ml what the mouse and the keys do on it
 docs/     rules.md: how the original behaves, in words
 test/     tests, on files they make themselves
 ```

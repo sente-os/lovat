@@ -1,0 +1,483 @@
+module Canvas = Picture.Canvas
+module Notebook = Picture.Notebook
+module Panel = Picture.Panel
+
+type page = Notes | Help of int | Paused
+
+type marked = {
+  from : int * int;  (** on the map, as the view may move meanwhile *)
+  until : int * int;
+  on_panel : Panel.part option;  (** where the button went down *)
+}
+
+type t = {
+  game : Game.t;
+  screen : Canvas.t;
+  seen : Canvas.t;  (** the part of the map that is seen *)
+  x : float;  (** its left side, on the map *)
+  y : float;
+  side : Panel.side;
+  notebook : Notebook.t;
+  page : page option;
+  marked : marked option;
+  mouse : (int * int) option;
+  rested : float;  (** for how many seconds the mouse has been there *)
+  cues : Play.World.cue list;
+}
+
+let game t = t.game
+let cues t = t.cues
+
+(* How near an edge the mouse scrolls from, and how far in a second. *)
+let edge = 12
+let scroll_speed = 700.
+
+(* {1 Its size} *)
+
+let size t = (Canvas.width t.screen, Canvas.height t.screen)
+
+let canvases game ~side (width, height) =
+  let _, _, wide, high = Panel.room ~width ~height ~side in
+  ( Canvas.create ~width ~height,
+    Canvas.create
+      ~width:(Int.min wide (Game.width game))
+      ~height:(Int.min high (Game.height game)) )
+
+let within ~low ~high n = Float.max low (Float.min high n)
+
+(* Within the map. *)
+let look_from t (x, y) =
+  {
+    t with
+    x =
+      within ~low:0. x
+        ~high:(float_of_int (Game.width t.game - Canvas.width t.seen));
+    y =
+      within ~low:0. y
+        ~high:(float_of_int (Game.height t.game - Canvas.height t.seen));
+  }
+
+let look_at t (x, y) =
+  look_from t
+    ( float_of_int (x - (Canvas.width t.seen / 2)),
+      float_of_int (y - (Canvas.height t.seen / 2)) )
+
+let left t = Float.to_int t.x
+let top t = Float.to_int t.y
+
+let middle t =
+  (left t + (Canvas.width t.seen / 2), top t + (Canvas.height t.seen / 2))
+
+let largest game =
+  let _, _, wide, high =
+    Panel.room ~width:(Game.width game) ~height:(Game.height game)
+      ~side:Panel.Right
+  in
+  ((2 * Game.width game) - wide, (2 * Game.height game) - high)
+
+let away game =
+  let width, height =
+    Option.value (Desk.page_size (Game.desk game)) ~default:(1, 1)
+  in
+  Notebook.away ~width ~height
+
+let make game ~briefed size =
+  let side = Panel.Right in
+  let screen, seen = canvases game ~side size in
+  let page =
+    if briefed || Option.is_none (Desk.notes (Game.desk game)) then None
+    else Some Notes
+  in
+  look_at
+    {
+      game;
+      screen;
+      seen;
+      x = 0.;
+      y = 0.;
+      side;
+      notebook = away game;
+      page;
+      marked = None;
+      mouse = None;
+      rested = 0.;
+      cues = [];
+    }
+    (Game.start game)
+
+(* What was in the middle stays there. *)
+let resized t new_size =
+  let width, height = new_size in
+  let old_width, old_height = size t in
+  if (width = old_width && height = old_height) || width <= 0 || height <= 0
+  then t
+  else
+    let middle = middle t in
+    let screen, seen = canvases t.game ~side:t.side new_size in
+    look_at { t with screen; seen } middle
+
+let look_along t part =
+  let along all seen = part *. float_of_int (all - seen) in
+  look_from t
+    ( along (Game.width t.game) (Canvas.width t.seen),
+      along (Game.height t.game) (Canvas.height t.seen) )
+
+(* {1 What is where} *)
+
+(* Where the map begins on the screen; in the middle of its room, where it is
+   smaller than that. *)
+let map_at t =
+  let width, height = size t in
+  let left, top, wide, high = Panel.room ~width ~height ~side:t.side in
+  ( left + ((wide - Canvas.width t.seen) / 2),
+    top + ((high - Canvas.height t.seen) / 2) )
+
+let on_map t (x, y) =
+  let across, down = map_at t in
+  (left t + x - across, top t + y - down)
+
+let panel t =
+  let width, height = size t in
+  Game.panel t.game
+    ~notebook:(Notebook.shown t.notebook)
+    ~seen:(left t, top t, Canvas.width t.seen, Canvas.height t.seen)
+    ~width ~height ~side:t.side
+
+let part_at t (x, y) = Panel.at (panel t) ~x ~y
+
+let on_notebook = function
+  | Some (Panel.Corner | Page _) -> true
+  | Some (Face _ | Item _ | Lie_down | Stand_up | Help | Camera | Eye | Bare)
+  | None ->
+      false
+
+(* {1 Keys} *)
+
+let notes t =
+  match Desk.notes (Game.desk t.game) with
+  | Some _ -> { t with page = Some Notes }
+  | None -> t
+
+let help t n =
+  match Desk.help (Game.desk t.game) n with
+  | Some _ -> { t with page = Some (Help n) }
+  | None -> t
+
+let with_game t game = { t with game }
+
+let other_side t =
+  let side = match t.side with Panel.Left -> Panel.Right | Right -> Left in
+  { t with side; notebook = away t.game }
+
+let typed t (key : Window.key) =
+  let take things = with_game t (Game.take t.game things) in
+  match key with
+  | Char 'c' -> with_game t (Game.lie_down t.game)
+  | Char 's' -> with_game t (Game.stand_up t.game)
+  | Char 'x' -> take [ "IT_CUCHILLO" ]
+  | Char 'g' -> take [ "IT_PISTOLA" ]
+  | Char 'm' -> take [ "IT_METRALLETA" ]
+  | Char 'j' -> take [ "IT_ARPON" ]
+  | Char 'h' -> take [ "IT_MANO" ]
+  | Char 'k' -> take [ "IT_BOTIQUIN" ]
+  | Char 'f' -> take [ "IT_CAMUFLARSE" ]
+  | Char 'd' -> take [ "IT_TRAJEBUZO" ]
+  | Char 'q' -> take [ "IT_SEGNUELO" ]
+  | Char 'i' -> take [ "IT_ACTSENUELOON"; "IT_ACTSENUELOOFF" ]
+  | Char 'p' -> { t with page = Some Paused }
+  | Char ('0' .. '9' as digit) ->
+      with_game t (Game.lead t.game (Char.code digit - Char.code '0'))
+  | Enter when Option.is_some (Game.outcome t.game) ->
+      let game = Game.again t.game in
+      look_at (with_game t game) (Game.start game)
+  | Escape -> with_game t (Game.give_up t.game)
+  | Tab -> other_side t
+  | F1 -> help t 0
+  | Control 'b' -> notes t
+  | Char _ | Control _ | Enter -> t
+
+(* {1 A page over the screen} *)
+
+let page_at t page =
+  let width, height = size t in
+  ((width - Canvas.width page) / 2, (height - Canvas.height page) / 2)
+
+(* The lines of the help's first page, on it. *)
+let first_line = 83
+let between_lines = 41.7
+
+let line_at t (x, y) =
+  Option.bind
+    (Desk.help (Game.desk t.game) 0)
+    (fun page ->
+      let left, top = page_at t page in
+      let line =
+        Float.to_int
+          (Float.floor (float_of_int (y - top - first_line) /. between_lines))
+      in
+      if x >= left && x < left + Canvas.width page && line >= 0 && line < 8 then
+        Some (line + 1)
+      else None)
+
+let on_page t page (input : Window.input) =
+  let closed = { t with page = None } in
+  let key t (key : Window.key) =
+    match (page, key) with
+    | Help 0, Char ('1' .. '8' as digit) ->
+        help t (Char.code digit - Char.code '0')
+    | Help 0, _ -> closed
+    | Help _, _ -> help t 0
+    | (Notes | Paused), F1 -> help t 0
+    | (Notes | Paused), _ -> closed
+  in
+  match (input.typed, input.click) with
+  | first :: _, _ -> key t first
+  | [], None -> t
+  | [], Some { at; _ } -> (
+      match page with
+      | Help 0 -> Option.fold (line_at t at) ~none:closed ~some:(help t)
+      | Help _ -> help t 0
+      | Notes | Paused -> closed)
+
+(* {1 The mouse} *)
+
+let clicked t ({ at; double; shift; control; alt } : Window.click) =
+  match part_at t at with
+  | Some Corner -> notes t
+  | Some (Page (x, y)) ->
+      if Notebook.is_out t.notebook then
+        look_at
+          (with_game t (Game.stop_following t.game))
+          (Desk.on_map (Game.desk t.game) (x, y))
+      else { t with notebook = Notebook.pull t.notebook }
+  | Some
+      ((Face _ | Item _ | Lie_down | Stand_up | Help | Camera | Eye | Bare) as
+       part) ->
+      with_game t (Game.click_panel t.game ~too:control part)
+  | None ->
+      let x, y = on_map t at in
+      with_game t
+        (if shift then Game.show_view t.game ~x ~y
+         else if alt then Game.follow t.game ~x ~y
+         else Game.click t.game ~x ~y ~double ~too:control)
+
+(* The sign that the view follows somebody, at the lower left: a knapsack there
+   is beside it. *)
+let sign t =
+  match (Game.followed t.game, Desk.following (Game.desk t.game)) with
+  | Some _, Some sign ->
+      let _, height = size t in
+      let left = match t.side with Panel.Left -> 116 | Right -> 4 in
+      Some (sign, left, height - Formats.Sprite.height sign - 4)
+  | Some _, None | None, (Some _ | None) -> None
+
+let on_sign t (x, y) =
+  match sign t with
+  | Some (sign, left, top) ->
+      left <= x
+      && x < left + Formats.Sprite.width sign
+      && top <= y
+      && y < top + Formats.Sprite.height sign
+  | None -> false
+
+let click t (click : Window.click) =
+  if on_sign t click.at then with_game t (Game.stop_following t.game)
+  else clicked t click
+
+(* A press of the right button that goes no further than this is a click. *)
+let still = 4
+
+(* Between two corners, whichever they are. *)
+let box (x0, y0) (x1, y1) f =
+  f ~left:(Int.min x0 x1) ~top:(Int.min y0 y1) ~right:(Int.max x0 x1)
+    ~bottom:(Int.max y0 y1)
+
+let let_go t { from; until; on_panel } =
+  let t = { t with marked = None } in
+  let x0, y0 = from and x1, y1 = until in
+  let is_click = Int.abs (x1 - x0) <= still && Int.abs (y1 - y0) <= still in
+  with_game t
+    (match on_panel with
+    | Some Panel.Eye -> Game.show_no_view (Game.give_up t.game)
+    | Some _ -> Game.give_up t.game
+    | None ->
+        if not is_click then box from until (Game.lead_within t.game)
+        else if Game.reaching t.game then Game.give_up t.game
+        else Game.put_away t.game)
+
+let mark t (input : Window.input) =
+  let here = Option.map (on_map t) input.mouse in
+  match (t.marked, here) with
+  | Some marked, Some until when input.marking ->
+      { t with marked = Some { marked with until } }
+  | None, Some here when input.marking ->
+      let on_panel = Option.bind input.mouse (part_at t) in
+      { t with marked = Some { from = here; until = here; on_panel } }
+  | Some _, None when input.marking -> t
+  | Some marked, _ -> let_go t marked
+  | None, _ -> t
+
+(* {1 Time} *)
+
+let scrolled t seconds (input : Window.input) =
+  match Game.followed t.game with
+  | Some place -> look_at t place
+  | None ->
+      let width, height = size t in
+      (* What can be clicked on near an edge is not to run away. *)
+      let free =
+        match Option.bind input.mouse (part_at t) with
+        | None | Some Bare -> true
+        | Some
+            ( Face _ | Item _ | Lie_down | Stand_up | Help | Camera | Eye
+            | Corner | Page _ ) ->
+            false
+      in
+      let at side =
+        match input.mouse with Some at when free -> side at | _ -> false
+      in
+      let by back forward =
+        let step = scroll_speed *. seconds in
+        (if forward then step else 0.) -. if back then step else 0.
+      in
+      look_from t
+        ( t.x
+          +. by
+               (input.left || at (fun (x, _) -> x < edge))
+               (input.right || at (fun (x, _) -> x >= width - edge)),
+          t.y
+          +. by
+               (input.up || at (fun (_, y) -> y < edge))
+               (input.down || at (fun (_, y) -> y >= height - edge)) )
+
+let pointed t seconds (input : Window.input) =
+  let same =
+    match (t.mouse, input.mouse) with
+    | Some (x0, y0), Some (x1, y1) -> x0 = x1 && y0 = y1
+    | None, None -> true
+    | Some _, None | None, Some _ -> false
+  in
+  {
+    t with
+    mouse = input.mouse;
+    rested = (if same then t.rested +. seconds else 0.);
+  }
+
+let ticks_in_a_second = 20.
+
+let after seconds (input : Window.input) t =
+  let t = pointed (resized t input.size) seconds input in
+  match t.page with
+  | Some page -> { (on_page t page input) with marked = None; cues = [] }
+  | None ->
+      let over = on_notebook (Option.bind input.mouse (part_at t)) in
+      let t =
+        {
+          t with
+          game = Game.after seconds t.game;
+          notebook =
+            Notebook.after (seconds *. ticks_in_a_second) ~over t.notebook;
+        }
+      in
+      let t = { t with cues = Game.cues t.game } in
+      let t = List.fold_left typed t input.typed in
+      let t = Option.fold input.click ~none:t ~some:(click t) in
+      scrolled (mark t input) seconds input
+
+(* {1 Drawing it} *)
+
+(* RGB565: all of every colour, and all of its red. *)
+let white = 0xffff
+let mark_colour = 0xf800
+
+let draw_outcome t outcome =
+  let words =
+    match (outcome : Play.World.outcome) with
+    | Won -> "MISSION ACCOMPLISHED"
+    | Lost -> "MISSION FAILED"
+  in
+  let width, height = size t in
+  let x = width / 2 and y = height / 3 in
+  Picture.Words.draw t.screen ~x ~y ~size:5 white words;
+  Picture.Words.draw t.screen ~x ~y:(y + 60) ~size:2 white
+    "ENTER BEGINS IT AGAIN"
+
+let lay_pointer t (x, y) = function
+  | None -> ()
+  | Some (sprite, across, down) ->
+      Canvas.lay_sprite t.screen ~x:(x - across) ~y:(y - down) sprite
+
+(* For how long the mouse rests on a thing before it is named. A guess. *)
+let rest = 0.5
+
+let name t at =
+  let asking = Game.asking t.game in
+  match part_at t at with
+  | Some part ->
+      if asking || t.rested >= rest then Game.name_on_panel t.game part
+      else None
+  | None ->
+      if asking then
+        let x, y = on_map t at in
+        Game.name_at t.game ~x ~y
+      else None
+
+let draw_mouse t at =
+  let width, _ = size t in
+  Option.iter
+    (fun name ->
+      let x, y = at in
+      Desk.tell (Game.desk t.game) t.screen ~left:0 ~right:width
+        (x + 12, y + 34)
+        name)
+    (name t at);
+  lay_pointer t at
+    (match part_at t at with
+    | Some _ when not (Game.reaching t.game) -> Game.arrow t.game
+    | Some _ | None ->
+        let x, y = on_map t at in
+        Game.pointer t.game ~x ~y)
+
+let draw_mark t { from; until; on_panel } =
+  let across, down = map_at t in
+  let on_screen (x, y) = (x - left t + across, y - top t + down) in
+  if Option.is_none on_panel then
+    box (on_screen from) (on_screen until) (Canvas.box t.screen mark_colour)
+
+let draw_page t page =
+  let show canvas =
+    let x, y = page_at t canvas in
+    Canvas.paste t.screen ~from:canvas ~x ~y
+  in
+  let desk = Game.desk t.game in
+  match page with
+  | Notes -> Option.iter show (Desk.notes desk)
+  | Help n -> Option.iter show (Desk.help desk n)
+  | Paused ->
+      let width, height = size t in
+      Picture.Words.draw t.screen ~x:(width / 2) ~y:(height / 3) ~size:4 white
+        "GAME PAUSED"
+
+let draw t =
+  let x, y = map_at t in
+  let _, _, wide, high =
+    let width, height = size t in
+    Panel.room ~width ~height ~side:t.side
+  in
+  if wide > Canvas.width t.seen || high > Canvas.height t.seen then
+    Canvas.clear t.screen;
+  Game.draw t.game t.seen ~x:(left t) ~y:(top t);
+  Canvas.paste t.screen ~from:t.seen ~x ~y;
+  Option.iter (draw_mark t) t.marked;
+  let over = Option.bind t.mouse (part_at t) in
+  Panel.draw (panel t) ?over t.screen;
+  Option.iter
+    (fun (sprite, x, y) -> Canvas.lay_sprite t.screen ~x ~y sprite)
+    (sign t);
+  Option.iter (draw_outcome t) (Game.outcome t.game);
+  (match (t.page, t.mouse) with
+  | Some page, at ->
+      draw_page t page;
+      Option.iter (fun at -> lay_pointer t at (Game.arrow t.game)) at
+  | None, at -> Option.iter (draw_mouse t) at);
+  t.screen

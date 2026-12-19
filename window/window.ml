@@ -2,7 +2,7 @@ type pixels =
   (int, Bigarray.int16_unsigned_elt, Bigarray.c_layout) Bigarray.Array1.t
 
 type handle
-type t = { handle : handle; width : int; height : int }
+type t = handle
 type error = Sdl of string
 
 let error_to_string (Sdl message) = message
@@ -20,11 +20,23 @@ type raw_input = {
   raw_click_x : int;
   raw_click_y : int;
   raw_click_shift : bool;
+  raw_click_control : bool;
+  raw_click_alt : bool;
   raw_marking : bool;
   raw_typed : string;
+  raw_width : int;
+  raw_height : int;
 }
 
-type click = { at : int * int; double : bool; shift : bool }
+type click = {
+  at : int * int;
+  double : bool;
+  shift : bool;
+  control : bool;
+  alt : bool;
+}
+
+type key = Char of char | Control of char | Enter | Escape | Tab | F1
 
 type input = {
   quit : bool;
@@ -35,10 +47,12 @@ type input = {
   mouse : (int * int) option;
   click : click option;
   marking : bool;
-  typed : string;
+  typed : key list;
+  size : int * int;
 }
 
-external raw_open : string -> int -> int -> (handle, string) result
+external raw_open :
+  string -> int * int -> int * int -> int * int -> (handle, string) result
   = "commandos_window_open"
 
 external raw_close : handle -> unit = "commandos_window_close"
@@ -51,15 +65,23 @@ external seconds : unit -> float = "commandos_window_seconds"
 
 let sdl result = Result.map_error (fun message -> Sdl message) result
 
-let open_ ~title ~width ~height =
-  Result.map
-    (fun handle -> { handle; width; height })
-    (sdl (raw_open title width height))
+let open_ ~title ~smallest ~largest size =
+  sdl (raw_open title size smallest largest)
 
-let close t = raw_close t.handle
+let close = raw_close
+
+(* As window_stubs.c writes them: a capital for a letter with Control. *)
+let key = function
+  | '\n' -> Some Enter
+  | '\027' -> Some Escape
+  | '\t' -> Some Tab
+  | '\001' -> Some F1
+  | 'A' .. 'Z' as letter -> Some (Control (Char.lowercase_ascii letter))
+  | ('a' .. 'z' | '0' .. '9') as typed -> Some (Char typed)
+  | _ -> None
 
 let input t =
-  let raw = raw_input t.handle in
+  let raw = raw_input t in
   {
     quit = raw.raw_quit;
     left = raw.raw_left;
@@ -74,17 +96,16 @@ let input t =
              at = (raw.raw_click_x, raw.raw_click_y);
              double = raw.raw_clicks > 1;
              shift = raw.raw_click_shift;
+             control = raw.raw_click_control;
+             alt = raw.raw_click_alt;
            }
        else None);
     marking = raw.raw_marking;
-    typed = raw.raw_typed;
+    typed = List.filter_map key (List.of_seq (String.to_seq raw.raw_typed));
+    size = (raw.raw_width, raw.raw_height);
   }
 
-let show t pixels ~picture_width ~x ~y =
-  let last = ((y + t.height - 1) * picture_width) + x + t.width - 1 in
-  if
-    x < 0 || y < 0
-    || x + t.width > picture_width
-    || last >= Bigarray.Array1.dim pixels
-  then invalid_arg "Window.show: outside the picture";
-  sdl (raw_show t.handle pixels ((y * picture_width) + x) (picture_width * 2))
+let show t pixels ~width ~height =
+  if width <= 0 || height <= 0 || width * height > Bigarray.Array1.dim pixels
+  then invalid_arg "Window.show: not so many pixels";
+  sdl (raw_show t pixels width height)

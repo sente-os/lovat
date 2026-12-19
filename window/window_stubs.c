@@ -11,7 +11,8 @@
 struct window {
   SDL_Window *window;
   SDL_Renderer *renderer;
-  SDL_Texture *texture;
+  SDL_Texture *texture; /* of the size of the last picture shown */
+  int width, height;
   Uint64 shown; /* when the last frame was, in performance counts */
 };
 
@@ -42,23 +43,39 @@ static void destroy(struct window *w) {
   w->window = NULL;
 }
 
-value commandos_window_open(value title, value width, value height) {
-  CAMLparam3(title, width, height);
+/* Room for the window's tab and borders, which SDL2 can't tell of before there
+   is a window: a guess that is enough on Haiku. */
+static const int beside = 20, above = 60;
+
+static int at_most(int wanted, int room, int smallest) {
+  if (wanted > room) wanted = room;
+  return wanted < smallest ? smallest : wanted;
+}
+
+value commandos_window_open(value title, value size, value smallest,
+                            value largest) {
+  CAMLparam4(title, size, smallest, largest);
   CAMLlocal1(v);
   struct window w = {0};
-  int wide = Int_val(width), high = Int_val(height);
+  SDL_Rect screen;
+  int wide = Int_val(Field(size, 0)), high = Int_val(Field(size, 1));
 
   SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
   if (SDL_Init(SDL_INIT_VIDEO) == 0 &&
+      SDL_GetDisplayUsableBounds(0, &screen) == 0) {
+    wide = at_most(wide, screen.w - beside, Int_val(Field(smallest, 0)));
+    high = at_most(high, screen.h - above, Int_val(Field(smallest, 1)));
+  }
+  if (SDL_WasInit(SDL_INIT_VIDEO) &&
       (w.window = SDL_CreateWindow(String_val(title), SDL_WINDOWPOS_CENTERED,
                                    SDL_WINDOWPOS_CENTERED, wide, high,
                                    SDL_WINDOW_RESIZABLE)) &&
       (w.renderer = SDL_CreateRenderer(w.window, -1,
-                                       SDL_RENDERER_PRESENTVSYNC)) &&
-      SDL_RenderSetLogicalSize(w.renderer, wide, high) == 0 &&
-      (w.texture = SDL_CreateTexture(w.renderer, SDL_PIXELFORMAT_RGB565,
-                                     SDL_TEXTUREACCESS_STREAMING, wide,
-                                     high))) {
+                                       SDL_RENDERER_PRESENTVSYNC))) {
+    SDL_SetWindowMinimumSize(w.window, Int_val(Field(smallest, 0)),
+                             Int_val(Field(smallest, 1)));
+    SDL_SetWindowMaximumSize(w.window, Int_val(Field(largest, 0)),
+                             Int_val(Field(largest, 1)));
     v = caml_alloc_custom(&window_operations, sizeof(struct window), 0, 1);
     *Window_val(v) = w;
     SDL_ShowCursor(SDL_DISABLE); /* the picture has its own */
@@ -77,63 +94,82 @@ value commandos_window_close(value window) {
   CAMLreturn(Val_unit);
 }
 
+/* What window.ml reads a key as: 0 for one the game has no use for. */
+static char key_typed(const SDL_Keysym *key) {
+  const int control = (key->mod & KMOD_CTRL) != 0;
+
+  switch (key->sym) {
+  case SDLK_RETURN:
+  case SDLK_KP_ENTER:
+    return '\n';
+  case SDLK_ESCAPE:
+    return '\x1b';
+  case SDLK_TAB:
+    return '\t';
+  case SDLK_F1:
+    return '\x01';
+  default:
+    break;
+  }
+  if (key->sym >= SDLK_a && key->sym <= SDLK_z)
+    return (char)(control ? key->sym - SDLK_a + 'A' : key->sym);
+  if (key->sym >= SDLK_0 && key->sym <= SDLK_9) return (char)key->sym;
+  return 0;
+}
+
 value commandos_window_input(value window) {
   CAMLparam1(window);
   CAMLlocal2(input, text);
   struct window *w = Window_val(window);
   SDL_Event event;
-  int quit = 0, x, y, wide, high, clicks = 0, click_x = 0, click_y = 0, shift = 0;
+  SDL_Keymod held = KMOD_NONE;
+  int quit = 0, x, y, wide, high, clicks = 0, click_x = 0, click_y = 0;
   char typed[32];
   size_t letters = 0;
   Uint32 buttons;
-  float shown_x = 0, shown_y = 0;
   const Uint8 *keys;
 
   while (SDL_PollEvent(&event)) {
     if (event.type == SDL_QUIT) {
       quit = 1;
     } else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
-      const SDL_Keycode key = event.key.keysym.sym;
-      if (key == SDLK_ESCAPE) quit = 1;
-      if (key == SDLK_RETURN && letters < sizeof typed - 1)
-        typed[letters++] = '\n';
-      if (((key >= SDLK_a && key <= SDLK_z) ||
-           (key >= SDLK_0 && key <= SDLK_9)) &&
-          letters < sizeof typed - 1)
-        typed[letters++] = (char)key;
+      const char key = key_typed(&event.key.keysym);
+      if (key && letters < sizeof typed - 1) typed[letters++] = key;
     } else if (event.type == SDL_MOUSEBUTTONDOWN &&
                event.button.button == SDL_BUTTON_LEFT) {
-      /* Where in the picture: SDL2 has scaled it already. */
       clicks = event.button.clicks;
       click_x = event.button.x;
       click_y = event.button.y;
-      shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
+      held = SDL_GetModState();
     }
   }
   typed[letters] = '\0';
   keys = SDL_GetKeyboardState(NULL);
   buttons = SDL_GetMouseState(&x, &y);
-  SDL_RenderWindowToLogical(w->renderer, x, y, &shown_x, &shown_y);
-  SDL_RenderGetLogicalSize(w->renderer, &wide, &high);
+  SDL_GetWindowSize(w->window, &wide, &high);
 
   text = caml_copy_string(typed);
-  input = caml_alloc_tuple(14);
+  input = caml_alloc_tuple(18);
   Store_field(input, 0, Val_bool(quit));
   Store_field(input, 1, Val_bool(keys[SDL_SCANCODE_LEFT]));
   Store_field(input, 2, Val_bool(keys[SDL_SCANCODE_RIGHT]));
   Store_field(input, 3, Val_bool(keys[SDL_SCANCODE_UP]));
   Store_field(input, 4, Val_bool(keys[SDL_SCANCODE_DOWN]));
   Store_field(input, 5,
-              Val_bool(SDL_GetMouseFocus() == w->window && shown_x >= 0 &&
-                       shown_y >= 0 && shown_x < wide && shown_y < high));
-  Store_field(input, 6, Val_int((int)shown_x));
-  Store_field(input, 7, Val_int((int)shown_y));
+              Val_bool(SDL_GetMouseFocus() == w->window && x >= 0 && y >= 0 &&
+                       x < wide && y < high));
+  Store_field(input, 6, Val_int(x));
+  Store_field(input, 7, Val_int(y));
   Store_field(input, 8, Val_int(clicks));
   Store_field(input, 9, Val_int(click_x));
   Store_field(input, 10, Val_int(click_y));
-  Store_field(input, 11, Val_bool(shift));
-  Store_field(input, 12, Val_bool((buttons & SDL_BUTTON_RMASK) != 0));
-  Store_field(input, 13, text);
+  Store_field(input, 11, Val_bool((held & KMOD_SHIFT) != 0));
+  Store_field(input, 12, Val_bool((held & KMOD_CTRL) != 0));
+  Store_field(input, 13, Val_bool((held & KMOD_ALT) != 0));
+  Store_field(input, 14, Val_bool((buttons & SDL_BUTTON_RMASK) != 0));
+  Store_field(input, 15, text);
+  Store_field(input, 16, Val_int(wide));
+  Store_field(input, 17, Val_int(high));
   CAMLreturn(input);
 }
 
@@ -153,15 +189,28 @@ static Uint64 wait_out_frame(Uint64 shown) {
   return SDL_GetPerformanceCounter();
 }
 
-value commandos_window_show(value window, value pixels, value first,
-                            value pitch) {
-  CAMLparam4(window, pixels, first, pitch);
+/* A texture for a picture of that size. */
+static int fit(struct window *w, int width, int height) {
+  if (w->texture && w->width == width && w->height == height) return 0;
+  if (w->texture) SDL_DestroyTexture(w->texture);
+  w->width = width;
+  w->height = height;
+  w->texture =
+      SDL_CreateTexture(w->renderer, SDL_PIXELFORMAT_RGB565,
+                        SDL_TEXTUREACCESS_STREAMING, width, height);
+  return w->texture ? 0 : -1;
+}
+
+value commandos_window_show(value window, value pixels, value width,
+                            value height) {
+  CAMLparam4(window, pixels, width, height);
   struct window *w = Window_val(window);
-  const Uint16 *from = (const Uint16 *)Caml_ba_data_val(pixels);
+  const int wide = Int_val(width);
   Uint64 now;
 
-  if (SDL_UpdateTexture(w->texture, NULL, from + Long_val(first),
-                        Int_val(pitch)) != 0 ||
+  if (fit(w, wide, Int_val(height)) != 0 ||
+      SDL_UpdateTexture(w->texture, NULL, Caml_ba_data_val(pixels),
+                        wide * (int)sizeof(Uint16)) != 0 ||
       SDL_RenderClear(w->renderer) != 0 ||
       SDL_RenderCopy(w->renderer, w->texture, NULL, NULL) != 0)
     CAMLreturn(result(caml_copy_string(SDL_GetError()), 1));

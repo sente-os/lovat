@@ -15,6 +15,9 @@ val height : t -> int
 val pixels : t -> pixels
 (** The canvas's own pixels, not a copy. *)
 
+val clear : t -> unit
+(** Black again. *)
+
 val set : t -> x:int -> y:int -> int -> unit
 (** Outside the canvas, nothing. *)
 
@@ -33,6 +36,18 @@ val copy_part : from:t -> x:int -> y:int -> t -> unit
 (** [copy_part ~from ~x ~y t] fills [t] with the part of [from] whose top left
     corner is at [x], [y].
     @raise Invalid_argument where that part is not all within [from]. *)
+
+val paste : t -> from:t -> x:int -> y:int -> unit
+(** [from] whole, its top left corner at [x], [y]. Outside the canvas, nothing.
+*)
+
+val box : t -> left:int -> top:int -> right:int -> bottom:int -> int -> unit
+(** The line round a box, through these pixels. *)
+
+val lay_sprite :
+  t -> ?mirrored:bool -> ?from:int -> x:int -> y:int -> Formats.Sprite.t -> unit
+(** {!lay}s a picture whose top left corner is at [x], [y], from its row [from]
+    down. *)
 
 val to_ppm : t -> string
 (** The picture as a PPM file. *)

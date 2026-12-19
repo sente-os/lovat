@@ -13,8 +13,8 @@ val width : t -> int
 val height : t -> int
 
 val start : t -> int * int
-(** Where on the map's picture the player's first commando stands; its middle,
-    where there is none. *)
+(** Where on the map's picture the player looks first: where the mission's
+    script says, or at their first commando. *)
 
 val after : float -> t -> t
 (** [after seconds t] is the mission that much later. *)
@@ -25,15 +25,39 @@ val cues : t -> Play.World.cue list
 (** What is heard, as {!Play.World.cues}. *)
 
 val lead : t -> int -> t
-(** [lead t n] is [t] with the player leading commando [n] alone, as the panel
-    shows them, from 1; [lead t 0], with nobody led. *)
+(** [lead t n] is [t] with the player leading the commando of key [n] alone, as
+    the original has them: 1 the Green Beret, 2 the Sniper, 3 the Marine, 4 the
+    Sapper, 5 the Driver, 6 the Spy, 7 a guest. Nobody, for [lead t 0]; as it
+    was, where he is not there. *)
 
-val panel : t -> width:int -> height:int -> Picture.Panel.t
-(** What lies over a view of the map of that size. *)
+val desk : t -> Desk.t
 
-val click_panel : t -> Picture.Panel.part -> t
-(** On a face, that commando is led alone, or no longer if he was; on a thing,
-    it is taken in hand, or put away if it was. *)
+val panel :
+  t ->
+  notebook:float ->
+  seen:int * int * int * int ->
+  width:int ->
+  height:int ->
+  side:Picture.Panel.side ->
+  Picture.Panel.t
+(** What lies over and round the map on a screen of that size, with so much of
+    the [notebook] out, and that part of the map, its left, its top, its width
+    and its height, in view. *)
+
+val click_panel : t -> too:bool -> Picture.Panel.part -> t
+(** On a face, that commando is led alone, or no longer if he was; [too],
+    besides the others. On a thing, it is taken in hand, or put away if it was.
+    On the eye, the next click on a guard is {!show_view}; on the camera, the
+    next on anybody is {!follow}. *)
+
+val reaching : t -> bool
+(** The eye, the camera or the question mark is in hand. *)
+
+val give_up : t -> t
+(** It is put back. *)
+
+val asking : t -> bool
+(** It is the question mark. *)
 
 val take : t -> string list -> t
 (** The first of those things, as [IT_PISTOLA], that all of those who are led
@@ -45,19 +69,37 @@ val put_away : t -> t
 val lead_within : t -> left:int -> top:int -> right:int -> bottom:int -> t
 (** Those who stand in that part of the map's picture. *)
 
-val click : t -> x:int -> y:int -> double:bool -> t
+val click : t -> x:int -> y:int -> double:bool -> too:bool -> t
 (** On the map's picture: on what the thing in hand is for, it is used; on a
-    commando, he is led, or no longer if he was; on a boat, those who are led
-    get in; on the ground, they walk there, and run if it is [double]. With a
-    gun in hand nobody walks. *)
+    commando, he is led as by {!click_panel}; on a boat, those who are led get
+    in; on the ground, they walk there, and run if it is [double]. With a gun in
+    hand nobody walks. *)
+
+val follow : t -> x:int -> y:int -> t
+(** Whoever is there, the view goes with; with nobody, where there is none. *)
+
+val stop_following : t -> t
+
+val followed : t -> (int * int) option
+(** Where on the map's picture he is now. *)
+
+val name_at : t -> x:int -> y:int -> string option
+(** What the game calls who or what is there. *)
+
+val name_on_panel : t -> Picture.Panel.part -> string option
 
 val pointer : t -> x:int -> y:int -> (Formats.Sprite.t * int * int) option
 (** What to show for the mouse at that place of the map's picture, by what a
     click there would do, and how far into it, across and down, it points. *)
 
+val arrow : t -> (Formats.Sprite.t * int * int) option
+(** The plain one, for where the map is not. *)
+
 val show_view : t -> x:int -> y:int -> t
 (** On the map's picture: on a guard, what he sees is shown, or no longer if it
     was; anywhere else, no view is. *)
+
+val show_no_view : t -> t
 
 val view_of : t -> int -> t
 (** What guard [n] sees is shown, as the script counts them from 1. *)

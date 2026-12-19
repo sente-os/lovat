@@ -15,6 +15,7 @@ let create ~width ~height =
 let width t = t.width
 let height t = t.height
 let pixels t = t.pixels
+let clear t = Bigarray.Array1.fill t.pixels 0
 let holds t ~x ~y = x >= 0 && x < t.width && y >= 0 && y < t.height
 
 let set t ~x ~y colour =
@@ -86,6 +87,37 @@ let copy_part ~from ~x ~y t =
       blit
         (sub from.pixels (((y + row) * from.width) + x) t.width)
         (sub t.pixels (row * t.width) t.width))
+  done
+
+let paste t ~from ~x ~y =
+  let first = Int.max 0 (-x) in
+  let length = Int.min from.width (t.width - x) - first in
+  if length > 0 then
+    for row = Int.max 0 (-y) to Int.min from.height (t.height - y) - 1 do
+      Bigarray.Array1.(
+        blit
+          (sub from.pixels ((row * from.width) + first) length)
+          (sub t.pixels (((y + row) * t.width) + x + first) length))
+    done
+
+let box t ~left ~top ~right ~bottom colour =
+  for x = left to right do
+    set t ~x ~y:top colour;
+    set t ~x ~y:bottom colour
+  done;
+  for y = top to bottom do
+    set t ~x:left ~y colour;
+    set t ~x:right ~y colour
+  done
+
+let lay_sprite t ?(mirrored = false) ?(from = 0) ~x ~y sprite =
+  let width = Formats.Sprite.width sprite in
+  for row = from to Formats.Sprite.height sprite - 1 do
+    for column = 0 to width - 1 do
+      let its = if mirrored then width - 1 - column else column in
+      lay t ~x:(x + column) ~y:(y + row)
+        (Formats.Sprite.pixel sprite ~x:its ~y:row)
+    done
   done
 
 let to_ppm t =
