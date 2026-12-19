@@ -32,14 +32,19 @@ window/   SDL2, in C: a window that shows a picture, and its input
 sound/    SDL2, in C: sounds, several at once
 bin/      the program: game.ml is the mission, desk.ml the screen's pictures and
           words, screen.ml what the mouse and the keys do on it
+page/     what Games shows of it before it is installed: its details and pictures
+package/  its Haiku package's recipe, which sente-os/packages builds, and that of
+          the SDL2 it is linked with, the same as Games'
 docs/     rules.md: how the original behaves, in words
 test/     tests, on files they make themselves
 ```
 
 ## Rules
 
-- Nothing of the game's is in this repository: no file, picture, sound or
-  text of it, in a test either. A test makes the bytes it reads.
+- Nothing of the game's is in the engine, its tests or its package: no file,
+  picture, sound or text of it. A test makes the bytes it reads. Only `page/`
+  shows the game, with its cover and pictures of it being played, as the page
+  of every game in Games does.
 - The original's program is studied apart from this code: what is learnt is
   written in words, in `docs/rules.md`, and the engine is written from them.
   Neither its machine code nor a decompiler's output is copied or translated

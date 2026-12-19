@@ -1,9 +1,48 @@
 # Lovat
 
-Plays Commandos: Behind Enemy Lines, from the files of your own copy: its menus,
-its training, its briefings and films, and its twenty missions, each of which
-can be won. Up to six can play a mission together, each on a computer of their
-own in one network.
+An engine for Commandos: Behind Enemy Lines on [Haiku](https://www.haiku-os.org)
+and [air/OS](https://airos.works), made anew. It plays the files of your own
+copy of the game, and has nothing of the game's in it.
+
+[![ci](https://img.shields.io/github/actions/workflow/status/sente-os/lovat/ci.yml?branch=main&label=ci)](https://github.com/sente-os/lovat/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/sente-os/lovat?label=release)](https://github.com/sente-os/lovat/releases)
+[![licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+![Haiku and air/OS](https://img.shields.io/badge/for-Haiku%20%C2%B7%20air%2FOS-f2cb5c)
+
+## Features
+
+- **The whole game**: its twenty missions, its training, its briefings and films.
+- **Its menus**: options, saved games, passwords and users.
+- **Playing together**: up to six in one mission, each on a computer of their own.
+- **More of the map**: a larger window shows more, not larger dots.
+
+## Install
+
+On Haiku, 64-bit Intel or AMD:
+
+```sh
+pkgman add-repo https://pkg.getsente.io/haiku/x86_64
+pkgman install lovat
+```
+
+On air/OS, 64-bit ARM:
+
+```sh
+pkgman add-repo https://pkg.getsente.io/airos/arm64
+pkgman install lovat
+```
+
+Lovat is played from [Games](https://github.com/sente-os/games), where it is
+listed as Commandos: Behind Enemy Lines. Games asks once for the folder that has
+the game's files.
+
+## How far it is
+
+Every mission is there and can be finished, but only the first two have been
+won with their guards awake, and it has been played little by hand. What is not
+as in the original, or not known, is in [docs/rules.md](docs/rules.md).
+
+## Playing
 
 The first mission is won when the radio station has blown up and all three of
 your men are alive. A shot sets off a barrel of fuel, and the Green Beret can
@@ -71,6 +110,8 @@ others have taken the men they led.
 All have to have the same version of this program. The host's computer is found
 at TCP port 21998, which its firewall has to let through, if it has one.
 
+## From the source
+
 ```sh
 dune exec bin/lovat.exe -- <the game's folder> --mission 0
 ```
@@ -78,3 +119,13 @@ dune exec bin/lovat.exe -- <the game's folder> --mission 0
 The folder is the one the game is installed in, which holds `WARGAME.DIR` and
 `DATOS`. The free demo of 1998 has two missions, 0 and 3, and shows their maps
 alone, with nobody on them.
+
+## Contributing
+
+See [AGENTS.md](AGENTS.md).
+
+## Credits
+
+Commandos: Behind Enemy Lines was made by Pyro Studios and published by Eidos
+Interactive. Lovat is no work of theirs or of its present owners', who have no
+part in it.
