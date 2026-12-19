@@ -349,6 +349,27 @@ let outline items =
         }
 
 (* A machine that stands differs from a building in what brings it down. *)
+(* Neither solid nor said to feel explosions: such a thing goes off when the
+   mission has it do so, and no bomb beside it counts. That being on the list
+   CHOC is what makes one solid is a guess, but it parts them rightly in every
+   mission. *)
+let feels_blasts items =
+  let solid =
+    match Script.field items "LISTAS" with
+    | None -> true
+    | Some list ->
+        let is_solid = function
+          | Script.Word word ->
+              String.equal (String.uppercase_ascii word) "CHOC"
+          | List _ -> false
+        in
+        List.exists is_solid
+          (match list with List words -> words | Word _ -> [ list ])
+  in
+  solid
+  || Option.fold (Script.number items "DETECTAEXPLOSION") ~none:true
+       ~some:(fun feels -> feels > 0.)
+
 let station items fields ~building =
   let number name usual =
     Option.value (Script.number fields name) ~default:usual
@@ -375,10 +396,12 @@ let station items fields ~building =
       lasts = Float.to_int (number "TIEMPO" 48.);
       ruin = List.filter_map swap (lists fields "CAMBIATILES");
       falls_to =
-        falls_to fields
-          ~usual:
-            (if building then [ By_bomb; By_little; By_shell ]
-             else [ By_bomb; By_little ]);
+        (if not (feels_blasts items) then []
+         else
+           falls_to fields
+             ~usual:
+               (if building then [ By_bomb; By_little; By_shell ]
+                else [ By_bomb; By_little ]));
       blast = (if building then By_house else By_vehicle);
       sends = Fields.name fields "EVENTO";
       after = Fields.name fields "EVENTOCTILES";

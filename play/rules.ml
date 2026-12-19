@@ -17,6 +17,8 @@ type outcome =
   | Opens of Device.part
   | Clears of Device.part  (** it can be looked through *)
   | Blows of string
+  | Breaks of { point : string; fires : string list }
+      (** the nearest of those fires burns there, unless one has *)
   | Loses of string
   | Lines of string * bool
   | Frees of string
@@ -30,6 +32,7 @@ let once cause does = { cause; once = true; does }
 let each cause does = { cause; once = false; does }
 let bridge = [ (1202., 1717.); (1468., 1926.); (1748., 2193.) ]
 let charges = [ "BOQUETE_PUENTE"; "BOQUETE1_PUENTE"; "BOQUETE2_PUENTE" ]
+let dam_fires = List.init 4 (fun n -> Printf.sprintf "FUEGOPRESA%d" (n + 1))
 
 let sleepers =
   [
@@ -64,15 +67,11 @@ let of_mission = function
   | 3 ->
       let lines = [ "TRP1"; "TRP2"; "TRP3" ] in
       let all on = List.map (fun line -> Lines (line, on)) lines in
-      [
-        each (On "DEAL") (all false);
-        each (On "ACAL") (all true);
-        once (Gone "FUEGOPRESA") [ Sends "CAMA" ];
-      ]
+      [ each (On "DEAL") (all false); each (On "ACAL") (all true) ]
+      @ List.map (fun fire -> once (Gone fire) [ Sends "CAMA" ]) dam_fires
       @ List.init 5 (fun n ->
-          once
-            (Blown (Printf.sprintf "PUNTOEXPLOPRESA%d" (n + 1)))
-            [ Blows "FUEGOPRESA" ])
+          let point = Printf.sprintf "PUNTOEXPLOPRESA%d" (n + 1) in
+          once (Blown point) [ Breaks { point; fires = dam_fires } ])
   | 4 ->
       [
         once (On "FUGA") [ Frees "PILOTO" ];
@@ -130,7 +129,7 @@ let of_mission = function
   | 15 ->
       [
         once (Blown "TUNEL") [ Spoils (1250., 600.) ];
-        each (On "CRP2") [ Sends "RRP2" ];
+        each (On "CRP2") [ Sends "RRU2" ];
       ]
   | 16 -> [ once (On "HUGE") [ Loses "HUGE" ] ]
   | 17 ->
@@ -196,6 +195,28 @@ let finish_with (t : State.t) ?(after = 1) verdict =
   | None, None -> { t with coming = Some (after, verdict) }
   | Some _, _ | None, Some _ -> t
 
+let break (t : State.t) ~point ~fires =
+  let its = List.filter_map (State.by_name t) fires in
+  let lit (_, (body : State.body)) = body.fuse || is_done body in
+  match State.by_name t point with
+  | None -> t
+  | Some _ when List.exists lit its -> t
+  | Some (_, point) -> (
+      let at = State.place point in
+      let far (_, body) = State.distance at (State.place body) in
+      let nearer found one =
+        match found with
+        | Some other when far other <= far one -> found
+        | Some _ | None -> Some one
+      in
+      match List.fold_left nearer None its with
+      | None -> t
+      | Some (n, _) ->
+          State.change t n (fun fire ->
+              let walk = fire.man.walk in
+              let walk = Walk.moved_to at ~angle:(Walk.angle walk) walk in
+              { fire with man = { fire.man with walk }; fuse = true }))
+
 let apply (t : State.t) = function
   | Sends event -> State.send t event
   | Sinks parts -> { t with sinks = Some (parts, t.clock) }
@@ -209,6 +230,7 @@ let apply (t : State.t) = function
       Option.fold (State.by_name t name) ~none:t ~some:(fun (n, its) ->
           if is_done its then t
           else State.change t n (fun its -> { its with fuse = true; on = true }))
+  | Breaks { point; fires } -> break t ~point ~fires
   | Loses why -> finish_with t { outcome = Lost; why }
   | Lines (called, armed) ->
       {

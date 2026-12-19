@@ -32,6 +32,10 @@ val reached : t -> from:Formats.Place.t -> Formats.Place.t -> bool
     no ground between them rises above the line. Rocks that stop a look do not
     stop it, nor does the edge of what the other place is on. *)
 
+val flies : t -> from:Formats.Place.t -> Formats.Place.t -> bool
+(** As {!reached}, but the edge of what the other place is on stops it, as a
+    building does a shell that is not aimed at it. *)
+
 val seen :
   t ->
   from:Formats.Place.t ->

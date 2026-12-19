@@ -38,7 +38,6 @@ type t = {
   left : bool;
 }
 
-let title _ = "Lovat"
 let left t = t.left
 let complain message = prerr_endline ("lovat: " ^ message)
 let music name = "DATOS/MUSICA/" ^ name ^ ".WAV"

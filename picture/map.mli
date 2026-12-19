@@ -12,9 +12,10 @@ val draw_changed :
   Formats.Volumes.t ->
   Formats.Wad.t ->
   where:Formats.Volumes.tile list ->
-  (Canvas.t, [ `No_picture of string ]) result
+  Canvas.t
 (** As {!draw}, from the picture of a map that is another only [where] those
-    tiles are. That picture stays as it is. *)
+    tiles are. That picture stays as it is. A tile whose picture is missing is
+    left out, as the game itself lacks some. *)
 
 val pixel :
   Formats.Sprite.t ->

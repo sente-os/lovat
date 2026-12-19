@@ -14,7 +14,6 @@ val make :
 
 val after : float -> Window.input -> t -> t
 val draw : t -> Picture.Canvas.t
-val title : t -> string
 
 val left : t -> bool
 (** The player has asked to leave. *)

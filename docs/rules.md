@@ -254,6 +254,41 @@ tick, and fires within 2 of its mark.
 
 **A ladder** is climbed from either end, whichever one can get to.
 
+**A train** gains a quarter a tick up to its route's speed, and whistles as it
+passes 9.
+
+- Faster than 1, it has the soldiers within 400 ahead run out of its way, to 50
+  from the line and 15 at the least, and stay there for 60 ticks; but not one
+  who is shooting.
+- At 3.5 and more it takes `FUERZA` from whomever it touches. What it draws
+  does so at 3 and more, and takes 200.
+- Before a sleeper that is blown up it brakes by itself, and once under 1 it
+  stands for good.
+
+**A cabin or a mine cart** leaves by itself, `AUTOGO` ticks after somebody has
+got in, straight for its other end, and waits there until they have got out.
+
+**A gun that turns** does so at 5 degrees a tick, and shoots once it points
+there. One that stands is held to `GIRO` each side of where it was put.
+
+- A shell is there at once. It bursts at the first thing in its way, and takes
+  100 from all within 60.
+- A burst goes across its arc, a bullet a tick: 100 from each of ours, 30 from
+  each of theirs, and neither hits its own side.
+
+## Dogs
+
+The four of mission 17. One sees farther to each side than a man.
+
+- He keeps to his master, `AMO`, and runs at 5 a tick; at half that in water.
+- He barks at whom he sees, every 5 to 30 ticks, which soldiers hear.
+- While his master lives he runs between the two, 100 from his master, and
+  stands there. A shot that he hears, a hit, or too much seen moving rouses him.
+- Roused, or without a master, he attacks: he leaps from 85 away, at 7 a tick,
+  bites for 25, runs on past by 85, and comes round again.
+- He gives up 10 ticks after he has lost sight of him.
+- One with `LADRADOR` only barks, and stays where he is.
+
 ## What explodes
 
 - A barrel blows up in the tick after anything but a blade or a harpoon harms
@@ -267,6 +302,15 @@ tick, and fires within 2 of its mark.
 - The ship of mission 5 goes hole by hole, the first 15 ticks after the blast
   at its bow and the next 12 after one another, and sinks by a pixel every
   second tick, 80 in all. The order, the pace and the depth are guesses.
+- What is not on the list `CHOC` and has `DETECTAEXPLOSION 0` feels no blast,
+  and goes off when the mission says so: the later holes of that ship, and the
+  fires of mission 3's dam. What that list means is a guess.
+- Of all the sleepers and weak points that one blast reaches, the nearest alone
+  breaks. It is in the middle of the one picture of the map that changes with
+  it.
+- The pictures of what is blown up have a dash before their names in the
+  archives, which a script may leave out. Some that a script asks for the game
+  does not have: nothing is shown for them.
 - A barrel leaves a crater, `BOQUETET`, but not on water.
 - A station burns for `TIEMPO` ticks and so does a truck: a flame, `FUEGO`,
   begins in each, and burns for 20. Where each is, is a guess.
@@ -307,16 +351,42 @@ guess, and so is that he walks there and does not run.
 
 ## Winning
 
-- A mission is lost as soon as one of the player's men is dead.
+- A mission is lost as soon as one of the player's men is dead, 100 ticks after
+  none is left alive and free, or 100 ticks after the vehicle to escape in is
+  destroyed. It is lost too if they leave without one who is still a prisoner.
 - The first is won when the station is gone, 50 ticks after it blew up, with
-  all three men alive. Nobody has to leave.
+  all three men alive. Nobody has to leave. Mission 17 waits for its explosions
+  as well.
 - Each other ends with all of them in the vehicle its file names, where the file
-  says, once every goal is gone. It is lost if that vehicle is destroyed.
+  says, once every goal is gone. In ten of them one sees it drive, sail or fly
+  off first.
+- A training mission is won once the first man stands where its file says, with
+  its goals gone.
 - The game's own words say why it was lost, and what merit it earned: 3 at most.
 - The player's rank is all their merit divided by 6, 10 at most. The mission
   before the last asks for rank 5: below it the last is given to another
   officer, and the campaign ends there until more merit is earned. That the
   merit just earned counts is a guess.
+
+## What one mission alone does
+
+No script says these: the original's program does them.
+
+| Mission | What happens |
+|---|---|
+| 2 | The bridge `ARCO` falls with who is on it; the canvas of each tent, once burnt, hides nobody |
+| 3 | The switch turns the fences' current off and on. Blow the dam at any of its five points: the nearest fire burns there, once, and when it is out the truck comes |
+| 4 | The gate, opened or blown up, frees the pilot. The first of our men in the tank raises the alarm |
+| 5 | The tank and the patrol boat are not there before the alarm |
+| 7 | The truck comes once the gun is gone |
+| 8, 9 | It comes once the first goal is gone |
+| 10 | Each switch that an engineer throws sets off a charge, and with any of them the mission is lost |
+| 11 | The same charges are the goals |
+| 12 | There is fire to walk into only while the petrol burns |
+| 15 | The tunnel falls in. Its second patrol goes on its round at the event it sends |
+| 16 | The general flees at the alarm, from house to car, and the mission is lost if he gets away |
+| 17 | The sleepers fall one by one. The switch turns the belt round: 1 a tick one way, 3 the other, gaining a twentieth a tick |
+| 20 | Each rocket that is gone opens a way |
 
 ## A sector's flags
 

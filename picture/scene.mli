@@ -16,11 +16,7 @@ type figure = {
 val make :
   Formats.Volumes.t -> Formats.Wad.t -> (t, [ `No_picture of string ]) result
 
-val change :
-  ?sunk:string list * int ->
-  t ->
-  Formats.Volumes.swap list ->
-  (t, [ `No_picture of string ]) result
+val change : ?sunk:string list * int -> t -> Formats.Volumes.swap list -> t
 (** The scene once the map has changed so, and those volumes are so many pixels
     lower. *)
 

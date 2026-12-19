@@ -71,6 +71,54 @@ let station =
          relays = None;
        })
 
+(* Four thousand across and three thousand down, for what a mission does at a
+   place of its own map. *)
+let wide_field = ground ~side:1000 (List.init 12 (fun _ -> field))
+
+let vehicle ?(drive = Mission.Driven { reverses = 110. }) ?(covered = true)
+    ?(needs = Some "TIERRA") ?turret ?explodes ?crushes ?(speed = 5.) name x y =
+  one ~name
+    (Vehicle
+       {
+         drive;
+         speed;
+         fast = 10.;
+         outline = Round 30.;
+         covered;
+         crushes;
+         explodes;
+         called = "";
+         needs;
+         turret;
+         shares = false;
+         fittings = [];
+         seats =
+           List.init 4 (fun n ->
+               { Mission.ahead = 10. *. float_of_int n; aside = 0.; out = 90. });
+       })
+    x y
+
+let device ?name ?angle does x y =
+  one ?name ?angle (Device { does; explodes = None; slide = None }) x y
+
+(* {1 One part of the world by itself} *)
+
+let found (t : Play.State.t) n =
+  match Play.State.find t n with
+  | Some body -> body
+  | None -> Alcotest.fail "nobody is there"
+
+let rec ticks n f t = if n = 0 then t else ticks (n - 1) f (f t)
+
+(* The events it has sent, in turn. *)
+let sent (t : Play.State.t) =
+  List.filter_map
+    (fun (news : Play.State.news) ->
+      match news with
+      | Event { name; to_ = _ } -> Some name
+      | Blown _ | Gone _ | Boarded _ -> None)
+    (List.rev t.news)
+
 let world ?(ground = open_field) ?(objectives = []) ?(things = []) ones =
   let item kind = { Mission.kind; at_hand = true } in
   let knapsacks =

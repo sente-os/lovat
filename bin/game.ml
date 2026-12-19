@@ -152,7 +152,10 @@ let load files ~mission =
   let* mission = people files ~mission in
   let* map, scene = scene files ~number mission in
   let* fences = fences files ~number in
-  let mission = Play.Fences.add map fences (Play.Houses.add map mission) in
+  let mission =
+    Play.Fences.add map fences
+      (Play.Sleepers.add map (Play.Houses.add map mission))
+  in
   let* slides = slides files ~number in
   let* ground = ground files ~number mission in
   let* desk = Desk.load mission ~file:(Files.read files) in
@@ -337,7 +340,6 @@ let place_of t name =
 
 let ticks_in_a_second = 20.
 
-(* A map that cannot be drawn changed stays as it was, and says so once. *)
 let changed t =
   let was = t.sunk in
   let ruins = World.ruins t.world in
@@ -346,11 +348,8 @@ let changed t =
   let t = { t with sunk = deep } in
   if count = t.ruins && deep = was then t
   else
-    match missing (Scene.change t.whole ruins ~sunk:(parts, deep)) with
-    | Ok scene -> { t with scene; ruins = count }
-    | Error message ->
-        prerr_endline ("lovat: " ^ message);
-        { t with ruins = count }
+    let scene = Scene.change t.whole ruins ~sunk:(parts, deep) in
+    { t with scene; ruins = count }
 
 (* A guess. *)
 let ticks_to_turn = 7.

@@ -429,7 +429,7 @@ type leg = { through : block; enters : float; leaves : float; horizon : float }
 
 (* The legs of a look from [from], the first last, and whether it got as far as
    [far] before the map's edge or a rock. *)
-let legs ?(through_rocks = false) t ~within ~(from : Place.t) ~dx ~dy ~far =
+let legs ~through_rocks t ~within ~(from : Place.t) ~dx ~dy ~far =
   let ground_at block along =
     height block.rise ~x:(from.x +. (along *. dx)) ~y:(from.y +. (along *. dy))
   in
@@ -487,7 +487,7 @@ let block_of t (place : Place.t) =
             else found)
     None t.blocks
 
-let clear t ~from (goal : Place.t) =
+let sees ~through_rocks t ~from (goal : Place.t) =
   let far = between from goal in
   if far < 0.01 then true
   else
@@ -495,9 +495,12 @@ let clear t ~from (goal : Place.t) =
     match block_of t from with
     | None -> false
     | Some within -> (
-        match legs t ~within ~from ~dx ~dy ~far with
+        match legs ~through_rocks t ~within ~from ~dx ~dy ~far with
         | last :: _, true -> (goal.z -. from.z) /. far >= last.horizon
         | _, (true | false) -> false)
+
+let clear t = sees ~through_rocks:false t
+let flies t = sees ~through_rocks:true t
 
 let reached t ~from (goal : Place.t) =
   let far = between from goal in
@@ -534,7 +537,8 @@ let seen_along t ~within ~(from : Place.t) ~angle ~far ~tall =
     else if end_ >= 0. then stretch crosses leg.leaves
     else None
   in
-  List.filter_map seen (List.rev (fst (legs t ~within ~from ~dx ~dy ~far)))
+  List.filter_map seen
+    (List.rev (fst (legs ~through_rocks:false t ~within ~from ~dx ~dy ~far)))
 
 let seen t ~from ~far ~tall angles =
   match block_of t from with

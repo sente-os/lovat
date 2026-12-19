@@ -12,7 +12,9 @@ let largest = (7680, 4320)
 let play files ~folder ~full ~mission ~frames =
   let sdl result = Result.map_error Window.error_to_string result in
   let* window =
-    sdl (Window.open_ ~title:"Lovat" ~full ~smallest ~largest first_size)
+    sdl
+      (Window.open_ ~title:"Commandos: Behind Enemy Lines" ~full ~smallest
+         ~largest first_size)
   in
   let began = Window.seconds () in
   let rec frame front ~count ~last ~slowest =

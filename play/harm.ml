@@ -377,6 +377,11 @@ let explode (t : State.t) n (body : State.body) =
   | Mission.Vehicle { explodes = Some { reach; harm; _ }; _ } ->
       blast (wreck t n) n at ~by:By_vehicle ~radius:reach ~damage:harm
   | Station { radius; damage; blast = by; sends; _ } ->
+      (* One that the mission itself sets off burns as any other. *)
+      let t =
+        State.change t n (fun body ->
+            { body with burns = Some (Option.value body.burns ~default:0) })
+      in
       let t = Option.fold sends ~none:t ~some:(State.send t) in
       blast (bring_down t ~building:body.man.name) n at ~by ~radius ~damage
   | Device { does = Petrol { sends; _ }; _ } ->
