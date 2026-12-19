@@ -36,6 +36,32 @@ let lights = function
 
 let set_off body = { body with State.fuse = true }
 
+(* A dinghy nobody alive is in. *)
+let puncture (t : State.t) n =
+  match State.find t n with
+  | Some
+      ({
+         man = { role = Vehicle { drive = Rowed; explodes = None; _ }; _ };
+         dead = false;
+         _;
+       } :
+        State.body)
+    when not
+           (People.exists
+              (fun _ (body : State.body) ->
+                Option.fold body.rides ~none:false ~some:(fun (its, _) ->
+                    Int.equal its n)
+                && State.acts body)
+              t.bodies) ->
+      State.change t n (fun body ->
+          {
+            (State.play "PINCHAR" Float.infinity body) with
+            dead = true;
+            bound = None;
+            burns = Some 0;
+          })
+  | Some _ | None -> t
+
 let rec hit ?(indoors = false) (t : State.t) n ~damage harm =
   match State.find t n with
   | Some body when spared t body -> t
@@ -47,28 +73,7 @@ let rec hit ?(indoors = false) (t : State.t) n ~damage harm =
     when (State.outside body || (State.there body && indoors)) && not body.dead
     -> (
       match body.man.role with
-      | Vehicle { explodes = None; drive; _ } -> (
-          let inside =
-            List.filter
-              (fun (_, (body : State.body)) ->
-                Option.fold body.rides ~none:false ~some:(fun (its, _) ->
-                    Int.equal its n)
-                && State.acts body)
-              (People.bindings t.bodies)
-          in
-          match (drive, inside) with
-          | Rowed, [] ->
-              State.change t n (fun body ->
-                  {
-                    (State.play "PINCHAR" Float.infinity body) with
-                    dead = true;
-                    bound = None;
-                    burns = Some 0;
-                  })
-          | ( ( Rowed | Driven _ | Tracked _ | Motorcycle | Launch | Submarine
-              | Railed _ | Cabin _ | Flown _ | Fixed _ ),
-              _ ) ->
-              t)
+      | Vehicle { explodes = None; _ } -> puncture t n
       | House _ | Decoy | Wagon _ | Scenery -> t
       | Device { does = Relay { to_; _ }; _ } ->
           Option.fold (State.by_name t to_) ~none:t ~some:(fun (n, _) ->
@@ -146,20 +151,25 @@ let rec hit ?(indoors = false) (t : State.t) n ~damage harm =
             let fall =
               if (n + t.clock) mod 2 = 0 then "MUERTE1" else "MUERTE2"
             in
+            let left_empty t =
+              Option.fold body.rides ~none:t ~some:(fun (its, _) ->
+                  puncture t its)
+            in
             State.cue
-              (State.change (say t Voice.Dies) n (fun body ->
-                   {
-                     (State.play fall Float.infinity (State.still body)) with
-                     life = 0;
-                     dead = true;
-                     mind = None;
-                     round = None;
-                     errand = None;
-                     deed = None;
-                     burst = None;
-                     held = None;
-                     cover = None;
-                   }))
+              (left_empty
+              @@ State.change (say t Voice.Dies) n (fun body ->
+                  {
+                    (State.play fall Float.infinity (State.still body)) with
+                    life = 0;
+                    dead = true;
+                    mind = None;
+                    round = None;
+                    errand = None;
+                    deed = None;
+                    burst = None;
+                    held = None;
+                    cover = None;
+                  }))
               (match harm with
               | Blade | Poison -> "MUERCUCH"
               | Bullet | Harpoon | Trapped | Blast _ | Crushed | Burnt

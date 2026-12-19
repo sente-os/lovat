@@ -319,6 +319,28 @@ let leave_prints (t : State.t) n (body : State.body) =
   | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
       t
 
+(* About as long as the original's takes to sink. *)
+let sinks_in = 20
+
+(* Only where nobody could stand. *)
+let sink (t : State.t) n (body : State.body) =
+  match (body.man.role, body.burns) with
+  | Mission.Vehicle { drive = Rowed; explodes = None; _ }, Some since
+    when State.there body ->
+      let at = State.place body in
+      if
+        Ground.afloat t.ground at
+        && Option.is_none (Ground.stands t.ground at ~step:20.)
+      then
+        State.change t n (fun body ->
+            if since < sinks_in then { body with burns = Some (since + 1) }
+            else { body with gone = true })
+      else t
+  | ( ( Vehicle _ | Station _ | Commando | Soldier _ | Barrel | House _ | Decoy
+      | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
+      _ ) ->
+      t
+
 (* The map changes in the fourth tick of a station's explosion. *)
 let ruins (t : State.t) =
   People.fold
@@ -521,7 +543,7 @@ let tick (t : State.t) =
     each
       (fun t n ->
         Option.fold (State.find t n) ~none:t ~some:(fun (body : State.body) ->
-            set_alight t n body))
+            sink (set_alight t n body) n body))
       t
   in
   let t = Judge.on (unmark (each (with_acting burn) t)) in

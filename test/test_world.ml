@@ -485,6 +485,41 @@ let test_fold () =
   let in_it = World.after 60. (World.embark afloat 1 ~vehicle:2 ~run:false) in
   Alcotest.(check bool) "he gets in" true (aboard in_it 1)
 
+let test_puncture () =
+  let shot ?(after = 60.) ground =
+    World.after after
+      (World.use
+         (holding "IT_PISTOLA"
+            (world ~ground [ green_beret 60. 150.; dinghy 160. 150. ]))
+         0 ~on:1 ~run:false)
+  in
+  let there world = Option.is_some (person world 1) in
+  Alcotest.(check bool)
+    "it does not sink at once" true
+    (there (shot ~after:12. river));
+  Alcotest.(check bool) "but soon on deep water" false (there (shot river));
+  let aground = shot shallows in
+  Alcotest.(check bool) "never in the shallows" true (there aground);
+  Alcotest.(check bool)
+    "where nobody gets in" false
+    (aboard (World.after 100. (World.embark aground 0 ~vehicle:1 ~run:false)) 0);
+  (* So near that he is in it before the soldier fires. *)
+  let in_it =
+    World.after 8.
+      (World.embark
+         (world ~ground:shallows
+            [
+              green_beret 85. 150.;
+              dinghy 135. 150.;
+              soldier ~angle:180. 350. 150.;
+            ])
+         0 ~vehicle:1 ~run:true)
+  in
+  Alcotest.(check bool) "he is in it" true (aboard in_it 0);
+  let killed = World.after 600. in_it in
+  Alcotest.(check bool) "he is shot" false (alive killed 0);
+  Alcotest.(check bool) "and it is holed" false (alive killed 1)
+
 (* What burns, and what is left of it. *)
 let test_fire () =
   let wrecked =
@@ -1015,6 +1050,7 @@ let () =
           case "run people over" test_run_over;
           case "wreck it" test_wreck;
           case "fold the dinghy" test_fold;
+          case "puncture it" test_puncture;
           case "leave prints" test_prints;
           case "leave fires" test_fire;
           case "hide in a house" test_house;

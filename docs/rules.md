@@ -212,8 +212,9 @@ its places, the first the driver's.
   it in his knapsack then, as `IT_BALSA`.
 - From there he puts it on the water before him, or as near to that as it has
   room, `INFLAR` for 20. He has to stand in water.
-- Whatever hits an empty one punctures it, `PINCHAR`. Nobody gets into it then,
-  but folded and put out again it is whole.
+- Whatever hits an empty one punctures it, `PINCHAR`, and so does the death of
+  the last man in it. Nobody gets into it then, and on deep water it has sunk in
+  20 ticks, but folded and put out again it is whole.
 
 **The truck** turns a degree a tick for each unit of its speed, 10 at most.
 
@@ -582,7 +583,7 @@ finished; how hard the guards make it has been tried in the first two alone.
 
 ## Not in the engine yet
 
-Of the dinghy: that soldiers shoot an empty one, and that a punctured one sinks
-on deep water.
+Of the dinghy: that soldiers shoot an empty one. It should follow from its
+keeping the side of whoever was last in it, and is not tried.
 
 Of houses: the door's own picture where a map has one.
