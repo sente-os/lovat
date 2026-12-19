@@ -41,6 +41,17 @@ type error = Bad_line of { line : int; text : string } | No_size
 val error_to_string : error -> string
 val of_string : string -> (t, error) result
 
+type swap = {
+  volume : string;
+  pictures : (string * string option) list;
+      (** each picture to take away, and what to show in its place, if anything
+      *)
+}
+
+val swap : t -> swap list -> t
+(** The map once those have changed, as a house when it is a ruin: what was
+    hidden in those volumes, a picture whose name begins with ["-"], shows. *)
+
 val hides : volume -> Place.t -> bool
 (** Whether the volume is drawn over whoever stands at that place: they are
     behind it, or under it, as under a bridge. *)

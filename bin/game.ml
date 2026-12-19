@@ -97,7 +97,7 @@ let people archive ~mission =
   if packed script then (
     prerr_endline
       "commandos: the demo's missions are packed: the map is shown empty";
-    Ok { Mission.ones = []; knapsacks = [] })
+    Ok { Mission.ones = []; objectives = []; knapsacks = [] })
   else
     let macro name =
       Archive.find archive (Printf.sprintf "DATOS/MISIONES/%s.MAC" name)
@@ -137,7 +137,8 @@ let load ~folder ~mission =
     List.fold_left
       (fun looks (one : Mission.one) ->
         let* looks = looks in
-        if Looks.mem one.animation looks then Ok looks
+        if String.equal one.animation "" || Looks.mem one.animation looks then
+          Ok looks
         else
           let* look = look archive one.animation in
           Ok (Looks.add one.animation look looks))
@@ -160,7 +161,7 @@ let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
 
 let start t =
-  match List.find_opt (fun (one : Mission.one) -> one.ours) t.ones with
+  match List.find_opt (fun (one : Mission.one) -> Mission.ours one) t.ones with
   | Some one -> Formats.Place.on_map (Walk.at one.walk)
   | None -> (width t / 2, height t / 2)
 
@@ -174,7 +175,7 @@ let look t =
   let men =
     List.filter_map
       (fun (one : Mission.one) ->
-        if one.ours then
+        if Mission.ours one then
           let lying =
             match one.gait with Crawling -> true | Walking | Running -> false
           in
@@ -248,7 +249,9 @@ let figure t (one : Mission.one) =
     }
 
 let numbered t = List.mapi (fun n one -> (n, one)) t.ones
-let ours t = List.filter (fun (_, (one : Mission.one)) -> one.ours) (numbered t)
+
+let ours t =
+  List.filter (fun (_, (one : Mission.one)) -> Mission.ours one) (numbered t)
 
 (* Whose face is at that place in the panel, where he is in the mission. *)
 let of_face t number =

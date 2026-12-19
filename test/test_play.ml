@@ -118,7 +118,7 @@ let macro = function
 let test_mission () =
   match Play.Mission.of_string ~macro mission with
   | Error error -> Alcotest.fail (Play.Mission.error_to_string error)
-  | Ok { ones; knapsacks } ->
+  | Ok { ones; knapsacks; objectives = _ } ->
       Alcotest.(check (list (pair string (list (pair string bool)))))
         "what the men carry"
         [ ("COMANDO", [ ("IT_PISTOLA", true); ("IT_SWITCH", false) ]) ]
@@ -140,7 +140,8 @@ let test_mission () =
           ("GUNNER", false);
         ]
         (List.map
-           (fun (one : Play.Mission.one) -> (one.animation, one.ours))
+           (fun (one : Play.Mission.one) ->
+             (one.animation, Play.Mission.ours one))
            ones);
       let after ticks =
         List.map
@@ -161,22 +162,8 @@ let test_mission () =
         [ 0.; 0.; 135.; 30.; 45.; 45. ]
         (List.map (fun (one : Play.Mission.one) -> Walk.angle one.walk) ones)
 
-(* Squares 100 wide, four across and three down, each of the height, surface and
-   flags given for its place, from the top left. *)
 let ground squares =
-  let point n = Printf.sprintf "%d %d" (n mod 5 * 100) (n / 5 * 100) in
-  let square n (slope, surface, flags) =
-    let corner = (n / 4 * 5) + (n mod 4) in
-    Printf.sprintf "4 %s %d 0 0 %d\n%d\n%d\n%d\n%d\n" slope surface flags corner
-      (corner + 1) (corner + 6) (corner + 5)
-  in
-  let text =
-    String.concat "\n"
-      (("20" :: List.init 20 point)
-      @ (string_of_int (List.length squares) :: List.mapi square squares)
-      @ [ "0"; "1"; "1 ZONE"; "0 3" ])
-  in
-  match Formats.Sectors.of_string text with
+  match Formats.Sectors.of_string (Made.sectors squares) with
   | Ok sectors -> Play.Ground.of_sectors sectors
   | Error error -> Alcotest.fail (Formats.Sectors.error_to_string error)
 
@@ -344,7 +331,7 @@ let commando at =
   {
     Play.Mission.name = "COMANDO";
     animation = "HERO";
-    ours = true;
+    role = Commando;
     gait = Walking;
     run = 6.;
     watch = None;

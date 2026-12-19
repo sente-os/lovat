@@ -1,0 +1,972 @@
+module Place = Formats.Place
+module People = Map.Make (Int)
+
+type move = { name : string; since : float; lasts : float }
+type errand = Stab | Lift
+type cue = { sound : string; at : Place.t }
+type blast = { at : Place.t; since : float }
+
+(* What soldiers hear. *)
+type noise = { place : Place.t; radius : float; by : int }
+
+(* Bullets still to come of a burst, across where he aims. *)
+type burst = { aim : Place.t; left : int }
+
+type body = {
+  man : Mission.one;
+  life : int;
+  full : int;
+  dead : bool;
+  gone : bool;  (** blown up *)
+  carried : bool;
+  mind : Mind.t option;
+  round : Walk.t option;  (** where he left it *)
+  bound : Place.t option;  (** where he goes instead *)
+  blocked : bool;
+  held : string option;
+  carries : int option;
+  errand : (errand * int * bool) option;  (** what, whom, and running *)
+  doing : move option;
+  blow : (int * int) option;  (** ticks until a knife's lands, and on whom *)
+  rest : int;  (** ticks until he can shoot again *)
+  rounds : int;  (** for a machine gun of the player's *)
+  burst : burst option;
+  wanted : bool;
+  hurt : bool;  (** hit since he last thought *)
+  fuse : bool;  (** explodes in the next tick *)
+  burns : int option;  (** for how many ticks its explosion has gone on *)
+  before : Place.t;  (** where he was a tick ago *)
+}
+
+type outcome = Won | Lost
+
+type t = {
+  objectives : string list;
+  outcome : outcome option;
+  ground : Ground.t;
+  bodies : body People.t;
+  part : float;  (** of a tick, gone since the last whole one *)
+  clock : int;
+  noises : noise list;
+  cues : cue list;  (** since the last {!after} *)
+  heard : cue list;  (** up to its end *)
+  blasts : blast list;
+}
+
+type person = {
+  number : int;
+  one : Mission.one;
+  health : float;
+  alive : bool;
+  move : move option;
+  tool : string option;
+  load : Mission.role option;
+}
+
+type target = [ `Yes | `No ]
+
+(* Every number is the original's, in docs/rules.md, unless it says that it is a
+   guess. *)
+
+let touching = 22.
+let wide = 10.
+let soldiers_life = 100
+
+let life_of (man : Mission.one) =
+  match man.role with
+  | Soldier _ | Station _ | Scenery -> soldiers_life
+  | Barrel -> 1
+  | Commando -> (
+      match man.name with
+      | "COMANDO" -> 200
+      | "LANCHERO" | "ESPIA" -> 160
+      | "CONDUC" | "ARTIFIC" -> 130
+      | _ -> 100)
+
+let is_soldier body =
+  match body.man.role with
+  | Mission.Soldier _ -> true
+  | Commando | Barrel | Station _ | Scenery -> false
+
+let is_barrel body =
+  match body.man.role with
+  | Mission.Barrel -> true
+  | Commando | Soldier _ | Station _ | Scenery -> false
+
+let is_ours body = Mission.ours body.man
+let place body = Walk.at body.man.walk
+let acts body = not (body.dead || body.gone)
+let there body = not (body.gone || body.carried)
+
+let lying body =
+  match body.man.gait with
+  | Mission.Crawling -> true
+  | Walking | Running -> false
+
+let body_of (man : Mission.one) =
+  let life = life_of man in
+  {
+    man;
+    life;
+    full = life;
+    dead = false;
+    gone = false;
+    carried = false;
+    mind =
+      (match man.role with
+      | Soldier { temper; leaves; weapon = _; patrol = _ } ->
+          Some (Mind.make temper ~leaves)
+      | Commando | Barrel | Station _ | Scenery -> None);
+    round = None;
+    bound = None;
+    blocked = false;
+    held = None;
+    carries = None;
+    errand = None;
+    doing = None;
+    blow = None;
+    rest = 0;
+    rounds = 100;
+    burst = None;
+    wanted = false;
+    hurt = false;
+    fuse = false;
+    burns = None;
+    before = Walk.at man.walk;
+  }
+
+let make ground ~objectives ones =
+  {
+    objectives;
+    outcome = None;
+    ground;
+    bodies = People.of_list (List.mapi (fun n one -> (n, body_of one)) ones);
+    part = 0.;
+    clock = 0;
+    noises = [];
+    cues = [];
+    heard = [];
+    blasts = [];
+  }
+
+let ground t = t.ground
+let find t n = People.find_opt n t.bodies
+let change t n f = { t with bodies = People.update n (Option.map f) t.bodies }
+let cue t sound at = { t with cues = { sound; at } :: t.cues }
+
+let noise t ~by place radius =
+  { t with noises = { place; radius; by } :: t.noises }
+
+let standing body ~angle =
+  { body with man = { body.man with walk = Walk.standing (place body) ~angle } }
+
+let still body = standing body ~angle:(Walk.angle body.man.walk)
+let distance (a : Place.t) (b : Place.t) = Float.hypot (b.x -. a.x) (b.y -. a.y)
+
+let facing (a : Place.t) (b : Place.t) =
+  Float.atan2 (b.y -. a.y) (b.x -. a.x) *. 180. /. Float.pi
+
+let towards (a : Place.t) ~angle ~far =
+  let turn = angle *. Float.pi /. 180. in
+  { a with x = a.x +. (far *. cos turn); y = a.y +. (far *. sin turn) }
+
+let play name lasts body =
+  { body with doing = Some { name; since = 0.; lasts } }
+
+(* Beside him: the first of the ways round, ahead first, where there is room. *)
+let beside t body =
+  let from = place body in
+  let ahead = Walk.angle body.man.walk in
+  let ways =
+    List.concat_map
+      (fun n ->
+        let turn = 11.25 *. float_of_int n in
+        [ ahead +. turn; ahead -. turn ])
+      (List.init 17 Fun.id)
+  in
+  List.find_map
+    (fun angle ->
+      let spot = towards from ~angle ~far:(2. *. wide) in
+      match Ground.way t.ground ~from spot with
+      | Some way ->
+          let rec last = function
+            | [ at ] -> Some at
+            | _ :: rest -> last rest
+            | [] -> None
+          in
+          last way
+      | None -> None)
+    ways
+
+let drop t n =
+  match find t n with
+  | Some ({ carries = Some load; _ } as body) -> (
+      match beside t body with
+      | None -> t
+      | Some at ->
+          let t = change t n (fun body -> { body with carries = None }) in
+          change t load (fun body ->
+              {
+                body with
+                carried = false;
+                before = at;
+                man = { body.man with walk = Walk.standing at ~angle:0. };
+              }))
+  | Some { carries = None; _ } | None -> t
+
+(* How one is hurt. What a barrel stands, by it. *)
+type harm = Bullet | Blade | Harpoon | Blast
+
+let hit t n ~damage harm =
+  match find t n with
+  | Some body when there body && not body.dead -> (
+      match body.man.role with
+      | Scenery -> t
+      | Station _ -> (
+          match (harm, body.burns) with
+          | Blast, None ->
+              change t n (fun body -> { body with fuse = true; burns = Some 0 })
+          | Blast, Some _ | (Bullet | Blade | Harpoon), _ -> t)
+      | Barrel -> (
+          match harm with
+          | Bullet | Blast -> change t n (fun body -> { body with fuse = true })
+          | Blade | Harpoon -> t)
+      | Commando | Soldier _ ->
+          let at = place body in
+          let t = drop t n in
+          let left = body.life - damage in
+          if left > 0 then
+            cue
+              (change t n (fun body ->
+                   let body =
+                     if is_ours body then { (still body) with errand = None }
+                     else body
+                   in
+                   let body = { body with life = left; hurt = true } in
+                   if lying body then body else play "HERIDO1" 5. body))
+              "HERIDO" at
+          else
+            let fall =
+              if (n + t.clock) mod 2 = 0 then "MUERTE1" else "MUERTE2"
+            in
+            cue
+              (change t n (fun body ->
+                   {
+                     (play fall Float.infinity (still body)) with
+                     life = 0;
+                     dead = true;
+                     mind = None;
+                     round = None;
+                     errand = None;
+                     blow = None;
+                     burst = None;
+                     held = None;
+                   }))
+              (match harm with
+              | Blade -> "MUERCUCH"
+              | Bullet | Harpoon | Blast -> "MUERTE")
+              at)
+  | Some _ | None -> t
+
+(* Whatever stands in a blast, unless the ground shelters it. *)
+let blast t n at ~radius ~damage =
+  let t = noise (cue t "EXPLO1" at) ~by:n at 1200. in
+  let t = { t with blasts = { at; since = 0. } :: t.blasts } in
+  People.fold
+    (fun other body t ->
+      if
+        other <> n && there body
+        && distance at (place body) <= radius +. wide
+        && Ground.clear t.ground ~from:at (place body)
+      then hit t other ~damage Blast
+      else t)
+    t.bodies t
+
+let explode t n body =
+  let at = place body in
+  let t = change t n (fun body -> { body with fuse = false }) in
+  match body.man.role with
+  | Mission.Station { radius; damage; _ } -> blast t n at ~radius ~damage
+  | Barrel | Commando | Soldier _ | Scenery ->
+      blast
+        (change t n (fun body -> { body with gone = true }))
+        n at ~radius:100. ~damage:20000
+
+(* {1 The player's men} *)
+
+let pistol = "IT_PISTOLA"
+let machine_gun = "IT_METRALLETA"
+let harpoon = "IT_ARPON"
+let knife = "IT_CUCHILLO"
+let hand = "IT_MANO"
+
+type gun = { range : float; draw : string; shot : string; after : int }
+
+let gun tool =
+  if String.equal tool pistol then
+    Some
+      {
+        range = 300.;
+        draw = "DESENFUNDAPISTOLA";
+        shot = "DISPARAPISTOLA";
+        after = 1;
+      }
+  else if String.equal tool machine_gun then
+    Some
+      {
+        range = 400.;
+        draw = "DESENFUNDAMETRALLETA";
+        shot = "DISPARAMETRALLETA";
+        after = 10;
+      }
+  else if String.equal tool harpoon then
+    Some
+      {
+        range = 200.;
+        draw = "DESENFUNDAARPON";
+        shot = "DISPARAARPON";
+        after = 60;
+      }
+  else None
+
+(* How long he draws: four to six ticks, by the man. *)
+let drawing = 5
+
+let ours t n =
+  match find t n with
+  | Some body when is_ours body && acts body -> Some body
+  | Some _ | None -> None
+
+let busy body =
+  Option.is_some body.blow
+  ||
+  match body.doing with
+  | Some { name; _ } -> String.equal name "HERIDO1"
+  | None -> false
+
+let go t numbers ~run places =
+  let men =
+    List.filter_map
+      (fun n -> Option.map (fun body -> (n, body)) (ours t n))
+      numbers
+  in
+  let told =
+    Order.go_together t.ground ~run places
+      (List.map (fun (_, body) -> body.man) men)
+  in
+  List.fold_left2
+    (fun t (n, _) (man : Mission.one) ->
+      change t n (fun body ->
+          (* With a load he never runs. *)
+          let man =
+            match (man.gait, body.carries) with
+            | Running, Some _ ->
+                { man with gait = Walking; walk = Walk.at_speed 2.5 man.walk }
+            | (Running | Walking | Crawling), _ -> man
+          in
+          { body with man; errand = None }))
+    t men told
+
+let on_ours t n f = match ours t n with Some _ -> change t n f | None -> t
+
+let lie_down t n =
+  on_ours t n (fun body ->
+      if Option.is_some body.carries then body
+      else { body with man = Order.lie_down body.man })
+
+let stand_up t n =
+  on_ours t n (fun body -> { body with man = Order.stand_up body.man })
+
+let take t n tool =
+  match ours t n with
+  | None -> t
+  | Some _ ->
+      let t = drop t n in
+      change t n (fun body ->
+          let body = { body with held = tool; errand = None } in
+          match Option.bind tool gun with
+          | Some { draw; _ } ->
+              play draw (float_of_int drawing)
+                { body with rest = Int.max drawing body.rest }
+          | None -> body)
+
+let in_reach t body (gun : gun) target =
+  let from = place body and at = place target in
+  distance from at <= gun.range && Ground.clear t.ground ~from at
+
+let aims t n ~at =
+  match (ours t n, find t at) with
+  | Some body, Some target ->
+      Option.map
+        (fun gun ->
+          if there target && (not target.dead) && in_reach t body gun target
+          then `Yes
+          else `No)
+        (Option.bind body.held gun)
+  | _, _ -> None
+
+(* Five bullets, to both sides of him and at him: what stands where one comes
+   down is hit, but none of the player's men. *)
+let spray t body target =
+  let from = place body and at = place target in
+  let far = distance from at and ahead = facing from at in
+  List.fold_left
+    (fun t side ->
+      let lands = towards from ~angle:(ahead +. side) ~far in
+      People.fold
+        (fun n other t ->
+          if
+            there other && (not other.dead)
+            && (not (is_ours other))
+            && distance lands (place other) <= wide
+            && Ground.clear t.ground ~from (place other)
+          then hit t n ~damage:100 Bullet
+          else t)
+        t.bodies t)
+    t [ -10.; -5.; 0.; 5.; 10. ]
+
+let shoot t n body tool (gun : gun) target_number target =
+  if body.rest > 0 || not (in_reach t body gun target) then
+    cue t "NODISP" (place body)
+  else if String.equal tool machine_gun && body.rounds < 5 then
+    cue t "NODISP" (place body)
+  else
+    let from = place body in
+    let t =
+      change t n (fun body ->
+          let body = standing body ~angle:(facing from (place target)) in
+          let body = play gun.shot 4. body in
+          {
+            body with
+            rest = gun.after;
+            errand = None;
+            rounds =
+              (if String.equal tool machine_gun then body.rounds - 5
+               else body.rounds);
+          })
+    in
+    if String.equal tool machine_gun then
+      spray (noise (cue t "METRALL0" from) ~by:n from 400.) body target
+    else if String.equal tool harpoon then
+      hit (cue t "BALLESTA" from) target_number ~damage:100 Harpoon
+    else
+      hit
+        (noise (cue t "PISTOLA" from) ~by:n from 600.)
+        target_number ~damage:40 Bullet
+
+let can_lift body target =
+  String.equal body.man.name "COMANDO"
+  && Option.is_none body.carries
+  && there target
+  && (is_barrel target || (target.dead && is_soldier target))
+
+let use t n ~on ~run =
+  match (ours t n, find t on) with
+  | Some ({ held = Some tool; _ } as body), Some target when not (busy body)
+    -> (
+      let sent errand =
+        change t n (fun body -> { body with errand = Some (errand, on, run) })
+      in
+      match gun tool with
+      | Some gun -> if target.dead then t else shoot t n body tool gun on target
+      | None ->
+          if String.equal tool knife && is_soldier target && acts target then
+            sent Stab
+          else if String.equal tool hand && can_lift body target then
+            (* He never runs to a barrel. *)
+            change t n (fun body ->
+                {
+                  body with
+                  errand = Some (Lift, on, run && not (is_barrel target));
+                })
+          else t)
+  | _, _ -> t
+
+(* A tick on the way to whom he is sent to, and what he does there. *)
+let on_errand t n body =
+  match body.errand with
+  | None -> t
+  | Some (errand, whom, run) -> (
+      match find t whom with
+      | None -> change t n (fun body -> { body with errand = None })
+      | Some target -> (
+          let from = place body and at = place target in
+          let wanted =
+            match errand with
+            | Stab -> acts target
+            | Lift -> can_lift body target
+          in
+          let reached =
+            distance from at <= touching && Float.abs (from.z -. at.z) < 1.
+          in
+          let stopped body =
+            let body = standing body ~angle:(facing from at) in
+            { body with errand = None; man = Order.stand_up body.man }
+          in
+          match (wanted, errand) with
+          | false, (Stab | Lift) ->
+              change t n (fun body -> { (still body) with errand = None })
+          | true, Stab when reached ->
+              change (cue t "CUCHI" from) n (fun body ->
+                  {
+                    (play "SACACUCHILLO" 13. (stopped body)) with
+                    blow = Some (6, whom);
+                  })
+          | true, Lift when reached ->
+              let t =
+                change t n (fun body ->
+                    let body = stopped body in
+                    let body = { body with carries = Some whom } in
+                    if is_barrel target then play "COGEBARRIL" 3. body else body)
+              in
+              change t whom (fun body -> { body with carried = true })
+          | true, (Stab | Lift) ->
+              (* The way again, whenever he has gone from where it ends. *)
+              let stale =
+                match body.bound with
+                | Some bound ->
+                    distance bound at > wide || not (Walk.moving body.man.walk)
+                | None -> true
+              in
+              if not stale then t
+              else
+                let man = Order.go t.ground ~run [ at ] body.man in
+                if Walk.moving man.walk then
+                  change t n (fun body -> { body with man; bound = Some at })
+                else change t n (fun body -> { body with errand = None })))
+
+(* {1 Soldiers} *)
+
+let gone_to t body speed at ~gait =
+  let close =
+    match body.bound with
+    | Some bound -> distance bound at < wide
+    | None -> false
+  in
+  if close && Walk.moving body.man.walk then body
+  else
+    let from = place body in
+    let angle = Walk.angle body.man.walk in
+    match Ground.way t.ground ~from at with
+    | None -> { (still body) with bound = Some at; blocked = true }
+    | Some way ->
+        let stops =
+          List.map (fun at -> { Walk.at; wait = 0.; angle = None }) way
+        in
+        let walk = Walk.along stops Stay ~speed ~from ~angle in
+        {
+          body with
+          man = { body.man with walk; gait };
+          bound = Some at;
+          blocked = false;
+        }
+
+let leave_round body =
+  if Option.is_some body.round then body
+  else { body with round = Some body.man.walk }
+
+let shouted t n at (shout : Mind.shout) =
+  let cry sound radius = noise (cue t sound at) ~by:n at radius in
+  match shout with
+  | Halt -> cry "ALTO" 80.
+  | Who_goes_there -> cry "QUIENVA" 150.
+  | Body_found -> cry "VOZALARM" 150.
+  | Alarm -> cry "VOZALARM" 300.
+
+let shots = 8
+
+let fire t n ~at:target =
+  match (find t n, find t target) with
+  | Some ({ man = { role = Soldier { weapon; _ }; _ }; _ } as body), Some aimed
+    -> (
+      let from = place body and at = place aimed in
+      let t = change t n (play "DISPARAR" 6.) in
+      let t = change t target (fun body -> { body with wanted = true }) in
+      let single sound radius =
+        let t = noise (cue t sound from) ~by:n from radius in
+        if Ground.clear t.ground ~from at then hit t target ~damage:30 Bullet
+        else t
+      in
+      match weapon with
+      | Rifle -> single "FUSIL" 400.
+      | Pistol -> single "PISTOLA" 600.
+      | Machine_gun ->
+          let t = noise (cue t "METRALL0" from) ~by:n from 400. in
+          change t n (fun body ->
+              { body with burst = Some { aim = at; left = shots } }))
+  | _, _ -> t
+
+(* One bullet of a burst, which goes across his aim from one side to the other.
+   Each is as wide as 5 to each side. *)
+let burst t n body { aim; left } =
+  let from = place body in
+  let side =
+    10. -. (20. *. float_of_int (left - 1) /. float_of_int (shots - 1))
+  in
+  let lands =
+    towards from ~angle:(facing from aim +. side) ~far:(distance from aim)
+  in
+  let t =
+    change t n (fun body ->
+        {
+          body with
+          burst = (if left > 1 then Some { aim; left = left - 1 } else None);
+        })
+  in
+  People.fold
+    (fun other body t ->
+      if
+        there body && acts body
+        && (is_ours body || is_barrel body)
+        && distance lands (place body) <= wide +. 5.
+        && Ground.clear t.ground ~from (place body)
+      then hit t other ~damage:30 Bullet
+      else t)
+    t.bodies t
+
+let act n t (act : Mind.act) =
+  match (act, find t n) with
+  | _, None -> t
+  | Stop, Some _ ->
+      change t n (fun body ->
+          let body = leave_round body in
+          {
+            (still body) with
+            bound = None;
+            man = { (still body).man with gait = Walking };
+          })
+  | Face angle, Some _ ->
+      change t n (fun body -> standing (leave_round body) ~angle)
+  | Run_to at, Some _ ->
+      change t n (fun body -> gone_to t (leave_round body) 3. at ~gait:Running)
+  | Walk_to at, Some _ ->
+      change t n (fun body -> gone_to t (leave_round body) 2.5 at ~gait:Walking)
+  | Resume, Some { round = Some round; _ } ->
+      change t n (fun body ->
+          gone_to t { body with bound = None } 1.5 (Walk.at round) ~gait:Walking)
+  | Resume, Some { round = None; _ } -> t
+  | Shout shout, Some body -> shouted t n (place body) shout
+  | Fire_at target, Some _ -> fire t n ~at:target
+
+let patrol body =
+  match body.man.role with
+  | Mission.Soldier { patrol; _ } -> patrol
+  | Commando | Barrel | Station _ | Scenery -> None
+
+let mates body other =
+  match (patrol body, patrol other) with
+  | Some one, Some another -> String.equal one another
+  | _, _ -> false
+
+let seen_by t body =
+  match body.man.watch with
+  | None -> []
+  | Some watch ->
+      let at = place body and facing = Walk.angle body.man.walk in
+      List.filter_map
+        (fun (n, other) ->
+          if
+            is_ours other && acts other
+            && Watch.sees t.ground watch ~at ~body:facing
+                 { at = place other; lying = lying other }
+          then
+            Some
+              {
+                Mind.who = n;
+                at = place other;
+                moved = distance other.before (place other);
+                wanted = other.wanted;
+              }
+          else None)
+        (People.bindings t.bodies)
+
+let dead_seen t body mind =
+  match (body.man.watch, Mind.calm mind) with
+  | Some watch, true ->
+      let at = place body and facing = Walk.angle body.man.walk in
+      People.fold
+        (fun _ other found ->
+          match found with
+          | Some _ -> found
+          | None ->
+              if
+                is_soldier other && other.dead && there other
+                && Watch.sees t.ground watch ~at ~body:facing
+                     { at = place other; lying = true }
+              then Some (place other)
+              else None)
+        t.bodies None
+  | Some _, false | None, _ -> None
+
+let heard noises n at =
+  let reaches noise =
+    noise.by <> n && distance noise.place at <= noise.radius
+  in
+  let nearest a b = Float.compare (distance a.place at) (distance b.place at) in
+  match List.sort nearest (List.filter reaches noises) with
+  | noise :: _ -> Some noise.place
+  | [] -> None
+
+(* What one of a patrol sees, its others know. *)
+let shared sights t body own =
+  match patrol body with
+  | None -> own
+  | Some _ ->
+      let known = List.map (fun (seen : Mind.seen) -> seen.who) own in
+      let others =
+        People.fold
+          (fun n other all ->
+            if mates body other && acts other then
+              Option.value (People.find_opt n sights) ~default:[] @ all
+            else all)
+          t.bodies []
+      in
+      own
+      @ List.sort_uniq
+          (fun (a : Mind.seen) (b : Mind.seen) -> Int.compare a.who b.who)
+          (List.filter
+             (fun (seen : Mind.seen) ->
+               not (List.exists (Int.equal seen.who) known))
+             others)
+
+let all_calm t body =
+  People.for_all
+    (fun _ other ->
+      (not (mates body other))
+      || (not (acts other))
+      || Option.fold other.mind ~none:true ~some:Mind.calm)
+    t.bodies
+
+let think noises sights t n =
+  match find t n with
+  | Some ({ mind = Some mind; _ } as body) when acts body ->
+      let own = Option.value (People.find_opt n sights) ~default:[] in
+      let seen = shared sights t body own in
+      let at = place body in
+      let senses =
+        {
+          Mind.at;
+          seen;
+          heard = heard noises n at;
+          body = dead_seen t body mind;
+          hurt = body.hurt;
+          way =
+            (if body.blocked then `Blocked
+             else if Walk.moving body.man.walk then `Going
+             else `There);
+        }
+      in
+      let random = Hashtbl.hash (n, t.clock) in
+      let mind, does = Mind.tick ~random senses mind in
+      let looked =
+        Option.map
+          (fun watch ->
+            Watch.look watch
+              (match own with
+              | (first : Mind.seen) :: _ -> Some first.at
+              | [] -> None))
+          body.man.watch
+      in
+      let t =
+        change t n (fun body ->
+            {
+              body with
+              mind = Some mind;
+              hurt = false;
+              man = { body.man with watch = looked };
+            })
+      in
+      List.fold_left (act n) t does
+  | Some _ | None -> t
+
+(* Back on his round, once all of his patrol are. *)
+let resume t n body =
+  match (body.round, body.mind) with
+  | Some round, Some mind when Mind.calm mind && all_calm t body ->
+      change t n (fun body ->
+          {
+            body with
+            round = None;
+            bound = None;
+            blocked = false;
+            man = { body.man with walk = round; gait = Walking };
+          })
+  | _, _ -> t
+
+(* {1 Time} *)
+
+let each f t = People.fold (fun n _ t -> f t n) t.bodies t
+
+let with_acting f t n =
+  match find t n with
+  | Some body when acts body -> f t n body
+  | Some _ | None -> t
+
+let strike t n body =
+  match body.blow with
+  | None -> t
+  | Some (left, whom) when left <= 1 ->
+      hit
+        (change t n (fun body -> { body with blow = None }))
+        whom ~damage:120 Blade
+  | Some (left, whom) ->
+      change t n (fun body -> { body with blow = Some (left - 1, whom) })
+
+(* Who shoots at someone marks him, until that soldier no longer does. *)
+let unmark t =
+  let aimed_at =
+    People.fold
+      (fun _ body all ->
+        match Option.bind body.mind Mind.aiming_at with
+        | Some target -> target :: all
+        | None -> all)
+      t.bodies []
+  in
+  {
+    t with
+    bodies =
+      People.mapi
+        (fun n body ->
+          if body.wanted && not (List.exists (Int.equal n) aimed_at) then
+            { body with wanted = false }
+          else body)
+        t.bodies;
+  }
+
+(* A station's explosion goes on, and then it is no more. *)
+let burn t n body =
+  match (body.man.role, body.burns) with
+  | Mission.Station { lasts; _ }, Some burnt ->
+      change t n (fun body ->
+          { body with burns = Some (burnt + 1); gone = burnt + 1 >= lasts })
+  | (Station _ | Commando | Soldier _ | Barrel | Scenery), _ -> t
+
+(* Once it is over it stays as it ended. *)
+let judge t =
+  let any is = People.exists (fun _ body -> is body) t.bodies in
+  let left name =
+    any (fun body -> String.equal body.man.name name && not body.gone)
+  in
+  let done_ =
+    match t.objectives with
+    | [] -> false
+    | names -> not (List.exists left names)
+  in
+  match t.outcome with
+  | Some _ -> t
+  | None when any (fun body -> is_ours body && body.dead) ->
+      { t with outcome = Some Lost }
+  | None -> if done_ then { t with outcome = Some Won } else t
+
+(* The map changes in the fourth tick of a station's explosion. *)
+let ruins t =
+  People.fold
+    (fun _ body ruins ->
+      match (body.man.role, body.burns) with
+      | Mission.Station { ruin; _ }, Some burnt when burnt >= 4 -> ruin @ ruins
+      | (Station _ | Commando | Soldier _ | Barrel | Scenery), _ -> ruins)
+    t.bodies []
+
+let tick t =
+  let noises = t.noises in
+  let t = { t with noises = []; clock = t.clock + 1 } in
+  let t =
+    each
+      (fun t n ->
+        match find t n with
+        | Some ({ fuse = true; _ } as body) -> explode t n body
+        | Some _ | None -> t)
+      t
+  in
+  let t = each (with_acting strike) t in
+  let sights =
+    People.filter_map
+      (fun _ body ->
+        if is_soldier body && acts body then Some (seen_by t body) else None)
+      t.bodies
+  in
+  let t = each (think noises sights) t in
+  let t = each (with_acting resume) t in
+  let t =
+    each
+      (with_acting (fun t n body ->
+           match body.burst with
+           (* One every other tick. *)
+           | Some left when t.clock mod 2 = 0 -> burst t n body left
+           | Some _ | None -> t))
+      t
+  in
+  let t =
+    each
+      (with_acting (fun t n body -> if busy body then t else on_errand t n body))
+      t
+  in
+  let t = judge (unmark (each (with_acting burn) t)) in
+  {
+    t with
+    bodies =
+      People.map
+        (fun body ->
+          { body with rest = Int.max 0 (body.rest - 1); before = place body })
+        t.bodies;
+  }
+
+let pass_for ticks t =
+  let on body =
+    let doing =
+      Option.bind body.doing (fun move ->
+          let since = move.since +. ticks in
+          if since >= move.lasts then None else Some { move with since })
+    in
+    let body =
+      if acts body && there body && not (busy body) then
+        {
+          body with
+          man = { body.man with walk = Walk.after ticks body.man.walk };
+        }
+      else body
+    in
+    { body with doing }
+  in
+  let blasts =
+    List.filter_map
+      (fun blast ->
+        let since = blast.since +. ticks in
+        if since > 40. then None else Some { blast with since })
+      t.blasts
+  in
+  { t with bodies = People.map on t.bodies; blasts; part = t.part +. ticks }
+
+let rec pass ticks t =
+  let left = 1. -. t.part in
+  if ticks < left then pass_for ticks t
+  else pass (ticks -. left) { (tick (pass_for left t)) with part = 0. }
+
+let after ticks t =
+  let t = pass ticks t in
+  { t with heard = t.cues; cues = [] }
+
+let cues t = t.heard
+let blasts t = t.blasts
+
+let people t =
+  List.filter_map
+    (fun (number, body) ->
+      if there body then
+        Some
+          {
+            number;
+            one = body.man;
+            health = float_of_int body.life /. float_of_int body.full;
+            alive = not body.dead;
+            move = body.doing;
+            tool = body.held;
+            load =
+              Option.map
+                (fun load -> load.man.role)
+                (Option.bind body.carries (find t));
+          }
+      else None)
+    (People.bindings t.bodies)
+
+let outcome t = t.outcome

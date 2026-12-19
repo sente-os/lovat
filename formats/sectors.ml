@@ -51,12 +51,11 @@ let surface = function
   | 3 -> Some Deep
   | _ -> None
 
-(* Every guard's route in the original keeps to the sectors with this flag. Of
-   the others only the next is known. *)
-let walkable flags = flags land 128 <> 0
+(* docs/rules.md lists them all: 4 is for good, and 8 for now, as at a door. *)
+let walkable flags = flags land (4 lor 8) = 0
 let blind flags = flags land 16 <> 0
 
-(* The two numbers before the flags are not known: heights, it seems. *)
+(* The original does nothing with the two numbers before the flags. *)
 let sector ~points n words =
   let* count, words = whole words in
   let* a, words = real words in

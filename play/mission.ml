@@ -2,19 +2,47 @@ module Place = Formats.Place
 module Script = Formats.Script
 
 type gait = Walking | Running | Crawling
+type weapon = Rifle | Pistol | Machine_gun
+
+type role =
+  | Commando
+  | Soldier of {
+      temper : Mind.temper;
+      leaves : bool;
+      weapon : weapon;
+      patrol : string option;
+    }
+  | Barrel
+  | Station of {
+      radius : float;
+      damage : int;
+      lasts : int;
+      ruin : Formats.Volumes.swap list;
+    }
+  | Scenery
 
 type one = {
   name : string;
   animation : string;
-  ours : bool;
+  role : role;
   gait : gait;
   run : float;
   walk : Walk.t;
   watch : Watch.t option;
 }
 
+let ours one =
+  match one.role with
+  | Commando -> true
+  | Soldier _ | Barrel | Station _ | Scenery -> false
+
 type item = { kind : string; at_hand : bool }
-type t = { ones : one list; knapsacks : (string * item list) list }
+
+type t = {
+  ones : one list;
+  objectives : string list;
+  knapsacks : (string * item list) list;
+}
 
 type error =
   | Bad_script of { file : string; error : Script.error }
@@ -75,17 +103,101 @@ let angle items = Option.value (Script.number items "ANGULO") ~default:0.
 (* Of the player's men, by the names the original's scripts give them. *)
 let run_of items = match name items with "COMANDO" | "CONDUC" -> 6. | _ -> 5.
 
-(* The fields of a soldier's way of looking about, [AcVigilar]. *)
-let rec looking_about items =
-  let is_it name = String.equal (String.uppercase_ascii name) "ACVIGILAR" in
+(* The fields of what one can do, as [AcVigilar], wherever it is listed. *)
+let rec action items wanted =
+  let is_it name = String.equal (String.uppercase_ascii name) wanted in
   match items with
   | Script.Word name :: Script.List fields :: _ when is_it name -> Some fields
   | Script.List inner :: rest -> (
-      match looking_about inner with
+      match action inner wanted with
       | Some fields -> Some fields
-      | None -> looking_about rest)
-  | Word _ :: rest -> looking_about rest
+      | None -> action rest wanted)
+  | Word _ :: rest -> action rest wanted
   | [] -> None
+
+(* Those whose script names none shoot rifles. *)
+let weapon name =
+  match Option.map String.uppercase_ascii name with
+  | Some "METRALLETA" -> Machine_gun
+  | Some "PISTOLA" -> Pistol
+  | Some _ | None -> Rifle
+
+(* How nervous one must be to shoot, where the script says nothing. *)
+let usual_threshold = 50.
+
+let lists items name =
+  List.filter_map
+    (function Script.List items -> Some items | Word _ -> None)
+    (Option.value (Script.list items name) ~default:[])
+
+(* Pictures by turns: what was, and what is, [NADA] for nothing. *)
+let rec pairs = function
+  | Script.Word old :: Script.Word now :: rest ->
+      let now =
+        if String.equal (String.uppercase_ascii now) "NADA" then None
+        else Some now
+      in
+      (old, now) :: pairs rest
+  | _ :: _ | [] -> []
+
+let station fields =
+  let number name usual =
+    Option.value (Script.number fields name) ~default:usual
+  in
+  let swap fields =
+    Option.map
+      (fun volume ->
+        {
+          Formats.Volumes.volume;
+          pictures =
+            pairs (Option.value (Script.list fields "TILES") ~default:[]);
+        })
+      (Script.word fields "MAPA")
+  in
+  Station
+    {
+      radius = number "RADIO" 100.;
+      damage = Float.to_int (number "DANO" 0.);
+      lasts = Float.to_int (number "TIEMPO" 48.);
+      ruin = List.filter_map swap (lists fields "CAMBIATILES");
+    }
+
+(* The four ways a lone soldier behaves: [2], he goes to see what he heard. *)
+let role items =
+  let soldier =
+    List.find_map
+      (fun (name, leaves) ->
+        Option.map (fun fields -> (fields, leaves)) (action items name))
+      [
+        ("ACBAP1", false);
+        ("ACBANPE1", false);
+        ("ACBAP2", true);
+        ("ACBANPE2", true);
+      ]
+  in
+  match
+    (Option.map String.uppercase_ascii (Script.word items "CLASS"), soldier)
+  with
+  | Some "BICHOALIADO", _ -> Commando
+  | _, Some (fields, leaves) ->
+      let threshold =
+        Option.value
+          (Script.number fields "NERVIOSISMO")
+          ~default:usual_threshold
+      in
+      let shooting = Option.value (action items "ACDISPARAR") ~default:[] in
+      Soldier
+        {
+          temper = Nervous (Float.to_int threshold);
+          leaves;
+          weapon = weapon (Script.word shooting "TIPOARMA");
+          patrol = None;
+        }
+  | _, None -> (
+      match (action items "ACBARRILEXPL", action items "ACEXPLOTACASA") with
+      | Some _, _ -> Barrel
+      | None, Some fields -> station fields
+      | None, None -> Scenery)
 
 let eyes ~sight ~about =
   let usual = Watch.usual in
@@ -113,7 +225,7 @@ let watch items ~name =
   match Script.anywhere items "VISTA" with
   | Some (List [ Word kind; List sight ])
     when String.equal (String.uppercase_ascii kind) "VISTA01" ->
-      Some (Watch.make (eyes ~sight ~about:(looking_about items)) ~name)
+      Some (Watch.make (eyes ~sight ~about:(action items "ACVIGILAR")) ~name)
   | Some (List _ | Word _) | None -> None
 
 (* By his name and where he begins: not every one has a name. *)
@@ -122,32 +234,38 @@ let name_of items ~(at : Place.t) =
 
 let thing items ~at =
   let angle = angle items in
-  Option.map
-    (fun animation ->
-      let walk =
-        match first_route items "PATRULLA" with
-        | None -> Walk.standing at ~angle
-        | Some route -> walk route ~from:at ~angle
-      in
-      let ours =
-        match Script.word items "CLASS" with
-        | Some name -> String.equal (String.uppercase_ascii name) "BICHOALIADO"
-        | None -> false
-      in
-      let watch =
-        if ours then None else watch items ~name:(name_of items ~at)
-      in
-      {
-        name = name items;
-        animation;
-        ours;
-        gait = Walking;
-        run = run_of items;
-        walk;
-        watch;
-      })
-    (Option.bind (Script.list items "GRAPH") (fun graph ->
-         Script.word graph "ANIM"))
+  let role = role items in
+  let animation =
+    Option.bind (Script.list items "GRAPH") (fun graph ->
+        Script.word graph "ANIM")
+  in
+  let one animation =
+    let walk =
+      match first_route items "PATRULLA" with
+      | None -> Walk.standing at ~angle
+      | Some route -> walk route ~from:at ~angle
+    in
+    let watch =
+      match role with
+      | Commando -> None
+      | Soldier _ | Barrel | Station _ | Scenery ->
+          watch items ~name:(name_of items ~at)
+    in
+    {
+      name = name items;
+      animation;
+      role;
+      gait = Walking;
+      run = run_of items;
+      walk;
+      watch;
+    }
+  in
+  match (animation, role) with
+  | Some animation, _ -> Some (one animation)
+  (* The map shows it. *)
+  | None, Station _ -> Some (one "")
+  | None, (Commando | Soldier _ | Barrel | Scenery) -> None
 
 (* [$Angulo] in a macro is the [.Angulo] of the thing that uses it, or what the
    macro's own list of variables gives: [CAngulo.0] is a text, by its first
@@ -220,6 +338,16 @@ let element ~macro items =
           in
           Ok (Option.to_list (thing (items @ common) ~at) @ within))
 
+(* One that never stops takes nobody prisoner: it shoots. *)
+let patrol_temper items ~corporal =
+  match Script.number items "NONSTOP" with
+  | Some nonstop when nonstop > 0. -> Mind.Nervous 0
+  | Some _ | None ->
+      let moves =
+        Option.value (Script.number items "TOLERANCIA") ~default:100.
+      in
+      Patient { moves = Float.to_int moves; approaches = corporal }
+
 let patrol items =
   match (Script.place items "XYZ", first_route items "RUTADEF") with
   | None, _ | _, None -> []
@@ -245,7 +373,18 @@ let patrol items =
               {
                 name = name items;
                 animation;
-                ours = false;
+                role =
+                  Soldier
+                    {
+                      temper = patrol_temper items ~corporal:(place = 0);
+                      leaves = true;
+                      weapon =
+                        weapon
+                          (Script.word items
+                             (if place = 0 then "DISPARARCABO"
+                              else "DISPARARSOLDADO"));
+                      patrol = Some (name_of items ~at);
+                    };
                 gait = Walking;
                 run = run_of items;
                 watch =
@@ -266,11 +405,6 @@ let patrol items =
             (Script.word items
                (if place = 0 then "ANIMCABO" else "ANIMSOLDADO")))
         (List.init (Int.max 0 count) Fun.id)
-
-let lists items name =
-  List.filter_map
-    (function Script.List items -> Some items | Word _ -> None)
-    (Option.value (Script.list items name) ~default:[])
 
 let item fields =
   Option.map
@@ -309,8 +443,18 @@ let of_string ~macro text =
   in
   let* things = elements [] (lists mission "ELEMENTOS") in
   let interface = Option.value (Script.list mission "INTERFACE") ~default:[] in
+  let targets =
+    lists
+      (Option.value (Script.list mission "INTENDENCIAINFO") ~default:[])
+      "OBJETIVOS"
+  in
   Ok
     {
       ones = patrols @ things;
+      objectives =
+        List.filter_map
+          (fun fields ->
+            Option.map String.uppercase_ascii (Script.word fields "OBJETIVO"))
+          targets;
       knapsacks = List.filter_map knapsack (lists interface "SUBINTERFACES");
     }

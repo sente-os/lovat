@@ -2,17 +2,38 @@
     ways they walk. *)
 
 type gait = Walking | Running | Crawling
+type weapon = Rifle | Pistol | Machine_gun
+
+type role =
+  | Commando  (** whom the player leads *)
+  | Soldier of {
+      temper : Mind.temper;
+      leaves : bool;  (** his round, to see what he heard *)
+      weapon : weapon;
+      patrol : string option;  (** its name, where he walks in one *)
+    }
+  | Barrel  (** which explodes *)
+  | Station of {
+      radius : float;  (** of its explosion *)
+      damage : int;
+      lasts : int;  (** ticks *)
+      ruin : Formats.Volumes.swap list;  (** what the map becomes *)
+    }  (** a building to blow up, which only an explosion does *)
+  | Scenery
 
 type one = {
   name : string;  (** as [COMANDO], in capitals; [""] where he has none *)
-  animation : string;  (** as [ALEMAN2] *)
-  ours : bool;  (** a commando, whom the player leads *)
+  animation : string;  (** as [ALEMAN2]; [""] where the map shows it *)
+  role : role;
   gait : gait;
       (** how one moves; [Crawling], one lies on the ground when still *)
   run : float;  (** how fast one runs *)
   walk : Walk.t;
   watch : Watch.t option;  (** the eyes of one who looks for commandos *)
 }
+
+val ours : one -> bool
+(** A commando. *)
 
 type item = {
   kind : string;  (** as [IT_PISTOLA], in capitals *)
@@ -22,6 +43,7 @@ type item = {
 
 type t = {
   ones : one list;
+  objectives : string list;  (** the names of what is to be blown up *)
   knapsacks : (string * item list) list;
       (** what each of the player's men carries, by his name, in the order he is
           shown in *)

@@ -1,0 +1,81 @@
+(** A mission as it goes: who is alive, who looks for whom, and what is shot,
+    stabbed, carried or blown up. Everyone in it is known by a number, from 0,
+    in the order of the mission's script. *)
+
+type t
+
+val make : Ground.t -> objectives:string list -> Mission.one list -> t
+
+val after : float -> t -> t
+(** That many of the original's ticks later. *)
+
+(** {1 Who is in it} *)
+
+type move = {
+  name : string;  (** the animation's sequence *)
+  since : float;  (** ticks since it began *)
+  lasts : float;  (** [infinity] for one that stays at its end *)
+}
+
+type person = {
+  number : int;
+  one : Mission.one;
+  health : float;  (** what is left of it, from 0 to 1 *)
+  alive : bool;
+  move : move option;  (** instead of standing or walking *)
+  tool : string option;  (** what he has in hand, as a knapsack names it *)
+  load : Mission.role option;  (** what he carries *)
+}
+
+val people : t -> person list
+(** All but who is carried, and what has blown up. *)
+
+val ground : t -> Ground.t
+
+type outcome =
+  | Won  (** every objective has blown up, and all the commandos live *)
+  | Lost  (** one of them is dead *)
+
+val outcome : t -> outcome option
+
+val ruins : t -> Formats.Volumes.swap list
+(** What has changed on the map since the mission began. *)
+
+(** {1 What the player has them do}
+
+    For a commando who is dead, and for a number that is none's, nothing. *)
+
+val go : t -> int list -> run:bool -> Formats.Place.t list -> t
+(** As {!Order.go_together}. *)
+
+val lie_down : t -> int -> t
+val stand_up : t -> int -> t
+
+val take : t -> int -> string option -> t
+(** Takes a thing of his knapsack in hand, as [IT_PISTOLA], or none. What he
+    carries he puts down. *)
+
+type target = [ `Yes | `No  (** too far, or behind something *) ]
+
+val aims : t -> int -> at:int -> target option
+(** Whether the gun in his hand would hit; [None] where he holds none. *)
+
+val use : t -> int -> on:int -> run:bool -> t
+(** What he has in hand, on someone or something: he shoots it, or goes there to
+    stab it or lift it. *)
+
+(** {1 What happened} *)
+
+type cue = {
+  sound : string;  (** as [PISTOLA.WAV] is named *)
+  at : Formats.Place.t;
+}
+
+val cues : t -> cue list
+(** What the player hears of the time the last {!after} took, and of what he
+    ordered before it. *)
+
+type blast = { at : Formats.Place.t; since : float }
+
+val blasts : t -> blast list
+(** Those still to be seen. *)

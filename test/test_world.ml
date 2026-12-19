@@ -1,0 +1,244 @@
+module Mission = Play.Mission
+module World = Play.World
+module Walk = Play.Walk
+
+let place x y = { Formats.Place.x; y; z = 0. }
+let field = ("0 0 0", 0, 384)
+let rock = ("0 0 0", 0, 276)
+
+let ground squares =
+  match Formats.Sectors.of_string (Made.sectors squares) with
+  | Ok sectors -> Play.Ground.of_sectors sectors
+  | Error error -> Alcotest.fail (Formats.Sectors.error_to_string error)
+
+let open_field = ground (List.init 12 (fun _ -> field))
+
+let one ?(name = "") ?(angle = 0.) ?watch role x y =
+  {
+    Mission.name;
+    animation = "";
+    role;
+    gait = Walking;
+    run = 6.;
+    walk = Walk.standing (place x y) ~angle;
+    watch;
+  }
+
+let green_beret = one ~name:"COMANDO" Commando
+let marine = one ~name:"LANCHERO" Commando
+
+(* With his back to them, unless told. *)
+let soldier ?(angle = 0.) x y =
+  one ~angle
+    ~watch:(Play.Watch.make { Play.Watch.usual with sweep = 0. } ~name:"one")
+    (Soldier
+       { temper = Nervous 50; leaves = true; weapon = Rifle; patrol = None })
+    x y
+
+let barrel = one Barrel
+
+let station =
+  one ~name:"RADIO"
+    (Station { radius = 150.; damage = 200; lasts = 50; ruin = [] })
+
+let world ?(ground = open_field) ?(objectives = []) ones =
+  World.make ground ~objectives ones
+
+let person world number =
+  List.find_opt
+    (fun (person : World.person) -> Int.equal person.number number)
+    (World.people world)
+
+let health world number =
+  match person world number with Some { health; _ } -> health | None -> -1.
+
+let alive world number =
+  match person world number with Some { alive; _ } -> alive | None -> false
+
+let at world number =
+  match person world number with
+  | Some { one; _ } -> Walk.at one.walk
+  | None -> Alcotest.fail "nobody is there"
+
+let heard world =
+  List.map (fun (cue : World.cue) -> cue.sound) (World.cues world)
+
+let near = Alcotest.float 0.001
+let holding tool world = World.after 10. (World.take world 0 (Some tool))
+
+let test_pistol () =
+  let began =
+    holding "IT_PISTOLA" (world [ green_beret 50. 150.; soldier 250. 150. ])
+  in
+  let shot world = World.after 10. (World.use world 0 ~on:1 ~run:false) in
+  let once = shot began in
+  Alcotest.check near "40 of a hundred" 0.6 (health once 1);
+  Alcotest.(check bool)
+    "heard" true
+    (List.exists (String.equal "PISTOLA") (heard once));
+  let thrice = shot (shot once) in
+  Alcotest.(check bool) "dead of the third" false (alive thrice 1)
+
+let test_aim () =
+  let aims ?ground x =
+    World.aims
+      (holding "IT_PISTOLA"
+         (world ?ground [ green_beret 50. 150.; soldier x 150. ]))
+      0 ~at:1
+  in
+  let is what expected found =
+    Alcotest.(check bool)
+      what true
+      (match (expected, found) with
+      | `Yes, Some `Yes | `No, Some `No -> true
+      | _, _ -> false)
+  in
+  is "300 away" `Yes (aims 350.);
+  is "further" `No (aims 351.);
+  let wall = List.init 12 (fun n -> if n mod 4 = 1 then rock else field) in
+  is "behind a rock" `No (aims ~ground:(ground wall) 250.);
+  let began = world [ green_beret 50. 150.; soldier 60. 150. ] in
+  Alcotest.(check bool)
+    "nothing in hand" true
+    (Option.is_none (World.aims began 0 ~at:1))
+
+let test_knife () =
+  let began =
+    world [ green_beret 50. 150.; soldier 150. 150.; soldier 300. 150. ]
+  in
+  let sent = World.use (holding "IT_CUCHILLO" began) 0 ~on:1 ~run:false in
+  (* 78 to go at 2.5 a tick, and six more. *)
+  Alcotest.(check bool)
+    "not before he is there" true
+    (alive (World.after 35. sent) 1);
+  let done_ = World.after 45. sent in
+  Alcotest.(check bool) "dead" false (alive done_ 1);
+  Alcotest.(check bool)
+    "with nobody the wiser" true
+    (Float.equal (at (World.after 100. done_) 2).x 300.)
+
+let test_shot_at () =
+  let began = world [ green_beret 250. 150.; soldier 50. 150. ] in
+  let still = World.after 200. began in
+  Alcotest.check near "one who stands still is spared" 1. (health still 0);
+  let walked =
+    World.after 20. (World.go began [ 0 ] ~run:false [ place 250. 250. ])
+  in
+  Alcotest.check near "one who walks is hit" (170. /. 200.) (health walked 0)
+
+let test_round () =
+  (* With no eyes, so that he does not stop at whom he finds there. *)
+  let blind = { (soldier ~angle:90. 150. 250.) with Mission.watch = None } in
+  let began =
+    holding "IT_PISTOLA"
+      (world [ green_beret 350. 50.; blind; soldier 390. 50. ])
+  in
+  let away = World.after 30. (World.use began 0 ~on:2 ~run:false) in
+  Alcotest.(check bool) "gone to look" true ((at away 1).x > 200.);
+  let back = World.after 2000. away in
+  Alcotest.check near "back" 150. (at back 1).x;
+  Alcotest.check near "and facing as he did" 90.
+    (match person back 1 with
+    | Some { one; _ } -> Walk.angle one.walk
+    | None -> -1.)
+
+let test_load () =
+  let began =
+    holding "IT_MANO"
+      (world [ green_beret 50. 150.; barrel 150. 150.; marine 50. 50. ])
+  in
+  let carrying = World.after 60. (World.use began 0 ~on:1 ~run:true) in
+  Alcotest.(check bool)
+    "it is off the ground" true
+    (Option.is_none (person carrying 1));
+  let from = at carrying 0 in
+  let went =
+    World.after 10. (World.go carrying [ 0 ] ~run:true [ place 50. 150. ])
+  in
+  Alcotest.check near "he can't run with it" 25. (from.x -. (at went 0).x);
+  let put = World.take went 0 None in
+  let there = at put 1 and him = at put 0 in
+  Alcotest.check near "beside him" 20.
+    (Float.hypot (there.x -. him.x) (there.y -. him.y));
+  let other = World.take began 2 (Some "IT_MANO") in
+  let other = World.after 100. (World.use other 2 ~on:1 ~run:false) in
+  Alcotest.(check bool)
+    "nobody else lifts one" true
+    (Option.is_some (person other 1))
+
+let shoot_barrel ?ground ?objectives others =
+  let began =
+    holding "IT_PISTOLA"
+      (world ?ground ?objectives
+         (green_beret 10. 150. :: barrel 200. 150. :: others))
+  in
+  World.use began 0 ~on:1 ~run:false
+
+let test_barrels () =
+  let blown =
+    World.after 10.
+      (shoot_barrel
+         [
+           soldier 300. 150.;
+           soldier 350. 290.;
+           barrel 200. 60.;
+           soldier 200. 10.;
+         ])
+  in
+  Alcotest.(check (list bool))
+    "who lives" [ false; true; false ]
+    (List.map (alive blown) [ 2; 3; 5 ]);
+  Alcotest.(check bool)
+    "the other blew up too" true
+    (Option.is_none (person blown 4));
+  let walls =
+    List.init 12 (fun n -> if n mod 4 = 2 && n <> 6 then rock else field)
+  in
+  let sheltered =
+    World.after 10. (shoot_barrel ~ground:(ground walls) [ soldier 310. 90. ])
+  in
+  Alcotest.(check bool) "a rock is shelter" true (alive sheltered 2)
+
+let outcome =
+  Alcotest.testable
+    (fun ppf -> function
+      | World.Won -> Format.pp_print_string ppf "won"
+      | Lost -> Format.pp_print_string ppf "lost")
+    (fun a b ->
+      match (a, b) with
+      | World.Won, World.Won | Lost, Lost -> true
+      | (Won | Lost), _ -> false)
+
+let test_end () =
+  let ends = Alcotest.(check (option outcome)) in
+  let shot others =
+    shoot_barrel ~objectives:[ "RADIO" ] (station 290. 150. :: others)
+  in
+  ends "not at once" None (World.outcome (World.after 40. (shot [])));
+  ends "once it has burnt out" (Some Won)
+    (World.outcome (World.after 60. (shot [])));
+  ends "with a man beside it" (Some Lost)
+    (World.outcome (World.after 60. (shot [ marine 390. 150. ])));
+  let safe =
+    world ~objectives:[ "RADIO" ] [ green_beret 50. 150.; station 200. 150. ]
+  in
+  let shot = World.use (holding "IT_PISTOLA" safe) 0 ~on:1 ~run:false in
+  ends "a shot does nothing to it" None (World.outcome (World.after 100. shot));
+  ends "nothing to blow up" None
+    (World.outcome (World.after 10. (world [ green_beret 50. 150. ])))
+
+let () =
+  let case name f = Alcotest.test_case name `Quick f in
+  Alcotest.run "world"
+    [
+      ( "the player's men",
+        [
+          case "shoot" test_pistol;
+          case "aim" test_aim;
+          case "stab" test_knife;
+          case "carry" test_load;
+        ] );
+      ( "soldiers",
+        [ case "shoot" test_shot_at; case "go to look, and back" test_round ] );
+      ("a mission", [ case "has barrels" test_barrels; case "ends" test_end ]);
+    ]

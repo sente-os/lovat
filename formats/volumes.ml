@@ -155,6 +155,31 @@ let of_string s =
       in
       Ok { width; height; volumes }
 
+type swap = { volume : string; pictures : (string * string option) list }
+
+let swap t swaps =
+  let same a b =
+    String.equal (String.uppercase_ascii a) (String.uppercase_ascii b)
+  in
+  let change (volume : volume) =
+    match List.find_opt (fun swap -> same swap.volume volume.name) swaps with
+    | None -> volume
+    | Some { pictures; volume = _ } ->
+        let tile (tile : tile) =
+          match
+            List.find_opt (fun (old, _) -> same old tile.picture) pictures
+          with
+          | Some (_, None) -> None
+          | Some (_, Some picture) -> Some { tile with picture }
+          | None when String.starts_with ~prefix:"-" tile.picture ->
+              let shown = String.length tile.picture - 1 in
+              Some { tile with picture = String.sub tile.picture 1 shown }
+          | None -> Some tile
+        in
+        { volume with tiles = List.filter_map tile volume.tiles }
+  in
+  { t with volumes = List.map change t.volumes }
+
 (* How far up and down the ground the volume reaches at [x], or at its side
    nearest to [x]. *)
 let reach volume x =
