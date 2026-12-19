@@ -61,6 +61,15 @@ let to_string t =
          (fun (mission, merit) -> Printf.sprintf "won %d %d\n" mission merit)
          t.merits)
 
+let merit t =
+  List.fold_left
+    (fun all (mission, merit) ->
+      if Campaign.is_training mission then all else all + merit)
+    0 t.merits
+
+let highest_rank = 10
+let rank t = Int.min highest_rank (merit t / 6)
+
 let reached t =
   let is_won mission = List.mem_assoc mission t.merits in
   List.filter
@@ -68,15 +77,21 @@ let reached t =
       mission = Campaign.first || is_won mission
       || List.exists
            (fun (won, _) ->
-             Option.equal Int.equal (Campaign.next won) (Some mission))
+             Option.equal Int.equal (Campaign.next won) (Some mission)
+             && Campaign.rank_for mission <= rank t)
            t.merits)
     Campaign.missions
 
-let merit t =
-  List.fold_left
-    (fun all (mission, merit) ->
-      if Campaign.is_training mission then all else all + merit)
-    0 t.merits
+(* The most that one mission gives. *)
+let full_merit = 3
+
+(* A password has the sum alone, so it is shared out evenly. *)
+let arrived t ~mission ~merit =
+  let before = Option.value (Campaign.place mission) ~default:0 in
+  let share n = Int.min full_merit ((merit + before - 1 - n) / before) in
+  List.filteri (fun n _ -> n < before) Campaign.missions
+  |> List.mapi (fun n mission -> (mission, share n))
+  |> List.fold_left (fun t (mission, merit) -> won t ~mission ~merit) t
 
 let folder ~home =
   List.fold_left Filename.concat home [ "config"; "settings"; "Commandos" ]

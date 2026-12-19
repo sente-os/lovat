@@ -11,6 +11,7 @@ type request =
   | Load of Play.Kept.slot
   | Watch of string  (** as [TUT_1.AVI] *)
   | Credits
+  | Become of Play.Users.t  (** who plays from now on *)
   | Quit
 
 type art
@@ -24,11 +25,14 @@ type t
 val make :
   art ->
   Play.Settings.t ->
+  user:Play.Users.t ->
+  known:(Play.Users.t -> bool) ->
   playing:bool ->
   saved:(Play.Kept.slot -> string option) ->
   t
-(** The main menu. [playing], where a mission is held meanwhile; [saved] says
-    what a kept game was called, where there is one. *)
+(** The main menu. [user] plays, and [known] says who has before; [playing],
+    where a mission is held meanwhile; [saved] says what a kept game was called,
+    where there is one. *)
 
 val settings : t -> Play.Settings.t
 (** As the player has changed them. *)
@@ -40,6 +44,9 @@ val draw : t -> Picture.Canvas.t
 
 val words : art -> string -> string
 (** The game's own words of that key. *)
+
+val sentences : art -> string -> string list
+(** The same, a line for each of theirs. *)
 
 val title : art -> Picture.Canvas.t -> x:int -> y:int -> string -> unit
 (** In the largest letters, [x] in their middle. *)

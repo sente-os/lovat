@@ -17,3 +17,6 @@ let next mission =
 
 let first = 0
 let place mission = List.find_index (Int.equal mission) missions
+
+(* The file of the mission before the last says so, as RANGOSUPERACION. *)
+let rank_for = function 20 -> 5 | _ -> 0

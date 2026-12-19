@@ -312,6 +312,10 @@ guess, and so is that he walks there and does not run.
 - Each other ends with all of them in the vehicle its file names, where the file
   says, once every goal is gone. It is lost if that vehicle is destroyed.
 - The game's own words say why it was lost, and what merit it earned: 3 at most.
+- The player's rank is all their merit divided by 6, 10 at most. The mission
+  before the last asks for rank 5: below it the last is given to another
+  officer, and the campaign ends there until more merit is earned. That the
+  merit just earned counts is a guess.
 
 ## A sector's flags
 
@@ -540,6 +544,21 @@ game taken up goes on as the one it was kept from would have, tick by tick:
 tried after half a minute of every mission with an alarm raised, and compared 40
 seconds on.
 
+## Passwords
+
+A mission won gives a password for the next: the mission, the merit so far and a
+level, hidden in five characters, the last of which is there to find mistakes.
+How they are formed was learnt from the original's program, and ten that a
+magazine printed in 1998 are read rightly by ours. So the original takes ours,
+and ours the original's. We don't look at the level. The original knows only the
+sum of the merit, so ours shares it out among the missions before.
+
+## Users
+
+Options takes a name, and each has their own settings, missions and kept games.
+Ours are in folders of their own under `users`, and who gives no name has the
+game's. It is asked between missions alone.
+
 ## How far it is checked
 
 The missions' own starts are a test of the rules on seeing, since a mission
@@ -560,6 +579,3 @@ on deep water.
 
 Of houses: the soldiers who come out of a barracks, prisons, the door's own
 picture where a map has one.
-
-Of the menus: user profiles, each with its own kept games, and passwords, which
-open a mission that was not reached.

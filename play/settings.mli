@@ -21,10 +21,18 @@ val to_string : t -> string
 val won : t -> mission:int -> merit:int -> t
 
 val reached : t -> int list
-(** The missions that may be played: those that were won, and the next. *)
+(** The missions that may be played: those that were won, and the next of each,
+    but one that asks for a higher {!rank}. *)
 
 val merit : t -> int
 (** All of it. *)
+
+val rank : t -> int
+(** What it makes of the player, from 0 to 10. *)
+
+val arrived : t -> mission:int -> merit:int -> t
+(** With every mission before that one won, and so much merit earned by them, or
+    more if there was more. A merit higher than they can give is cut to it. *)
 
 val folder : home:string -> string
 (** Where the system keeps settings, in a folder of the game's own. *)

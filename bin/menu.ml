@@ -15,6 +15,7 @@ type request =
   | Load of Play.Kept.slot
   | Watch of string
   | Credits
+  | Become of Play.Users.t
   | Quit
 
 type art = {
@@ -34,8 +35,12 @@ type page =
   | Keep
   | Take_up
   | Naming of { slot : int; name : string }
+  | Password of string
+  | Wrong_password
   | Options
   | Preferences
+  | User of string
+  | New_user of Play.Users.t
   | Tutorials
   | Theory
   | Training
@@ -45,6 +50,8 @@ type page =
 type t = {
   art : art;
   settings : Play.Settings.t;
+  user : Play.Users.t;
+  known : Play.Users.t -> bool;
   playing : bool;
   saved : Kept.slot -> string option;
   pages : page list;  (** those that lead here, the last first *)
@@ -58,6 +65,7 @@ type t = {
 type act =
   | Open of page
   | Ask of request
+  | Arrive of { mission : int; merit : int }  (** by a password *)
   | Turn of (int -> Play.Settings.t -> Play.Settings.t)
       (** by one to either side, as the arrow keys say *)
   | Back
@@ -114,10 +122,26 @@ let art files =
 
 let words art key = Option.value (Formats.Texts.find art.words key) ~default:key
 
-let make art settings ~playing ~saved =
+(* Where it has a stroke and an n, a new line begins. *)
+let sentences art key =
+  let line n part =
+    let part =
+      if n > 0 && String.starts_with ~prefix:"n" part then
+        String.sub part 1 (String.length part - 1)
+      else part
+    in
+    String.trim (String.concat "" (String.split_on_char '"' part))
+  in
+  List.filter
+    (fun line -> not (String.equal line ""))
+    (List.mapi line (String.split_on_char '\\' (words art key)))
+
+let make art settings ~user ~known ~playing ~saved =
   {
     art;
     settings;
+    user;
+    known;
     playing;
     saved;
     pages = [];
@@ -144,7 +168,10 @@ let title t =
   | Missions -> words t.art "3OTH"
   | Keep | Naming _ -> words t.art "SGAM"
   | Take_up -> words t.art "LGAM"
+  | Password _ | Wrong_password -> words t.art "PASS"
   | Options -> words t.art "OPTI"
+  | User _ -> words t.art "USER"
+  | New_user _ -> words t.art "NUSR"
   | Preferences -> words t.art "3PRE"
   | Tutorials -> words t.art "3TUT"
   | Theory -> words t.art "3WVD"
@@ -183,6 +210,7 @@ let lines t =
             (Option.is_some (t.saved Kept.Quick))
             (word "3LQS" (Ask (Load Quick)));
           word "3OTH" (Open Missions);
+          word "PASS" (Open (Password ""));
           back;
         ]
     | Missions ->
@@ -217,8 +245,45 @@ let lines t =
           ];
           back;
         ]
+    | Password word ->
+        [
+          [
+            ( word ^ "_",
+              match Play.Password.read word with
+              | Some (mission, merit) -> Arrive { mission; merit }
+              | None when String.equal word "" -> Nothing
+              | None -> Open Wrong_password );
+          ];
+          back;
+        ]
+    | Wrong_password -> [ word "3IPS" Back ]
+    | User name ->
+        [
+          List.map (fun line -> (line, Nothing)) (sentences t.art "MEUS");
+          [
+            ( name ^ "_",
+              match Play.Users.named name with
+              | Some user when t.known user -> Ask (Become user)
+              | Some user -> Open (New_user user)
+              | None -> Nothing );
+          ];
+          word "DEFA" (Ask (Become Play.Users.usual));
+          back;
+        ]
+    | New_user user ->
+        [
+          List.map (fun line -> (line, Nothing)) (sentences t.art "CUSR");
+          word "YES_" (Ask (Become user));
+          word "NO__" Back;
+        ]
     | Options ->
         [
+          (* Not in a mission, which is somebody's. *)
+          when_ (not t.playing)
+            [
+              ( String.trim (words t.art "USER" ^ " " ^ Play.Users.name t.user),
+                Open (User "") );
+            ];
           [
             ( Printf.sprintf "%s %d" (words t.art "SVOL") volume,
               Turn
@@ -299,17 +364,34 @@ let line_under t (x, y) =
 
 (* {1 What the player does} *)
 
-let opened t page = { t with pages = t.page :: t.pages; page; at = 0 }
+(* The line that is written on, where there is one. *)
+let first_line t =
+  match t.page with
+  | User _ -> List.length (sentences t.art "MEUS")
+  | New_user _ -> List.length (sentences t.art "CUSR")
+  | Main | New_game | Missions | Keep | Take_up | Naming _ | Password _
+  | Wrong_password | Options | Preferences | Tutorials | Theory | Training
+  | Help _ | Sure ->
+      0
+
+let on_page t page =
+  let t = { t with page } in
+  { t with at = first_line t }
+
+let opened t page = on_page { t with pages = t.page :: t.pages } page
 
 let back t =
   match t.pages with
-  | page :: pages -> ({ t with page; pages; at = 0 }, None)
+  | page :: pages -> (on_page { t with pages } page, None)
   | [] -> (t, if t.playing then Some Resume else None)
 
 let done_ t ~by act =
   match act with
   | Open page -> (opened t page, None)
   | Ask request -> (t, Some request)
+  | Arrive { mission; merit } ->
+      let settings = Play.Settings.arrived t.settings ~mission ~merit in
+      ({ t with settings }, Some (Play mission))
   | Turn turn -> ({ t with settings = turn by t.settings }, None)
   | Back -> back t
   | Nothing -> (t, None)
@@ -320,6 +402,7 @@ let choose t ~by =
   match chosen t with Some act -> done_ t ~by act | None -> (t, None)
 
 let longest_name = 24
+let without_last word = String.sub word 0 (Int.max 0 (String.length word - 1))
 
 let typed t (key : Window.key) =
   let count = List.length (lines t) in
@@ -333,9 +416,18 @@ let typed t (key : Window.key) =
       let name = name ^ String.make 1 (Char.uppercase_ascii c) in
       ({ t with page = Naming { slot; name }; at = 0 }, None)
   | Naming { slot; name }, Backspace ->
-      let name = String.sub name 0 (Int.max 0 (String.length name - 1)) in
-      ({ t with page = Naming { slot; name }; at = 0 }, None)
+      ({ t with page = Naming { slot; name = without_last name }; at = 0 }, None)
+  | Password word, Char c when String.length word < 5 ->
+      let word = word ^ String.make 1 (Char.uppercase_ascii c) in
+      (on_page t (Password word), None)
+  | Password word, Backspace -> (on_page t (Password (without_last word)), None)
+  | User name, Char c when String.length name < longest_name ->
+      let name = name ^ String.make 1 (Char.uppercase_ascii c) in
+      (on_page t (User name), None)
+  | User name, Backspace -> (on_page t (User (without_last name)), None)
   | _, Escape -> back t
+  | (Sure | New_user _), Char 'n' -> back t
+  | (Sure | New_user _), Char 'y' -> choose (on_page t t.page) ~by:1
   | _, Enter -> choose t ~by:1
   | _, Arrow `Down when count > 0 -> ({ t with at = (t.at + 1) mod count }, None)
   | _, Arrow `Up when count > 0 ->
@@ -344,15 +436,16 @@ let typed t (key : Window.key) =
       let by = match side with `Left -> -1 | `Right -> 1 in
       match chosen t with
       | Some (Turn _ as act) -> done_ t ~by act
-      | Some (Open _ | Ask _ | Back | Nothing) | None -> (t, None))
+      | Some (Open _ | Ask _ | Arrive _ | Back | Nothing) | None -> (t, None))
   | _, (Arrow (`Up | `Down) | Char _ | Control _ | F _ | Tab | Backspace) ->
       (t, None)
 
 let clicked t (click : Window.click) =
   match t.page with
   | Help _ -> back t
-  | Main | New_game | Missions | Keep | Take_up | Naming _ | Options
-  | Preferences | Tutorials | Theory | Training | Sure -> (
+  | Main | New_game | Missions | Keep | Take_up | Naming _ | Password _
+  | Wrong_password | Options | Preferences | User _ | New_user _ | Tutorials
+  | Theory | Training | Sure -> (
       match line_under t click.at with
       | Some at ->
           (* On a line that turns, its left half is less. *)
@@ -427,8 +520,9 @@ let draw t =
             ~x:((width - Canvas.width page) / 2)
             ~y:((height - Canvas.height page) / 2))
         (List.nth_opt t.art.help n)
-  | Main | New_game | Missions | Keep | Take_up | Naming _ | Options
-  | Preferences | Tutorials | Theory | Training | Sure ->
+  | Main | New_game | Missions | Keep | Take_up | Naming _ | Password _
+  | Wrong_password | Options | Preferences | User _ | New_user _ | Tutorials
+  | Theory | Training | Sure ->
       title_at t.art canvas ~x ~y:20 (title t);
       let lines = lines t in
       let count = List.length lines in

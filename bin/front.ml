@@ -6,7 +6,12 @@ let ( let* ) = Result.bind
 type played = { mission : int; screen : Screen.t }
 
 (* What was won, or not, and by whom. *)
-type judged = { played : played; outcome : Play.World.outcome; since : float }
+type judged = {
+  played : played;
+  outcome : Play.World.outcome;
+  was : int;  (** the player's rank before *)
+  since : float;
+}
 
 type stage =
   | Menu of Menu.t * played option  (** with the mission that is held *)
@@ -20,7 +25,9 @@ type stage =
 type t = {
   files : Files.t;
   art : Menu.art;
-  folder : string;
+  home : string;
+  user : Play.Users.t;
+  folder : string;  (** that user's *)
   speaker : Speaker.t;
   settings : Play.Settings.t;
   stage : stage;
@@ -44,8 +51,9 @@ let saved folder =
   fun slot -> Option.join (List.assoc_opt slot names)
 
 let menu t held =
-  Menu.make t.art t.settings ~playing:(Option.is_some held)
-    ~saved:(saved t.folder)
+  Menu.make t.art t.settings ~user:t.user
+    ~known:(Play.Users.is_known ~home:t.home)
+    ~playing:(Option.is_some held) ~saved:(saved t.folder)
 
 let to_menu t held =
   Speaker.tell t.speaker None;
@@ -88,8 +96,10 @@ let begin_ t mission =
           play t ~mission ~briefed:false game
       | None -> play t ~mission ~briefed:false game)
 
-let make files ~folder ~size ~quick =
+let make files ~folder:home ~size ~quick =
   let* art = Menu.art files in
+  let user = Play.Users.last ~home in
+  let folder = Play.Users.folder ~home user in
   let settings = Play.Settings.load ~folder in
   let speaker =
     Speaker.open_ files
@@ -100,11 +110,17 @@ let make files ~folder ~size ~quick =
     {
       files;
       art;
+      home;
+      user;
       folder;
       speaker;
       settings;
       stage =
-        Menu (Menu.make art settings ~playing:false ~saved:(saved folder), None);
+        Menu
+          ( Menu.make art settings ~user
+              ~known:(Play.Users.is_known ~home)
+              ~playing:false ~saved:(saved folder),
+            None );
       size;
       left = false;
     }
@@ -115,13 +131,24 @@ let make files ~folder ~size ~quick =
       Ok (play t ~mission ~briefed:false game)
   | None -> Ok (watch t "H_INTRO.AVI" (menu t None, None))
 
+let sound_as t (settings : Play.Settings.t) =
+  Speaker.volume t.speaker
+    (float_of_int settings.volume /. float_of_int Play.Settings.loudest)
+
 let with_settings t settings =
   if settings <> t.settings then (
-    Speaker.volume t.speaker
-      (float_of_int settings.Play.Settings.volume
-      /. float_of_int Play.Settings.loudest);
+    sound_as t settings;
     Result.iter_error complain (Play.Settings.save ~folder:t.folder settings));
   { t with settings }
+
+(* With what they chose and earned; one who is new has a folder at once. *)
+let become t user =
+  let folder = Play.Users.folder ~home:t.home user in
+  let settings = Play.Settings.load ~folder in
+  sound_as t settings;
+  Result.iter_error complain (Play.Users.choose ~home:t.home user);
+  Result.iter_error complain (Play.Settings.save ~folder settings);
+  to_menu { t with user; folder; settings } None
 
 let again t { mission; screen } =
   play t ~mission ~briefed:true (Game.again (Screen.game screen))
@@ -169,6 +196,7 @@ let asked t menu held = function
   | Credits ->
       Speaker.music t.speaker (Some (music "CREDITOS"));
       { t with stage = Reading { page = 0; gone = 0.; next = (menu, held) } }
+  | Become user -> become t user
   | Quit -> { t with left = true }
   | Save { slot; name } ->
       Option.iter
@@ -187,7 +215,12 @@ let wants_on (input : Window.input) =
 (* For how many seconds the mission is seen after it is over. *)
 let afterwards = 4.
 
-let judged_on t seconds input ({ played; outcome; since } as judged) =
+(* Whether another officer is given the mission after that one. *)
+let is_passed_over t mission =
+  Option.fold (Play.Campaign.next mission) ~none:false ~some:(fun next ->
+      Play.Campaign.rank_for next > Play.Settings.rank t.settings)
+
+let judged_on t seconds input ({ played; outcome; was = _; since } as judged) =
   let since = since +. seconds in
   let is_training = Play.Campaign.is_training played.mission in
   if since > 1. && wants_on input then
@@ -202,7 +235,7 @@ let judged_on t seconds input ({ played; outcome; since } as judged) =
              input.typed ->
         Option.value (take_up t Quick (Some played)) ~default:(again t played)
     | Lost -> again t played
-    | Won when is_training -> to_menu t None
+    | Won when is_training || is_passed_over t played.mission -> to_menu t None
     | Won -> (
         match Play.Campaign.next played.mission with
         | Some mission -> begin_ t mission
@@ -211,6 +244,7 @@ let judged_on t seconds input ({ played; outcome; since } as judged) =
 
 let ended t played outcome =
   let mission = played.mission in
+  let was = Play.Settings.rank t.settings in
   let t =
     match (outcome : Play.World.outcome) with
     | Won ->
@@ -225,7 +259,7 @@ let ended t played outcome =
           (Printf.sprintf "%s%d"
              (match outcome with Won -> "FELIZ" | Lost -> "FRACASO")
              ((mission mod 3) + 1))));
-  { t with stage = Judged { played; outcome; since = 0. } }
+  { t with stage = Judged { played; outcome; was; since = 0. } }
 
 (* {1 Time} *)
 
@@ -328,14 +362,53 @@ let after seconds (input : Window.input) t =
 
 (* {1 Drawing it} *)
 
-let draw_judged t { played; outcome; since = _ } =
+(* [%1] and [%2] in those words, each once. *)
+let filled words parts =
+  match String.split_on_char '%' words with
+  | [] -> ""
+  | first :: rest ->
+      let part text =
+        let after = String.sub text 1 (String.length text - 1) in
+        match List.assoc_opt text.[0] parts with
+        | Some word -> word ^ after
+        | None -> "%" ^ text
+      in
+      String.concat ""
+        (first
+        :: List.map
+             (fun text -> if String.equal text "" then "%" else part text)
+             rest)
+
+(* What a mission that was won brings, but for a lesson. *)
+let rewards t ~was mission =
+  let words = Menu.words t.art in
+  let rank n = words (Printf.sprintf "4%03d" n) in
+  let now = Play.Settings.rank t.settings in
+  let promoted =
+    if now > was then
+      [ filled (words "4ASC") [ ('1', rank was); ('2', rank now) ] ]
+    else [ Printf.sprintf "%s: %s" (words "4X09") (rank now) ]
+  in
+  let next =
+    if is_passed_over t mission then Menu.sentences t.art "NPSE"
+    else
+      let ( let+ ) value f = Option.fold value ~none:[] ~some:f in
+      let+ next = Play.Campaign.next mission in
+      let+ word =
+        Play.Password.make ~mission:next ~merit:(Play.Settings.merit t.settings)
+      in
+      List.map
+        (fun line -> filled line [ ('s', word) ])
+        (Menu.sentences t.art "YPOS")
+  in
+  promoted @ [ "" ] @ next
+
+let draw_judged t { played; outcome; was; since = _ } =
   let width, height = t.size in
   let canvas = Canvas.create ~width ~height in
   Menu.lay_behind t.art canvas;
   let words = Menu.words t.art in
   let x = width / 2 in
-  Menu.title t.art canvas ~x ~y:(height / 4)
-    (words (match outcome with Won -> "MCOM" | Lost -> "GOVE"));
   let game = Screen.game played.screen in
   let told =
     match outcome with
@@ -345,15 +418,25 @@ let draw_judged t { played; outcome; since = _ } =
           Printf.sprintf "%s %d" (words "4X00") (Game.merit game);
           Printf.sprintf "%s %d" (words "4X01") (Play.Settings.merit t.settings);
         ]
+        @
+        if Play.Campaign.is_training played.mission then []
+        else rewards t ~was played.mission
   in
+  let pitch = 30 in
+  let long = pitch * List.length told in
+  (* Higher where all of it has no room below its usual place. *)
+  let top = Int.min (height * 2 / 5) (height - long - (3 * pitch)) in
+  let foot = Int.max (height * 2 / 3) (top + long + pitch) in
+  Menu.title t.art canvas ~x
+    ~y:(Int.min (height / 4) (top - 80))
+    (words (match outcome with Won -> "MCOM" | Lost -> "GOVE"));
   List.iteri
-    (fun n line ->
-      Menu.line t.art canvas ~x ~y:((height * 2 / 5) + (30 * n)) line)
+    (fun n line -> Menu.line t.art canvas ~x ~y:(top + (pitch * n)) line)
     told;
-  Menu.line t.art canvas ~x ~y:(height * 2 / 3) (words "KCON");
+  Menu.line t.art canvas ~x ~y:foot (words "KCON");
   (match outcome with
   | Lost when Option.is_some (Kept.name ~folder:t.folder Quick) ->
-      Menu.line t.art canvas ~x ~y:((height * 2 / 3) + 30) (words "3QLD")
+      Menu.line t.art canvas ~x ~y:(foot + pitch) (words "3QLD")
   | Lost | Won -> ());
   canvas
 
