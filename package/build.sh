@@ -1,5 +1,5 @@
 #!/bin/bash
-NAME=lovat VERSION=0.1.0 REVISION=1
+NAME=lovat VERSION=0.1.1 REVISION=1
 SUMMARY="A Commandos: Behind Enemy Lines engine"
 DESCRIPTION="Plays Commandos: Behind Enemy Lines, with its training, films and \
 saved games, from the files of an installed copy: in a window or full screen. A \

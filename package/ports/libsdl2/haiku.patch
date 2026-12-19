@@ -1,6 +1,7 @@
-diff --color -ruN a/src/main/haiku/SDL_BApp.h b/src/main/haiku/SDL_BApp.h
---- a/src/main/haiku/SDL_BApp.h	2026-12-09 02:15:21
-+++ b/src/main/haiku/SDL_BApp.h	2026-12-09 11:02:32
+diff --git a/src/main/haiku/SDL_BApp.h b/src/main/haiku/SDL_BApp.h
+index 6027219..23b73ab 100644
+--- a/src/main/haiku/SDL_BApp.h
++++ b/src/main/haiku/SDL_BApp.h
 @@ -24,6 +24,8 @@
  #include <Path.h>
  #include <InterfaceKit.h>
@@ -10,9 +11,49 @@ diff --color -ruN a/src/main/haiku/SDL_BApp.h b/src/main/haiku/SDL_BApp.h
  #ifdef SDL_VIDEO_OPENGL
  #include <OpenGLKit.h>
  #endif
-diff --color -ruN a/src/misc/haiku/SDL_sysurl.cc b/src/misc/haiku/SDL_sysurl.cc
---- a/src/misc/haiku/SDL_sysurl.cc	2026-12-09 02:15:21
-+++ b/src/misc/haiku/SDL_sysurl.cc	2026-12-09 11:02:32
+@@ -78,6 +80,24 @@ enum ToSDL
+ 
+ extern "C" SDL_BLooper *SDL_Looper;
+ 
++/* Ends a looper on its own thread, and waits for it by looking, not with
++   Quit() or wait_for_thread(). Up to R1/beta6, Haiku can lose the wake-up of
++   a thread that is interrupted as it waits for the list of loopers: called
++   from another thread, Quit() left the looper spinning and its caller, so the
++   whole program, waiting for good. Its QuitRequested() has to allow it. */
++static inline void SDL_QuitLooper(BLooper *looper)
++{
++    thread_info info;
++    thread_id thread = looper->Thread();
++    bool asked = false;
++    while (get_thread_info(thread, &info) == B_OK) {
++        if (!asked) {  /* again, if its queue was full */
++            asked = looper->PostMessage(B_QUIT_REQUESTED) == B_OK;
++        }
++        snooze(1000);
++    }
++}
++
+ 
+ /* Create a descendant of BLooper */
+ class SDL_BLooper : public BLooper
+diff --git a/src/main/haiku/SDL_BeApp.cc b/src/main/haiku/SDL_BeApp.cc
+index d2a1e35..7cbc673 100644
+--- a/src/main/haiku/SDL_BeApp.cc
++++ b/src/main/haiku/SDL_BeApp.cc
+@@ -169,8 +169,7 @@ void SDL_QuitBeApp(void)
+ 
+     /* If the reference count reached zero, clean up the app */
+     if (SDL_BeAppActive == 0) {
+-        SDL_Looper->Lock();
+-        SDL_Looper->Quit();
++        SDL_QuitLooper(SDL_Looper);
+         SDL_Looper = NULL;
+         if (SDL_AppThread) {
+             if (be_app != NULL) {       /* Not tested */
+diff --git a/src/misc/haiku/SDL_sysurl.cc b/src/misc/haiku/SDL_sysurl.cc
+index 5183234..e989611 100644
+--- a/src/misc/haiku/SDL_sysurl.cc
++++ b/src/misc/haiku/SDL_sysurl.cc
 @@ -24,7 +24,7 @@
  
  int SDL_SYS_OpenURL(const char *url)
@@ -22,9 +63,10 @@ diff --color -ruN a/src/misc/haiku/SDL_sysurl.cc b/src/misc/haiku/SDL_sysurl.cc
      const status_t rc = burl.OpenWithPreferredApplication(false);
      return (rc == B_NO_ERROR) ? 0 : SDL_SetError("URL open failed (err=%d)", (int) rc);
  }
-diff --color -ruN a/src/render/SDL_render.c b/src/render/SDL_render.c
---- a/src/render/SDL_render.c	2026-12-09 02:15:21
-+++ b/src/render/SDL_render.c	2026-12-09 11:02:32
+diff --git a/src/render/SDL_render.c b/src/render/SDL_render.c
+index cc3d169..4d3a8a4 100644
+--- a/src/render/SDL_render.c
++++ b/src/render/SDL_render.c
 @@ -26,6 +26,7 @@
  #include "SDL_render.h"
  #include "SDL_timer.h"
@@ -33,7 +75,7 @@ diff --color -ruN a/src/render/SDL_render.c b/src/render/SDL_render.c
  #include "software/SDL_render_sw_c.h"
  #include "../video/SDL_pixels_c.h"
  
-@@ -1020,10 +1021,26 @@
+@@ -1020,10 +1021,26 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags)
          }
  
          if (rc == -1) {
@@ -60,14 +102,10 @@ diff --color -ruN a/src/render/SDL_render.c b/src/render/SDL_render.c
                      /* Create a new renderer instance */
                      rc = driver->CreateRenderer(renderer, window, flags);
                      if (rc == 0) {
-@@ -1031,6 +1048,29 @@
-                         break;
-                     } else {
-                         SDL_zerop(renderer);  /* make sure we don't leave function pointers from a previous CreateRenderer() in this struct. */
-+                        renderer->magic = &renderer_magic;
-+                    }
-+                }
-+            }
+@@ -1035,6 +1052,29 @@ SDL_Renderer *SDL_CreateRenderer(SDL_Window *window, int index, Uint32 flags)
+                     }
+                 }
+             }
 +
 +            if (rc == -1 && passed_over >= 0) {
 +                /* SDL's software renderer, even where vsync was asked for:
@@ -87,13 +125,18 @@ diff --color -ruN a/src/render/SDL_render.c b/src/render/SDL_render.c
 +                    rc = render_drivers[index]->CreateRenderer(renderer, window, flags);
 +                    if (rc == -1) {
 +                        SDL_zerop(renderer);
-                         renderer->magic = &renderer_magic;
-                     }
-                 }
-diff --color -ruN a/src/render/opengl/SDL_render_gl.c b/src/render/opengl/SDL_render_gl.c
---- a/src/render/opengl/SDL_render_gl.c	2026-12-09 02:15:21
-+++ b/src/render/opengl/SDL_render_gl.c	2026-12-09 11:02:32
-@@ -1676,27 +1676,7 @@
++                        renderer->magic = &renderer_magic;
++                    }
++                }
++            }
+         }
+         if (rc == -1) {
+             SDL_SetError("Couldn't find matching render driver");
+diff --git a/src/render/opengl/SDL_render_gl.c b/src/render/opengl/SDL_render_gl.c
+index ea3fe10..91534c3 100644
+--- a/src/render/opengl/SDL_render_gl.c
++++ b/src/render/opengl/SDL_render_gl.c
+@@ -1676,27 +1676,7 @@ static int GL_SetVSync(SDL_Renderer *renderer, const int vsync)
  static SDL_bool GL_IsProbablyAccelerated(const GL_RenderData *data)
  {
      /*const char *vendor = (const char *) data->glGetString(GL_VENDOR);*/
@@ -122,10 +165,11 @@ diff --color -ruN a/src/render/opengl/SDL_render_gl.c b/src/render/opengl/SDL_re
  }
  
  static int GL_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, Uint32 flags)
-diff --color -ruN a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
---- a/src/video/SDL_sysvideo.h	2026-12-09 02:15:21
-+++ b/src/video/SDL_sysvideo.h	2026-12-09 11:02:32
-@@ -284,6 +284,8 @@
+diff --git a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
+index faf598b..dc376a0 100644
+--- a/src/video/SDL_sysvideo.h
++++ b/src/video/SDL_sysvideo.h
+@@ -284,6 +284,8 @@ struct SDL_VideoDevice
      int (*GL_MakeCurrent) (_THIS, SDL_Window * window, SDL_GLContext context);
      void (*GL_GetDrawableSize) (_THIS, SDL_Window * window, int *w, int *h);
      int (*GL_SetSwapInterval) (_THIS, int interval);
@@ -134,7 +178,7 @@ diff --color -ruN a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
      int (*GL_GetSwapInterval) (_THIS);
      int (*GL_SwapWindow) (_THIS, SDL_Window * window);
      void (*GL_DeleteContext) (_THIS, SDL_GLContext context);
-@@ -505,6 +507,14 @@
+@@ -505,6 +507,14 @@ extern int SDL_GetMessageBoxCount(void);
  extern void SDL_GL_DeduceMaxSupportedESProfile(int *major, int *minor);
  
  extern int SDL_RecreateWindow(SDL_Window *window, Uint32 flags);
@@ -149,10 +193,11 @@ diff --color -ruN a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
  extern SDL_bool SDL_HasWindows(void);
  
  extern void SDL_OnWindowShown(SDL_Window *window);
-diff --color -ruN a/src/video/SDL_video.c b/src/video/SDL_video.c
---- a/src/video/SDL_video.c	2026-12-09 02:15:21
-+++ b/src/video/SDL_video.c	2026-12-09 11:25:32
-@@ -212,6 +212,53 @@
+diff --git a/src/video/SDL_video.c b/src/video/SDL_video.c
+index 2f6c631..63e5e39 100644
+--- a/src/video/SDL_video.c
++++ b/src/video/SDL_video.c
+@@ -212,6 +212,53 @@ typedef struct
      int bytes_per_pixel;
  } SDL_WindowTextureData;
  
@@ -206,7 +251,7 @@ diff --color -ruN a/src/video/SDL_video.c b/src/video/SDL_video.c
  static Uint32 SDL_DefaultGraphicsBackends(SDL_VideoDevice *_this)
  {
  #if (defined(SDL_VIDEO_OPENGL) && defined(__MACOSX__)) || (defined(__IPHONEOS__) && !TARGET_OS_MACCATALYST) || defined(__ANDROID__) || defined(__NACL__)
-@@ -219,6 +266,13 @@
+@@ -219,6 +266,13 @@ static Uint32 SDL_DefaultGraphicsBackends(SDL_VideoDevice *_this)
          return SDL_WINDOW_OPENGL;
      }
  #endif
@@ -220,7 +265,7 @@ diff --color -ruN a/src/video/SDL_video.c b/src/video/SDL_video.c
  #if defined(SDL_VIDEO_METAL) && (TARGET_OS_MACCATALYST || defined(__MACOSX__) || defined(__IPHONEOS__))
      if (_this->Metal_CreateView) {
          return SDL_WINDOW_METAL;
-@@ -1717,6 +1771,15 @@
+@@ -1717,6 +1771,15 @@ SDL_Window *SDL_CreateWindow(const char *title, int x, int y, int w, int h, Uint
          if (SDL_GL_LoadLibrary(NULL) < 0) {
              return NULL;
          }
@@ -236,7 +281,7 @@ diff --color -ruN a/src/video/SDL_video.c b/src/video/SDL_video.c
      }
  
      if (flags & SDL_WINDOW_VULKAN) {
-@@ -2700,6 +2763,14 @@
+@@ -2700,6 +2763,14 @@ static SDL_bool ShouldAttemptTextureFramebuffer(void)
  #endif
  #if defined(__EMSCRIPTEN__)
          attempt_texture_framebuffer = SDL_FALSE;
@@ -251,10 +296,11 @@ diff --color -ruN a/src/video/SDL_video.c b/src/video/SDL_video.c
  #endif
      }
      return attempt_texture_framebuffer;
-diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
---- a/src/video/haiku/SDL_BWin.h	2026-12-09 02:15:21
-+++ b/src/video/haiku/SDL_BWin.h	2026-12-09 11:02:32
-@@ -36,8 +36,11 @@
+diff --git a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
+index 4d4d4af..0f9c62e 100644
+--- a/src/video/haiku/SDL_BWin.h
++++ b/src/video/haiku/SDL_BWin.h
+@@ -36,8 +36,11 @@ extern "C" {
  #endif
  
  #include <stdio.h>
@@ -266,7 +312,7 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
  #include <InterfaceKit.h>
  #ifdef SDL_VIDEO_OPENGL
  #include <opengl/GLView.h>
-@@ -87,12 +90,15 @@
+@@ -87,12 +90,15 @@ class SDL_BView : public BView
      BBitmap *fBitmap;
  };
  
@@ -284,7 +330,7 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
      {
          _last_buttons = 0;
  
-@@ -102,6 +108,9 @@
+@@ -102,11 +108,15 @@ class SDL_BWin : public BWindow
  #ifdef SDL_VIDEO_OPENGL
          _SDL_GLView = NULL;
          _gl_type = 0;
@@ -294,7 +340,13 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
  #endif
          _shown = false;
          _inhibit_resize = false;
-@@ -118,6 +127,17 @@
+         _mouse_focused = false;
+         _prev_frame = NULL;
++        _quitting = false;
+         _fullscreen = NULL;
+ 
+         /* Handle framebuffer stuff */
+@@ -118,6 +128,17 @@ class SDL_BWin : public BWindow
      {
          Lock();
  
@@ -312,15 +364,15 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
          if (_SDL_View != NULL && _SDL_View != _cur_view) {
              delete _SDL_View;
              _SDL_View = NULL;
-@@ -141,8 +161,40 @@
+@@ -141,7 +162,39 @@ class SDL_BWin : public BWindow
          /* Clean up framebuffer stuff */
          _buffer_locker->Lock();
          delete _buffer_locker;
 +#ifdef SDL_VIDEO_OPENGL
 +        free(_direct_info);
 +#endif
-     }
- 
++    }
++
 +#ifdef SDL_VIDEO_OPENGL
 +    /* Where the window is on the screen and which parts of it show, from the
 +       window system's thread: kept, as the window is told only when it
@@ -347,13 +399,12 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
 +            _direct_view->DirectConnected(info);
 +        }
 +        _direct_lock.Unlock();
-+    }
+     }
 +#endif
-+
+ 
      void SetCurrentView(BView *view)
      {
-         if (_cur_view != view) {
-@@ -156,9 +208,12 @@
+@@ -156,9 +209,12 @@ class SDL_BWin : public BWindow
  
      void UpdateCurrentView()
      {
@@ -367,7 +418,7 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
              SetCurrentView(_SDL_View);
          } else {
              SetCurrentView(NULL);
-@@ -202,11 +257,16 @@
+@@ -202,11 +258,16 @@ class SDL_BWin : public BWindow
              UpdateCurrentView();
          }
          Unlock();
@@ -384,7 +435,7 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
          Lock();
          if (_SDL_GLView != NULL) {
              if (SDL_Looper->GetCurrentContext() == _SDL_GLView)
-@@ -222,6 +282,21 @@
+@@ -222,6 +283,21 @@ class SDL_BWin : public BWindow
      {
          _SDL_GLView->SwapBuffers();
      }
@@ -406,7 +457,25 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
  #endif
  
      /* * * * * Event sending * * * * */
-@@ -288,6 +363,10 @@
+@@ -251,8 +327,17 @@ class SDL_BWin : public BWindow
+         BWindow::FrameResized(width, height);
+     }
+ 
++    /* Closes the window, and returns once it is gone */
++    void Destroy() {
++        _quitting = true;
++        SDL_QuitLooper(this);
++    }
++
+     bool QuitRequested()
+     {
++        if (_quitting) {
++            return true;
++        }
+         BMessage msg(BAPP_WINDOW_CLOSE_REQUESTED);
+         _PostWindowEvent(msg);
+ 
+@@ -288,6 +373,10 @@ class SDL_BWin : public BWindow
          while (IsHidden()) {
              BWindow::Show();
          }
@@ -417,7 +486,7 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
          _shown = true;
  
          BMessage msg(BAPP_SHOW);
-@@ -457,9 +536,11 @@
+@@ -457,9 +546,11 @@ class SDL_BWin : public BWindow
              if (_bitmap != NULL) {
                  if (_SDL_View != NULL && _cur_view == _SDL_View)
                      _SDL_View->Draw(Bounds());
@@ -429,7 +498,7 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
              }
              break;
          }
-@@ -608,10 +689,22 @@
+@@ -608,8 +699,20 @@ class SDL_BWin : public BWindow
          }
          if (_fullscreen)
              _non_fullscreen_frame.OffsetTo(x, y);
@@ -438,8 +507,8 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
              MoveTo(x, y);
 +            _KeepOnScreen();
 +        }
-     }
- 
++    }
++
 +    /* A window, tab and border included, is kept on the screen, smaller if it
 +       must be, as Haiku's own are: a program asks for a size in points, which
 +       on a small or scaled screen (1024 x 576 at air/OS's 200%) can be more
@@ -448,12 +517,10 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
 +    {
 +        if (!_fullscreen)
 +            MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
-+    }
-+
+     }
+ 
      void _ResizeTo(BMessage *msg)
-     {
-         int32 w, h;
-@@ -623,8 +716,10 @@
+@@ -623,8 +726,10 @@ class SDL_BWin : public BWindow
          if (_fullscreen) {
              _non_fullscreen_frame.right = _non_fullscreen_frame.left + w;
              _non_fullscreen_frame.bottom = _non_fullscreen_frame.top + h;
@@ -465,7 +532,7 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
      }
  
      void _SetBordered(bool bEnabled)
-@@ -704,6 +799,7 @@
+@@ -704,6 +809,7 @@ class SDL_BWin : public BWindow
                  ResizeTo(_non_fullscreen_frame.Width(), _non_fullscreen_frame.Height());
                  _SetBordered(_bordered);
                  _SetResizable(_resizable);
@@ -473,7 +540,15 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
              }
          }
      }
-@@ -733,6 +829,14 @@
+@@ -720,6 +826,7 @@ class SDL_BWin : public BWindow
+     int32 _last_buttons;
+     int32 _id;           /* Window id used by SDL_BApp */
+     bool _mouse_focused; /* Does this window have mouse focus? */
++    bool _quitting;
+     bool _shown;
+     bool _inhibit_resize;
+ 
+@@ -733,6 +840,14 @@ class SDL_BWin : public BWindow
      /* Framebuffer members */
      BLocker *_buffer_locker;
      BBitmap *_bitmap;
@@ -488,29 +563,39 @@ diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
  };
  
  /* FIXME:
-diff --color -ruN a/src/video/haiku/SDL_bframebuffer.cc b/src/video/haiku/SDL_bframebuffer.cc
---- a/src/video/haiku/SDL_bframebuffer.cc	2026-12-09 02:15:21
-+++ b/src/video/haiku/SDL_bframebuffer.cc	2026-12-09 11:02:32
-@@ -68,7 +68,17 @@
+diff --git a/src/video/haiku/SDL_bframebuffer.cc b/src/video/haiku/SDL_bframebuffer.cc
+index 71e7689..a921b81 100644
+--- a/src/video/haiku/SDL_bframebuffer.cc
++++ b/src/video/haiku/SDL_bframebuffer.cc
+@@ -68,12 +68,26 @@ int HAIKU_CreateWindowFramebuffer(_THIS, SDL_Window * window,
      if (bitmap) {
          delete bitmap;
      }
 -    bitmap = new BBitmap(bwin->Bounds(), (color_space)bmode.space,
-+    /* SDL's size, which app_server may not have given the window: one as
-+       large as the screen loses its border's room. SDL checks the pitch
-+       against its own width, and the bitmap is drawn clipped to the view. */
++    /* At least the screen's size. SDL's looper changes window->w and h as
++       app_server reports them: full screen, a window is first made smaller,
++       for a border it is losing, and it shrinks again as it leaves. Made to
++       the size of that instant, the bitmap is too small for the one SDL read
++       just before, and SDL refuses its pitch. It is drawn clipped to the
++       view, so a larger one shows the same. */
 +    BRect frame = bwin->Bounds();
-+    if (frame.IntegerWidth() + 1 < window->w) {
-+        frame.right = frame.left + window->w - 1;
-+    }
-+    if (frame.IntegerHeight() + 1 < window->h) {
-+        frame.bottom = frame.top + window->h - 1;
-+    }
++    BRect screen = bscreen.Frame();
++    frame.right = frame.left + SDL_max(frame.Width(),
++        SDL_max(screen.Width(), (float)(window->w - 1)));
++    frame.bottom = frame.top + SDL_max(frame.Height(),
++        SDL_max(screen.Height(), (float)(window->h - 1)));
 +    bitmap = new BBitmap(frame, (color_space)bmode.space,
              false,    /* Views not accepted */
              true);    /* Contiguous memory required */
  
-@@ -100,7 +110,19 @@
+     if (bitmap->InitCheck() != B_OK) {
+         delete bitmap;
++        bwin->SetBitmap(NULL);
++        bwin->UnlockBuffer();
+         return SDL_SetError("Could not initialize back buffer!");
+     }
+ 
+@@ -100,7 +114,19 @@ int HAIKU_UpdateWindowFramebuffer(_THIS, SDL_Window * window,
  
      SDL_BWin *bwin = _ToBeWin(window);
  
@@ -531,10 +616,11 @@ diff --color -ruN a/src/video/haiku/SDL_bframebuffer.cc b/src/video/haiku/SDL_bf
  
      return 0;
  }
-diff --color -ruN a/src/video/haiku/SDL_bmodes.cc b/src/video/haiku/SDL_bmodes.cc
---- a/src/video/haiku/SDL_bmodes.cc	2026-12-09 02:15:21
-+++ b/src/video/haiku/SDL_bmodes.cc	2026-12-09 11:02:32
-@@ -165,10 +165,25 @@
+diff --git a/src/video/haiku/SDL_bmodes.cc b/src/video/haiku/SDL_bmodes.cc
+index 77b9123..6a0fa28 100644
+--- a/src/video/haiku/SDL_bmodes.cc
++++ b/src/video/haiku/SDL_bmodes.cc
+@@ -165,10 +165,25 @@ int32 HAIKU_ColorSpaceToSDLPxFormat(uint32 colorspace)
      return 0;       
  }
  
@@ -562,9 +648,10 @@ diff --color -ruN a/src/video/haiku/SDL_bmodes.cc b/src/video/haiku/SDL_bmodes.c
      mode->refresh_rate = (int)get_refresh_rate(*bmode);
  
  #if WRAP_BMODE
-diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl.cc
---- a/src/video/haiku/SDL_bopengl.cc	2026-12-09 02:15:21
-+++ b/src/video/haiku/SDL_bopengl.cc	2026-12-09 11:02:32
+diff --git a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl.cc
+index eada4c0..8e00d0c 100644
+--- a/src/video/haiku/SDL_bopengl.cc
++++ b/src/video/haiku/SDL_bopengl.cc
 @@ -24,6 +24,7 @@
  
  #include "SDL_bopengl.h"
@@ -573,7 +660,7 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl
  #include <unistd.h>
  #include <KernelKit.h>
  #include <OpenGLKit.h>
-@@ -111,6 +112,11 @@
+@@ -111,6 +112,11 @@ SDL_GLContext HAIKU_GL_CreateContext(_THIS, SDL_Window * window) {
          SDL_SetError("Context already creaded");
          return NULL;
      }
@@ -585,7 +672,7 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl
      Uint32 gl_flags = BGL_RGB;
      if (_this->gl_config.alpha_size) {
          gl_flags |= BGL_ALPHA;
-@@ -139,6 +145,7 @@
+@@ -139,6 +145,7 @@ SDL_GLContext HAIKU_GL_CreateContext(_THIS, SDL_Window * window) {
  #endif
      bwin->CreateGLView(gl_flags);
      _GetBeLooper()->SetCurrentContext(bwin->GetGLView());
@@ -593,7 +680,7 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl
      return (SDL_GLContext)(bwin->GetGLView());
  }
  
-@@ -146,22 +153,148 @@
+@@ -146,22 +153,148 @@ void HAIKU_GL_DeleteContext(_THIS, SDL_GLContext context) {
      // printf("HAIKU_GL_DeleteContext(%llx), thread = %d\n", (uint64)context, find_thread(NULL));
      BGLView* glView = (BGLView*)context;
      SDL_BWin *bwin = (SDL_BWin*)glView->Window();
@@ -611,11 +698,11 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl
 +            }
 +            bwin->Unlock();
 +        }
-     }
++    }
 +    delete glView;
- }
- 
- 
++}
++
++
 +/* BGLView draws through EGL, whose surface waits for the display's blank
 +   with an interval of 1 (the default) and not with 0. BGLView has no call for
 +   it, so it is asked of EGL, on the display and surface current. */
@@ -625,10 +712,10 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl
 +    static void *egl = NULL;
 +    if (egl == NULL) {
 +        egl = dlopen("libEGL.so.1", RTLD_LAZY | RTLD_LOCAL);
-+    }
+     }
 +    return egl != NULL ? dlsym(egl, name) : NULL;
-+}
-+
+ }
+ 
 +/* The name of what draws OpenGL here (GL_RENDERER), or NULL when that cannot
 +   be told: asked of EGL, which BGLView draws through, on the same display,
 +   with a context of no window and no surface (EGL_KHR_surfaceless_context,
@@ -714,7 +801,7 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl
 +    }
 +    return name[0] != '\0' ? name : NULL;
 +}
-+
+ 
  int HAIKU_GL_SetSwapInterval(_THIS, int interval) {
 -    /* TODO: Implement this, if necessary? */
 -    return SDL_Unsupported();
@@ -749,10 +836,11 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl
  }
  
  
-diff --color -ruN a/src/video/haiku/SDL_bopengl.h b/src/video/haiku/SDL_bopengl.h
---- a/src/video/haiku/SDL_bopengl.h	2026-12-09 02:15:21
-+++ b/src/video/haiku/SDL_bopengl.h	2026-12-09 11:02:32
-@@ -35,7 +35,8 @@
+diff --git a/src/video/haiku/SDL_bopengl.h b/src/video/haiku/SDL_bopengl.h
+index b3bd6c8..ea8811c 100644
+--- a/src/video/haiku/SDL_bopengl.h
++++ b/src/video/haiku/SDL_bopengl.h
+@@ -35,7 +35,8 @@ extern void *HAIKU_GL_GetProcAddress(_THIS, const char *proc); /* FIXME */
  extern void HAIKU_GL_UnloadLibrary(_THIS);                     /* TODO */
  extern int HAIKU_GL_MakeCurrent(_THIS, SDL_Window *window,
                                  SDL_GLContext context);
@@ -762,10 +850,11 @@ diff --color -ruN a/src/video/haiku/SDL_bopengl.h b/src/video/haiku/SDL_bopengl.
  extern int HAIKU_GL_GetSwapInterval(_THIS);               /* TODO */
  extern int HAIKU_GL_SwapWindow(_THIS, SDL_Window *window);
  extern SDL_GLContext HAIKU_GL_CreateContext(_THIS, SDL_Window *window);
-diff --color -ruN a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.cc
---- a/src/video/haiku/SDL_bvideo.cc	2026-12-09 02:15:21
-+++ b/src/video/haiku/SDL_bvideo.cc	2026-12-09 11:02:32
-@@ -112,6 +112,7 @@
+diff --git a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.cc
+index d541289..0c981e2 100644
+--- a/src/video/haiku/SDL_bvideo.cc
++++ b/src/video/haiku/SDL_bvideo.cc
+@@ -112,6 +112,7 @@ static SDL_VideoDevice * HAIKU_CreateDevice(void)
      device->GL_CreateContext = HAIKU_GL_CreateContext;
      device->GL_MakeCurrent = HAIKU_GL_MakeCurrent;
      device->GL_SetSwapInterval = HAIKU_GL_SetSwapInterval;
@@ -773,7 +862,7 @@ diff --color -ruN a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.c
      device->GL_GetSwapInterval = HAIKU_GL_GetSwapInterval;
      device->GL_SwapWindow = HAIKU_GL_SwapWindow;
      device->GL_DeleteContext = HAIKU_GL_DeleteContext;
-@@ -240,14 +241,24 @@
+@@ -240,14 +241,24 @@ static int HAIKU_SetRelativeMouseMode(SDL_bool enabled)
        return 0;
      }
  
@@ -801,7 +890,7 @@ diff --color -ruN a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.c
  	bewin->Unlock();
  
      return 0;
-@@ -305,7 +316,7 @@
+@@ -305,7 +316,7 @@ void HAIKU_VideoQuit(_THIS)
  extern "C" { int HAIKU_OpenURL(const char *url); }
  int HAIKU_OpenURL(const char *url)
  {
@@ -810,3 +899,17 @@ diff --color -ruN a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.c
      const status_t rc = burl.OpenWithPreferredApplication(false);
      return (rc == B_NO_ERROR) ? 0 : SDL_SetError("URL open failed (err=%d)", (int)rc);
  }
+diff --git a/src/video/haiku/SDL_bwindow.cc b/src/video/haiku/SDL_bwindow.cc
+index 0ca751a..4fbf514 100644
+--- a/src/video/haiku/SDL_bwindow.cc
++++ b/src/video/haiku/SDL_bwindow.cc
+@@ -221,7 +221,8 @@ void HAIKU_SetWindowMouseGrab(_THIS, SDL_Window * window, SDL_bool grabbed) {
+ void HAIKU_DestroyWindow(_THIS, SDL_Window * window) {
+     _ToBeWin(window)->LockLooper();    /* This MUST be locked */
+     _GetBeLooper()->ClearID(_ToBeWin(window));
+-    _ToBeWin(window)->Quit();
++    _ToBeWin(window)->UnlockLooper();
++    _ToBeWin(window)->Destroy();
+     window->driverdata = NULL;
+ }
+ 

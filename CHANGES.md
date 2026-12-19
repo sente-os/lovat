@@ -1,5 +1,14 @@
 # Changes
 
+## 0.1.1 (2026-12-19)
+
+Two faults of the SDL it is built with, mended.
+
+### Fixed
+
+- Full screen could fail to open where the processor draws the picture.
+- On Haiku R1/beta6 the program could hang as its window closed.
+
 ## 0.1.0 (2026-12-19)
 
 First public release.
