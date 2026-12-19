@@ -489,6 +489,19 @@ for when he says it, and a number from 01.
 - `TOKENCASA` names the building the door is of. When that blows up, whoever is
   inside dies, and the house is gone.
 
+## Kept games
+
+The game's own manual says it: Ctrl+S keeps the game quickly, without a name,
+and Ctrl+L takes that one up, as does New game's Load quick saved game; Save
+game has slots, each given a name. Once a mission is lost, Q does it too, whose
+key and words are in `GLOBAL.STR`. How many slots there are is a guess: eight.
+
+Ours are files of our own, not the original's. Each holds what has changed since
+the mission began, in words; the rest is read from the game's files again. A
+game taken up goes on as the one it was kept from would have, tick by tick:
+tried after half a minute of every mission with an alarm raised, and compared 40
+seconds on.
+
 ## How far it is checked
 
 The missions' own starts are a test of the rules on seeing, since a mission

@@ -89,3 +89,12 @@ type stage =
 val way_over : t -> from:Formats.Place.t -> Formats.Place.t -> stage list option
 (** As {!way}, for one who climbs the walls that can be climbed: those only
     where there is no way round. *)
+
+(** {1 In a kept game} *)
+
+val changes : t -> from:t -> (int * bool * bool) list
+(** Each part that is not as it was in [from], by its number: whether one can
+    walk there, and whether it is in the way of a look. *)
+
+val changed : t -> (int * bool * bool) list -> t option
+(** With those parts so. [None], where one is not there. *)

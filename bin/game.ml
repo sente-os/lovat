@@ -2,6 +2,7 @@ module Animation = Formats.Animation
 module Canvas = Picture.Canvas
 module Mission = Play.Mission
 module Scene = Picture.Scene
+module Form = Play.Form
 module Ground = Play.Ground
 module Led = Set.Make (Int)
 module Wad = Formats.Wad
@@ -206,6 +207,24 @@ let again t =
     turned = Turned.empty;
   }
 
+(* What the player chose to look at is not kept; whom they lead is. *)
+let write t =
+  Form.List
+    [
+      World.write t.world ~from:(again t).world;
+      (Form.list Form.int).write (Led.elements t.led);
+    ]
+
+let read value t =
+  match value with
+  | Form.List [ world; led ] ->
+      let t = again t in
+      Option.bind (World.read world ~from:t.world) (fun world ->
+          Option.map
+            (fun led -> { t with world; led = Led.of_list led })
+            ((Form.list Form.int).read led))
+  | List _ | Word _ -> None
+
 let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
 let outcome t = World.outcome t.world
@@ -250,10 +269,12 @@ let led t =
 let place (person : World.person) = Walk.at person.one.walk
 
 let start t =
-  match (t.mission.start, ours t) with
-  | Some start, _ -> start
-  | None, person :: _ -> Formats.Place.on_map (place person)
-  | None, [] -> (width t / 2, height t / 2)
+  (* Whoever is led, in a game that is taken up again. *)
+  match (led t, t.mission.start, ours t) with
+  | person :: _, _, _ -> Formats.Place.on_map (place person)
+  | [], Some start, _ -> start
+  | [], None, person :: _ -> Formats.Place.on_map (place person)
+  | [], None, [] -> (width t / 2, height t / 2)
 
 let intro t = t.mission.intro
 

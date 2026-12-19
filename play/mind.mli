@@ -56,3 +56,6 @@ val calm : t -> bool
 (** On his round. *)
 
 val aiming_at : t -> int option
+
+val parts : t Form.part list
+(** What changes of it in a game, for one that is kept: not his temper. *)

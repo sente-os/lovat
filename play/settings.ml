@@ -93,14 +93,16 @@ let rec make_folder path =
     make_folder (Filename.dirname path);
     Sys.mkdir path 0o755)
 
-(* Written beside it first, so that a full disk leaves the old ones. *)
-let save ~folder t =
-  let written = file folder ^ ".new" in
+(* Written beside it first, so that a full disk leaves the old one. *)
+let write path text =
+  let written = path ^ ".new" in
   match
-    make_folder folder;
+    make_folder (Filename.dirname path);
     Out_channel.with_open_bin written (fun channel ->
-        Out_channel.output_string channel (to_string t));
-    Sys.rename written (file folder)
+        Out_channel.output_string channel text);
+    Sys.rename written path
   with
   | () -> Ok ()
   | exception Sys_error message -> Error message
+
+let save ~folder t = write (file folder) (to_string t)

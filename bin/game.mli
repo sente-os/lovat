@@ -23,6 +23,12 @@ val start : t -> int * int
 val after : float -> t -> t
 (** [after seconds t] is the mission that much later. *)
 
+val write : t -> Play.Form.value
+(** How it stands, to be kept. *)
+
+val read : Play.Form.value -> t -> t option
+(** The same mission, as it stood when it was kept. *)
+
 val outcome : t -> Play.World.outcome option
 
 val why : t -> string list

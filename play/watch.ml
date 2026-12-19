@@ -133,3 +133,14 @@ let view ground t ~at ~body =
     Ground.seen ground ~from:(raised at tall) ~far:t.eyes.range ~tall angles
   in
   List.concat (List.map2 ray angles stretches)
+
+let parts =
+  [
+    Form.part "ticks" Form.float
+      (fun t -> t.ticks)
+      (fun ticks t -> { t with ticks });
+    Form.part "held"
+      (Form.option (Form.pair Form.place Form.int))
+      (fun t -> t.held)
+      (fun held t -> { t with held });
+  ]

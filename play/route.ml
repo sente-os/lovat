@@ -47,3 +47,22 @@ let of_script items =
 
 let follow ?lead t ~from ~angle =
   Walk.along ?lead t.stops t.ending ~speed:t.speed ~from ~angle
+
+let form =
+  let part = Form.part in
+  Form.whole
+    ~usual:{ called = ""; stops = []; ending = Stay; speed = usual_speed }
+    [
+      part "called" Form.word
+        (fun t -> t.called)
+        (fun called t -> { t with called });
+      part "stops" (Form.list Walk.stop_form)
+        (fun t -> t.stops)
+        (fun stops t -> { t with stops });
+      part "ending" Walk.ending_form
+        (fun t -> t.ending)
+        (fun ending t -> { t with ending });
+      part "speed" Form.float
+        (fun t -> t.speed)
+        (fun speed t -> { t with speed });
+    ]

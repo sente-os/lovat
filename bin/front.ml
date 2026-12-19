@@ -1,4 +1,5 @@
 module Canvas = Picture.Canvas
+module Kept = Play.Kept
 
 let ( let* ) = Result.bind
 
@@ -33,11 +34,18 @@ let close t = Speaker.close t.speaker
 let complain message = prerr_endline ("commandos: " ^ message)
 let music name = "DATOS/MUSICA/" ^ name ^ ".WAV"
 
-(* Nothing is kept yet. *)
-let saved _ = None
+(* As they are when the menu opens, which draws them all the time. *)
+let saved folder =
+  let name slot = (slot, Kept.name ~folder slot) in
+  let names =
+    List.map name
+      (Kept.Quick :: List.init Menu.slots (fun slot -> Kept.Slot slot))
+  in
+  fun slot -> Option.join (List.assoc_opt slot names)
 
 let menu t held =
-  Menu.make t.art t.settings ~playing:(Option.is_some held) ~saved
+  Menu.make t.art t.settings ~playing:(Option.is_some held)
+    ~saved:(saved t.folder)
 
 let to_menu t held =
   Speaker.tell t.speaker None;
@@ -95,7 +103,8 @@ let make files ~folder ~size ~quick =
       folder;
       speaker;
       settings;
-      stage = Menu (Menu.make art settings ~playing:false ~saved, None);
+      stage =
+        Menu (Menu.make art settings ~playing:false ~saved:(saved folder), None);
       size;
       left = false;
     }
@@ -117,6 +126,36 @@ let with_settings t settings =
 let again t { mission; screen } =
   play t ~mission ~briefed:true (Game.again (Screen.game screen))
 
+(* {1 Kept games} *)
+
+let keep t slot ~name { mission; screen } =
+  Kept.save ~folder:t.folder slot
+    { mission; name; rest = Game.write (Screen.game screen) }
+
+(* [held] is the mission it is taken up from, whose pictures may serve again. *)
+let take_up t slot held =
+  let game =
+    let* kept = Kept.load ~folder:t.folder slot in
+    let* game =
+      match held with
+      | Some { mission; screen } when mission = kept.mission ->
+          Ok (Screen.game screen)
+      | Some _ | None -> Game.load t.files ~mission:kept.mission
+    in
+    let* game =
+      Option.to_result (Game.read kept.rest game)
+        ~none:"the kept game is of another mission, or damaged"
+    in
+    Ok (kept.mission, game)
+  in
+  match game with
+  | Ok (mission, game) ->
+      Speaker.music t.speaker None;
+      Some (play t ~mission ~briefed:true game)
+  | Error message ->
+      complain message;
+      None
+
 let asked t menu held = function
   | Menu.Play mission -> begin_ t mission
   | Resume -> (
@@ -131,7 +170,13 @@ let asked t menu held = function
       Speaker.music t.speaker (Some (music "CREDITOS"));
       { t with stage = Reading { page = 0; gone = 0.; next = (menu, held) } }
   | Quit -> { t with left = true }
-  | Save _ | Load _ -> t
+  | Save { slot; name } ->
+      Option.iter
+        (fun played ->
+          Result.iter_error complain (keep t (Kept.Slot slot) ~name played))
+        held;
+      to_menu t held
+  | Load slot -> Option.value (take_up t slot held) ~default:t
 
 (* Any key that is not for something else. *)
 let wants_on (input : Window.input) =
@@ -147,6 +192,15 @@ let judged_on t seconds input ({ played; outcome; since } as judged) =
   let is_training = Play.Campaign.is_training played.mission in
   if since > 1. && wants_on input then
     match outcome with
+    | Lost
+      when List.exists
+             (function
+               | Window.Char 'q' -> true
+               | Char _ | Control _ | F _ | Arrow _ | Enter | Tab | Backspace
+               | Escape ->
+                   false)
+             input.typed ->
+        Option.value (take_up t Quick (Some played)) ~default:(again t played)
     | Lost -> again t played
     | Won when is_training -> to_menu t None
     | Won -> (
@@ -224,14 +278,29 @@ let after seconds (input : Window.input) t =
       if Briefing.over briefing then play t ~mission ~briefed:true game
       else { t with stage = Briefed { mission; game; briefing } }
   | Playing { mission; screen } -> (
-      let screen, wants_menu = Screen.after seconds input screen in
+      let screen, asks = Screen.after seconds input screen in
       heard t screen;
       let played = { mission; screen } in
-      match Game.outcome (Screen.game screen) with
-      | _ when wants_menu -> to_menu t (Some played)
-      | Some outcome when Screen.seen_out screen >= afterwards ->
+      let words = Menu.words t.art in
+      match (asks, Game.outcome (Screen.game screen)) with
+      | Some For_menu, _ -> to_menu t (Some played)
+      | Some Take_up, _ ->
+          Option.value
+            (take_up t Quick (Some played))
+            ~default:{ t with stage = Playing played }
+      | None, Some outcome when Screen.seen_out screen >= afterwards ->
           ended t played outcome
-      | Some _ | None -> { t with stage = Playing played })
+      | Some Keep, None ->
+          let screen =
+            match keep t Quick ~name:(words "3LQS") played with
+            | Ok () -> Screen.tell screen (words "SGAM")
+            | Error message ->
+                complain message;
+                screen
+          in
+          { t with stage = Playing { played with screen } }
+      | Some Keep, Some _ | None, (Some _ | None) ->
+          { t with stage = Playing played })
   | Judged judged -> judged_on t seconds input judged
   | Reading { page; gone; next } ->
       let gone = gone +. seconds in
@@ -278,6 +347,10 @@ let draw_judged t { played; outcome; since = _ } =
       Menu.line t.art canvas ~x ~y:((height * 2 / 5) + (30 * n)) line)
     told;
   Menu.line t.art canvas ~x ~y:(height * 2 / 3) (words "KCON");
+  (match outcome with
+  | Lost when Option.is_some (Kept.name ~folder:t.folder Quick) ->
+      Menu.line t.art canvas ~x ~y:((height * 2 / 3) + 30) (words "3QLD")
+  | Lost | Won -> ());
   canvas
 
 let draw_credits t page =

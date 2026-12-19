@@ -173,3 +173,10 @@ val torpedoes : t -> State.torpedo list
 
 val blasts : t -> blast list
 (** Those still to be seen. *)
+
+(** {1 A kept game} *)
+
+val write : t -> from:t -> Form.value
+(** As {!Keep.write}. *)
+
+val read : Form.value -> from:t -> t option

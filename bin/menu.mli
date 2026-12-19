@@ -1,15 +1,14 @@
 (** The original's menus: what can be played, kept, changed and left. *)
 
-type slot = Quick | Slot of int  (** from 0, below {!slots} *)
-
 val slots : int
+(** How many the player can name. *)
 
 type request =
   | Play of int  (** that mission, from its briefing on *)
   | Resume  (** the mission that is held meanwhile *)
   | Again  (** that mission from its beginning *)
   | Save of { slot : int; name : string }
-  | Load of slot
+  | Load of Play.Kept.slot
   | Watch of string  (** as [TUT_1.AVI] *)
   | Credits
   | Quit
@@ -23,7 +22,11 @@ val art : Files.t -> (art, string) result
 type t
 
 val make :
-  art -> Play.Settings.t -> playing:bool -> saved:(slot -> string option) -> t
+  art ->
+  Play.Settings.t ->
+  playing:bool ->
+  saved:(Play.Kept.slot -> string option) ->
+  t
 (** The main menu. [playing], where a mission is held meanwhile; [saved] says
     what a kept game was called, where there is one. *)
 

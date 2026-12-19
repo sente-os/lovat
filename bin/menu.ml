@@ -3,7 +3,7 @@ module Banner = Picture.Banner
 
 let ( let* ) = Result.bind
 
-type slot = Quick | Slot of int
+module Kept = Play.Kept
 
 let slots = 8
 
@@ -12,7 +12,7 @@ type request =
   | Resume
   | Again
   | Save of { slot : int; name : string }
-  | Load of slot
+  | Load of Play.Kept.slot
   | Watch of string
   | Credits
   | Quit
@@ -46,7 +46,7 @@ type t = {
   art : art;
   settings : Play.Settings.t;
   playing : bool;
-  saved : slot -> string option;
+  saved : Kept.slot -> string option;
   pages : page list;  (** those that lead here, the last first *)
   page : page;
   at : int;  (** which line is chosen *)
@@ -180,7 +180,7 @@ let lines t =
           word "3TUT" (Open Tutorials);
           when_ t.playing (word "REST" (Ask Again));
           when_
-            (Option.is_some (t.saved Quick))
+            (Option.is_some (t.saved Kept.Quick))
             (word "3LQS" (Ask (Load Quick)));
           word "3OTH" (Open Missions);
           back;
@@ -195,16 +195,16 @@ let lines t =
     | Keep ->
         [
           List.init slots (fun slot ->
-              let name = Option.value (t.saved (Slot slot)) ~default:"" in
-              (slot_name t (Slot slot), Open (Naming { slot; name })));
+              let name = Option.value (t.saved (Kept.Slot slot)) ~default:"" in
+              (slot_name t (Kept.Slot slot), Open (Naming { slot; name })));
           back;
         ]
     | Take_up ->
         [
           List.init slots (fun slot ->
-              ( slot_name t (Slot slot),
-                if Option.is_some (t.saved (Slot slot)) then
-                  Ask (Load (Slot slot))
+              ( slot_name t (Kept.Slot slot),
+                if Option.is_some (t.saved (Kept.Slot slot)) then
+                  Ask (Load (Kept.Slot slot))
                 else Nothing ));
           back;
         ]

@@ -87,28 +87,11 @@ let leave_decoy (t : State.t) n (body : State.body) =
         | Some (last, _) -> last + 1
         | None -> 0
       in
-      let man =
-        {
-          Mission.name = "SEGNUELO";
-          animation = "SEGNUELO";
-          role = Decoy;
-          gait = Walking;
-          run = 0.;
-          walk = Walk.standing at ~angle:0.;
-          watch = None;
-          holds = [];
-          rounds = [];
-          disguise = None;
-          skills = [];
-          duty = Mission.at_large;
-          captive = false;
-          job = None;
-          tip = None;
-          picked = None;
-        }
-      in
       State.change
-        { t with bodies = People.add number (State.body_of man) t.bodies }
+        {
+          t with
+          bodies = People.add number (State.body_of (State.decoy at)) t.bodies;
+        }
         n
         (fun body ->
           Kit.swap_things body ~out:Kit.decoy ~into:[ Kit.decoy_off ])

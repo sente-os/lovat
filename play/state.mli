@@ -76,6 +76,8 @@ type burst = {
 
 type body = {
   man : Mission.one;
+  like : int option;
+      (** whom he was made again from, if not there from the beginning *)
   life : int;
   full : int;
   dead : bool;
@@ -270,6 +272,9 @@ val disguised : body -> bool
 (** In a uniform, and doing nothing that gives him away. *)
 
 val body_of : ?things:string list -> ?owns:string list -> Mission.one -> body
+
+val decoy : Formats.Place.t -> Mission.one
+(** One that the player has put down there. *)
 
 val make :
   Ground.t ->

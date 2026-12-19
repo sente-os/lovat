@@ -288,3 +288,93 @@ let tick ~random senses t =
         },
         [ Stop; Shout Halt; Face (towards senses.at seen.at) ] )
   | (On_round | Going _ | Looking _ | Returning), None -> look_about t senses
+
+(* {1 In a kept game} *)
+
+let lure_form =
+  {
+    Form.write =
+      (fun lure ->
+        Form.Word
+          (match lure with
+          | Print -> "print"
+          | Body -> "body"
+          | Sound -> "sound"
+          | Decoy -> "decoy"
+          | Enemy -> "enemy"));
+    read =
+      (function
+      | Word "print" -> Some Print
+      | Word "body" -> Some Body
+      | Word "sound" -> Some Sound
+      | Word "decoy" -> Some Decoy
+      | Word "enemy" -> Some Enemy
+      | Word _ | List _ -> None);
+  }
+
+let phase_form =
+  let int = Form.int and place = Form.place in
+  let ways = Form.list Form.float in
+  let write phase =
+    let parts =
+      match phase with
+      | On_round -> [ Form.Word "on-round" ]
+      | Turning { target; last; left } ->
+          [ Word "turning"; int.write target; place.write last; int.write left ]
+      | Aiming { target; last; reload; halt } ->
+          [
+            Word "aiming";
+            int.write target;
+            place.write last;
+            int.write reload;
+            int.write halt;
+          ]
+      | Going { lure; place = there } ->
+          [ Word "going"; lure_form.write lure; place.write there ]
+      | Looking { lure; left; next } ->
+          [
+            Word "looking";
+            lure_form.write lure;
+            int.write left;
+            ways.write next;
+          ]
+      | Returning -> [ Word "returning" ]
+    in
+    Form.List parts
+  in
+  let ( let* ) = Option.bind in
+  let read = function
+    | Form.List [ Word "on-round" ] -> Some On_round
+    | List [ Word "returning" ] -> Some Returning
+    | List [ Word "turning"; target; last; left ] ->
+        let* target = int.read target in
+        let* last = place.read last in
+        let* left = int.read left in
+        Some (Turning { target; last; left })
+    | List [ Word "aiming"; target; last; reload; halt ] ->
+        let* target = int.read target in
+        let* last = place.read last in
+        let* reload = int.read reload in
+        let* halt = int.read halt in
+        Some (Aiming { target; last; reload; halt })
+    | List [ Word "going"; lure; there ] ->
+        let* lure = lure_form.read lure in
+        let* there = place.read there in
+        Some (Going { lure; place = there })
+    | List [ Word "looking"; lure; left; next ] ->
+        let* lure = lure_form.read lure in
+        let* left = int.read left in
+        let* next = ways.read next in
+        Some (Looking { lure; left; next })
+    | List _ | Word _ -> None
+  in
+  { Form.write; read }
+
+let parts =
+  let part = Form.part in
+  [
+    part "nerve" Form.int (fun t -> t.nerve) (fun nerve t -> { t with nerve });
+    part "deaf" Form.int (fun t -> t.deaf) (fun deaf t -> { t with deaf });
+    part "wary" Form.bool (fun t -> t.wary) (fun wary t -> { t with wary });
+    part "phase" phase_form (fun t -> t.phase) (fun phase t -> { t with phase });
+  ]

@@ -100,13 +100,14 @@ let remake (t : State.t) =
           in
           let bodies, _ =
             List.fold_left
-              (fun (bodies, number) (_, (old : State.body)) ->
+              (fun (bodies, number) (like, (old : State.body)) ->
                 let body =
                   State.body_of { old.man with walk = at; gait = Walking }
                 in
                 ( People.add number
                     {
                       body with
+                      like = Some (Option.value old.like ~default:like);
                       indoors = Some { house; spent = 0; out = None };
                     }
                     bodies,

@@ -15,3 +15,6 @@ val follow :
   from:Formats.Place.t ->
   angle:float ->
   Walk.t
+
+val form : t Form.t
+(** In a kept game. *)

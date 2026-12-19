@@ -57,6 +57,8 @@ type burst = {
 
 type body = {
   man : Mission.one;
+  like : int option;
+      (** whom he was made again from, if not there from the beginning *)
   life : int;
   full : int;
   dead : bool;
@@ -342,6 +344,7 @@ let body_of ?(things = []) ?(owns = []) (man : Mission.one) =
     held = None;
     carries = None;
     errand = None;
+    like = None;
     doing = None;
     deed = None;
     rest = 0;
@@ -406,6 +409,26 @@ let body_of ?(things = []) ?(owns = []) (man : Mission.one) =
     rings = 0;
     busy_for = 0;
     temper = 0;
+  }
+
+let decoy at =
+  {
+    Mission.name = "SEGNUELO";
+    animation = "SEGNUELO";
+    role = Decoy;
+    gait = Walking;
+    run = 0.;
+    walk = Walk.standing at ~angle:0.;
+    watch = None;
+    holds = [];
+    rounds = [];
+    disguise = None;
+    skills = [];
+    duty = Mission.at_large;
+    captive = false;
+    job = None;
+    tip = None;
+    picked = None;
   }
 
 (* Every gate, barrier and bridge begins shut, and so does the ground under it. *)

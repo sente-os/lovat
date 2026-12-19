@@ -15,11 +15,19 @@ val game : t -> Game.t
 val seen_out : t -> float
 (** For how many seconds the mission has been over. *)
 
-val after : float -> Window.input -> t -> t * bool
-(** And whether the player asks for the menu. *)
+type ask =
+  | For_menu
+  | Keep  (** the game as it stands, quickly *)
+  | Take_up  (** the one that was kept so *)
+
+val after : float -> Window.input -> t -> t * ask option
+(** And what the player asks for, that is not of the mission. *)
 
 (** That many seconds later, with what the player did meanwhile. While a page
     lies over it, the mission waits. *)
+
+val tell : t -> string -> t
+(** Those words over it, for a moment. *)
 
 val look_along : t -> float -> t
 (** From the map's top left corner, at 0, to its bottom right one, at 1. *)

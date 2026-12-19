@@ -85,3 +85,9 @@ val arrived : t -> t
 
 val moved_to : Formats.Place.t -> angle:float -> t -> t
 (** On the way there. *)
+
+(** {1 In a kept game} *)
+
+val stop_form : stop Form.t
+val ending_form : ending Form.t
+val form : t Form.t

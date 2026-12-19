@@ -44,3 +44,6 @@ type patch = {
 
 val view : Ground.t -> t -> at:Formats.Place.t -> body:float -> patch list
 (** All the ground where a standing man is seen. *)
+
+val parts : t Form.part list
+(** What changes of it in a game, for one that is kept: not the eyes. *)

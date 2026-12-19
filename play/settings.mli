@@ -34,3 +34,7 @@ val load : folder:string -> t
 
 val save : folder:string -> t -> (unit, string) result
 (** Makes the folder where it is missing. *)
+
+val write : string -> string -> (unit, string) result
+(** [write path text] makes or replaces that file, whole or not at all, and its
+    folder where it is missing. *)

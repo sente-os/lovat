@@ -202,3 +202,147 @@ let rec after ticks t =
                angle = Option.value faces ~default:angle;
                walked = t.walked +. left;
              })
+
+(* {1 In a kept game} *)
+
+let errand_form =
+  {
+    Form.write =
+      (fun errand ->
+        let name, what =
+          match errand with
+          | Send event -> ("send", event)
+          | Board vehicle -> ("board", vehicle)
+          | Go_in house -> ("go-in", house)
+        in
+        Form.List [ Word name; Word what ]);
+    read =
+      (function
+      | List [ Word "send"; Word event ] -> Some (Send event)
+      | List [ Word "board"; Word vehicle ] -> Some (Board vehicle)
+      | List [ Word "go-in"; Word house ] -> Some (Go_in house)
+      | List _ | Word _ -> None);
+  }
+
+let nowhere = { Place.x = 0.; y = 0.; z = 0. }
+
+let stop_form =
+  let part = Form.part in
+  Form.whole ~usual:(stop nowhere)
+    [
+      part "at" Form.place
+        (fun (stop : stop) -> stop.at)
+        (fun at (stop : stop) -> { stop with at });
+      part "wait" Form.float
+        (fun stop -> stop.wait)
+        (fun wait stop -> { stop with wait });
+      part "angle" (Form.option Form.float)
+        (fun (stop : stop) -> stop.angle)
+        (fun angle (stop : stop) -> { stop with angle });
+      part "speed" (Form.option Form.float)
+        (fun (stop : stop) -> stop.speed)
+        (fun speed (stop : stop) -> { stop with speed });
+      part "does" (Form.list errand_form)
+        (fun stop -> stop.does)
+        (fun does stop -> { stop with does });
+    ]
+
+let ending_form =
+  {
+    Form.write =
+      (fun ending ->
+        Form.Word
+          (match ending with
+          | Round -> "round"
+          | Back -> "back"
+          | Stay -> "stay"
+          | Again -> "again"
+          | Leave -> "leave"));
+    read =
+      (function
+      | Word "round" -> Some Round
+      | Word "back" -> Some Back
+      | Word "stay" -> Some Stay
+      | Word "again" -> Some Again
+      | Word "leave" -> Some Leave
+      | Word _ | List _ -> None);
+  }
+
+let route_form =
+  let usual =
+    {
+      stops = [||];
+      ending = Stay;
+      speed = 1.;
+      next = 0;
+      step = 1;
+      waiting = 0.;
+      starts_over = false;
+    }
+  in
+  let part = Form.part in
+  let form =
+    Form.whole ~usual
+      [
+        part "stops"
+          (Form.map Array.of_list Array.to_list (Form.list stop_form))
+          (fun route -> route.stops)
+          (fun stops route -> { route with stops });
+        part "ending" ending_form
+          (fun route -> route.ending)
+          (fun ending route -> { route with ending });
+        part "speed" Form.float
+          (fun (route : route) -> route.speed)
+          (fun speed (route : route) -> { route with speed });
+        part "next" Form.int
+          (fun route -> route.next)
+          (fun next route -> { route with next });
+        part "step" Form.int
+          (fun route -> route.step)
+          (fun step route -> { route with step });
+        part "waiting" Form.float
+          (fun route -> route.waiting)
+          (fun waiting route -> { route with waiting });
+        part "starts-over" Form.bool
+          (fun route -> route.starts_over)
+          (fun starts_over route -> { route with starts_over });
+      ]
+  in
+  let can_be_walked route =
+    route.next >= 0
+    && route.next < Array.length route.stops
+    && Int.abs route.step = 1
+    && route.speed > 0.
+  in
+  {
+    form with
+    read =
+      (fun value ->
+        match form.read value with
+        | Some route when can_be_walked route -> Some route
+        | Some _ | None -> None);
+  }
+
+let form =
+  let part = Form.part in
+  Form.whole
+    ~usual:(standing nowhere ~angle:0.)
+    [
+      part "at" Form.place (fun t -> t.at) (fun at t -> { t with at });
+      part "angle" Form.float
+        (fun t -> t.angle)
+        (fun angle t -> { t with angle });
+      part "walked" Form.float
+        (fun t -> t.walked)
+        (fun walked t -> { t with walked });
+      part "lead" (Form.list Form.place)
+        (fun t -> t.lead)
+        (fun lead t -> { t with lead });
+      part "route" (Form.option route_form)
+        (fun t -> t.route)
+        (fun route t -> { t with route });
+      part "asks" (Form.list errand_form)
+        (fun t -> t.asks)
+        (fun asks t -> { t with asks });
+      part "left" Form.bool (fun t -> t.left) (fun left t -> { t with left });
+    ]

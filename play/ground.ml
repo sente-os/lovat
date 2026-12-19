@@ -820,3 +820,34 @@ let way_over t ~from goal =
           (List.sort nearest walls)
   in
   over from t.walls
+
+(* {1 In a kept game} *)
+
+let changes t ~from =
+  let change n (sector : Sectors.sector) =
+    if n >= Array.length from.drawn.sectors then None
+    else
+      let before = from.drawn.sectors.(n) in
+      if
+        Bool.equal sector.walkable before.walkable
+        && Bool.equal sector.blind before.blind
+      then None
+      else Some (n, sector.walkable, sector.blind)
+  in
+  List.filter_map Fun.id (Array.to_list (Array.mapi change t.drawn.sectors))
+
+let changed t = function
+  | [] -> Some t
+  | changes ->
+      let sectors = Array.copy t.drawn.sectors in
+      if
+        List.for_all
+          (fun (n, _, _) -> n >= 0 && n < Array.length sectors)
+          changes
+      then (
+        List.iter
+          (fun (n, walkable, blind) ->
+            sectors.(n) <- { (sectors.(n)) with walkable; blind })
+          changes;
+        Some (of_sectors { t.drawn with sectors }))
+      else None

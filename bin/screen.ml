@@ -11,6 +11,8 @@ type marked = {
   on_panel : Panel.part option;  (** where the button went down *)
 }
 
+type ask = For_menu | Keep | Take_up
+
 type t = {
   game : Game.t;
   screen : Canvas.t;
@@ -23,7 +25,9 @@ type t = {
   mouse : (int * int) option;
   rested : float;  (** for how many seconds the mouse has been there *)
   over_for : float;  (** for how many seconds the mission has been over *)
-  leaves : bool;  (** the player asks for the menu *)
+  asks : ask option;  (** what is done in this time *)
+  tells : (string * float) option;
+      (** words over it, and for how many seconds more *)
   cues : Play.World.cue list;
   said : (string * Play.Voice.line) list;
 }
@@ -114,7 +118,8 @@ let make game ~briefed size =
     mouse = None;
     rested = 0.;
     over_for = 0.;
-    leaves = false;
+    asks = None;
+    tells = None;
     cues = [];
     said = [];
   }
@@ -203,7 +208,9 @@ let typed t (key : Window.key) =
   | Char 'p' -> { t with page = Some Paused }
   | Char ('0' .. '9' as digit) ->
       with_game t (Game.lead t.game (Char.code digit - Char.code '0'))
-  | Escape -> { t with leaves = true }
+  | Escape -> { t with asks = Some For_menu }
+  | Control 's' -> { t with asks = Some Keep }
+  | Control 'l' -> { t with asks = Some Take_up }
   | Tab -> other_side t
   | F 1 -> help t 0
   | Control 'b' -> notes t
@@ -418,7 +425,13 @@ let after seconds (input : Window.input) t =
     | Some _ -> t.over_for +. seconds
     | None -> 0.
   in
-  ({ t with over_for; leaves = false }, t.leaves)
+  let tells =
+    Option.bind t.tells (fun (words, left) ->
+        if left > seconds then Some (words, left -. seconds) else None)
+  in
+  ({ t with over_for; tells; asks = None }, t.asks)
+
+let tell t words = { t with tells = Some (words, 1.5) }
 
 (* {1 Drawing it} *)
 
@@ -514,6 +527,12 @@ let draw t =
     (fun (sprite, x, y) -> Canvas.lay_sprite t.screen ~x ~y sprite)
     (sign t);
   Option.iter (draw_outcome t) (Game.outcome t.game);
+  Option.iter
+    (fun (words, _) ->
+      let width, height = size t in
+      Picture.Words.draw t.screen ~x:(width / 2) ~y:(height / 3) ~size:3 white
+        words)
+    t.tells;
   (match (t.page, t.mouse) with
   | Some page, at ->
       draw_page t page;
