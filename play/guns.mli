@@ -16,3 +16,8 @@ val on : State.t -> int -> State.body -> State.t
 
 val keep_watch : State.t -> int -> State.body -> State.t
 (** A tick of a boat that is its own gunner. *)
+
+val torpedoes_left : State.body -> int
+
+val run_torpedoes : State.t -> State.t
+(** All that are on their way. *)

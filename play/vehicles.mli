@@ -52,3 +52,6 @@ val in_the_way :
   Formats.Place.t ->
   (int * State.body) list
 (** Who and what stands where it would be there. *)
+
+val out_at : Mission.vehicle -> float
+(** How far from its middle one gets out of it. *)

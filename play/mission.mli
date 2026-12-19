@@ -39,14 +39,34 @@ type drive =
   | Railed of { gains : float }  (** speed, each tick *)
   | Cabin of { ends : Formats.Place.t * Formats.Place.t; after : int }
       (** from one end to the other, so many ticks after one gets in *)
-  | Flown
+  | Flown of flight  (** by nobody, and only away *)
   | Fixed of { turns : float }
       (** a gun that stands, and turns so many degrees to each side *)
+
+and flight =
+  | Straight_up  (** as the autogyro *)
+  | Along of {
+      run : int;  (** ticks on the ground, until it is at its fastest *)
+      fast : float;
+      climb : float;  (** what its climb gains, each tick *)
+      highest : float;
+      no_further : float;  (** than that x *)
+    }  (** as an aeroplane *)
 
 type shot =
   | Bullets of { count : int; arc : float }
       (** across so many degrees to each side *)
   | Shell
+  | Torpedo
+
+type fitting = {
+  looks : string;
+  pose : string option;
+  off : Formats.Place.t;  (** from its middle *)
+  shadow : bool;  (** which stays on the ground *)
+}
+(** A picture of its own that goes with a vehicle: an airscrew, or a torpedo
+    that is still aboard. *)
 
 type turret = {
   shot : shot;
@@ -73,6 +93,7 @@ type vehicle = {
   needs : string option;  (** the skill to drive it; [None], nobody can *)
   turret : turret option;
   shares : bool;  (** what hits it, among those in it *)
+  fittings : fitting list;
 }
 
 and explosion = {

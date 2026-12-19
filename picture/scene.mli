@@ -17,8 +17,12 @@ val make :
   Formats.Volumes.t -> Formats.Wad.t -> (t, [ `No_picture of string ]) result
 
 val change :
-  t -> Formats.Volumes.swap list -> (t, [ `No_picture of string ]) result
-(** The scene once the map has changed so. *)
+  ?sunk:string list * int ->
+  t ->
+  Formats.Volumes.swap list ->
+  (t, [ `No_picture of string ]) result
+(** The scene once the map has changed so, and those volumes are so many pixels
+    lower. *)
 
 val map : t -> Canvas.t
 (** The map with nobody on it. Not a copy. *)

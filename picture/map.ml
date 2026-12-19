@@ -68,6 +68,9 @@ let draw_within canvas (map : Volumes.t) wad ~within =
     | ({ hidden = true; _ } : Volumes.tile) :: rest -> draw_all rest
     | (tile : Volumes.tile) :: rest -> (
         match Formats.Wad.find wad tile.picture with
+        (* The game itself lacks some of those shown once something has gone, as
+           the shadows of mission 17's rockets. *)
+        | None when String.starts_with ~prefix:"-" tile.picture -> draw_all rest
         | None -> Error (`No_picture tile.picture)
         | Some sprite ->
             draw_tile canvas sprite tile ~within;

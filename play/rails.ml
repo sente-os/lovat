@@ -230,7 +230,7 @@ let on (t : State.t) n (body : State.body) =
       {
         drive =
           ( Rowed | Driven _ | Tracked _ | Motorcycle | Launch | Submarine
-          | Flown | Fixed _ );
+          | Flown _ | Fixed _ );
         _;
       }
   | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _

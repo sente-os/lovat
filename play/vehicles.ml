@@ -12,15 +12,8 @@ let riders (t : State.t) vehicle =
       | Some _ | None -> None)
     (People.bindings t.bodies)
 
-let can_drive (body : State.body) (vehicle : Mission.vehicle) =
-  Option.fold vehicle.needs ~none:false ~some:(fun skill ->
-      List.exists (String.equal skill) body.man.skills)
-
-let on_water (vehicle : Mission.vehicle) =
-  match vehicle.drive with
-  | Rowed | Launch | Submarine -> true
-  | Driven _ | Tracked _ | Motorcycle | Railed _ | Cabin _ | Flown | Fixed _ ->
-      false
+let can_drive body vehicle = State.has_skill vehicle body
+let on_water = State.on_water
 
 (* An enemy in it keeps the player's men out. *)
 let hostile (t : State.t) number =
@@ -95,14 +88,17 @@ let board (t : State.t) n ~vehicle:number =
           sit t n (match later with seat :: _ -> seat | [] -> 0))
   | _, _ -> t
 
+(* How far from its middle one gets out of it. *)
+let out_at vehicle = (2. *. State.wide) +. State.girth vehicle
+
 (* Where he can get out of it, on the way to one of those places if there are
    any: his seat's own way first, then all round. *)
 let ashore (t : State.t) (body : State.body) (its : State.body) vehicle
     (seat : Mission.seat) ~towards:goals =
   let from = State.place its and ahead = Walk.angle its.man.walk in
-  let radius = State.girth vehicle in
+  let far = out_at vehicle in
   let out angle =
-    let spot = State.towards from ~angle ~far:((2. *. State.wide) +. radius) in
+    let spot = State.towards from ~angle ~far in
     Option.bind (Ground.stands t.ground spot ~step:35.) (fun spot ->
         let man = { body.man with walk = Walk.standing spot ~angle } in
         let there goal =
@@ -213,7 +209,7 @@ let steer (vehicle : Mission.vehicle) ~from ~ahead ~speed bound =
   | Motorcycle -> drive vehicle ~reverses:360. ~from ~ahead ~speed bound
   | Tracked { reverses } -> tracks vehicle ~reverses ~from ~ahead ~speed bound
   | Launch | Submarine -> drive vehicle ~reverses:360. ~from ~ahead ~speed bound
-  | Railed _ | Cabin _ | Flown | Fixed _ -> (from, ahead, 0.)
+  | Railed _ | Cabin _ | Flown _ | Fixed _ -> (from, ahead, 0.)
 
 (* Its corners and the middles of its sides. *)
 let edges (vehicle : Mission.vehicle) ~angle at =
@@ -232,9 +228,8 @@ let edges (vehicle : Mission.vehicle) ~angle at =
    height, and goes down steps of half of it. *)
 let fits (t : State.t) (vehicle : Mission.vehicle) ~angle (at : Place.t) =
   match vehicle.drive with
-  | Rowed | Launch | Submarine ->
-      if Ground.afloat t.ground at then Some at else None
-  | Railed _ | Cabin _ | Flown | Fixed _ -> None
+  | Rowed | Launch | Submarine -> Ground.surface t.ground at
+  | Railed _ | Cabin _ | Flown _ | Fixed _ -> None
   | Driven _ | Tracked _ | Motorcycle ->
       let lands from (at : Place.t) =
         match Ground.stands t.ground { at with z = from } ~step:20.5 with
@@ -298,10 +293,12 @@ let engine = 30
 let has_engine (vehicle : Mission.vehicle) =
   match vehicle.drive with
   | Driven _ | Tracked _ | Motorcycle | Launch | Submarine -> true
-  | Rowed | Railed _ | Cabin _ | Flown | Fixed _ -> false
+  | Rowed | Railed _ | Cabin _ | Flown _ | Fixed _ -> false
 
 let travel (t : State.t) n (body : State.body) =
   match (body.man.role, body.bound) with
+  (* These go by their rails. *)
+  | Mission.Vehicle { drive = Railed _ | Cabin _; _ }, Some _ -> t
   | Mission.Vehicle vehicle, Some bound
     when Option.is_some (driver t n vehicle) && Option.is_none body.drives -> (
       let speed = if body.hurries then vehicle.fast else vehicle.speed in
@@ -348,7 +345,7 @@ let travel (t : State.t) n (body : State.body) =
                   stuck;
                   (* A boat turns on the spot for as long as it has to. *)
                   bound =
-                    (if stuck >= 3 && to_turn < 30. then None else Some bound);
+                    (if stuck >= 3 && to_turn < 3. then None else Some bound);
                 }))
   | Vehicle _, Some _ ->
       State.change t n (fun body -> { body with bound = None })
@@ -470,7 +467,7 @@ let ride (t : State.t) n (body : State.body) (vehicle : Mission.vehicle)
 
 let follow_route (t : State.t) n (body : State.body) =
   match (body.man.role, guided t n body) with
-  | ( Mission.Vehicle { drive = Railed _ | Cabin _ | Flown | Fixed _; _ },
+  | ( Mission.Vehicle { drive = Railed _ | Cabin _ | Flown _ | Fixed _; _ },
       (Some _ | None) ) ->
       t
   | Vehicle vehicle, Some (whose, walk)

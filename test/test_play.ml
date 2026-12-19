@@ -231,6 +231,7 @@ let test_mission () =
                  needs = Some "BALSA";
                  turret = None;
                  shares = false;
+                 fittings = [];
                };
            _;
          };
@@ -298,6 +299,7 @@ let test_truck () =
                     needs = Some "TIERRA";
                     turret = None;
                     shares = false;
+                    fittings = [];
                   };
               _;
             };

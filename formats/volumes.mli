@@ -55,6 +55,10 @@ val swap : t -> swap list -> t
 (** The map once those have changed, as a house when it is a ruin: what was
     hidden in those volumes shows. *)
 
+val lower : t -> string list -> by:int -> t
+(** The map once the volumes of those names are shown so many pixels lower, as a
+    ship that sinks; the water behind it reaches as much further down. *)
+
 val hides : volume -> Place.t -> bool
 (** Whether the volume is drawn over whoever stands at that place: they are
     behind it, or under it, as under a bridge. *)

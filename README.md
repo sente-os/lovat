@@ -1,9 +1,9 @@
 # Commandos
 
-Plays Commandos: Behind Enemy Lines, from the files of your own copy. It is
-begun: the first mission can be played and won, and the others open but have
-rules of their own that are not there yet. There are no menus and no saved
-games.
+Plays Commandos: Behind Enemy Lines, from the files of your own copy: its menus,
+its training, its briefings and films, and its twenty missions, each of which
+can be won. It does not save a game in the middle of a mission yet, nor play
+over a network.
 
 The first mission is won when the radio station has blown up and all three of
 your men are alive. A shot sets off a barrel of fuel, and the Green Beret can

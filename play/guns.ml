@@ -80,6 +80,72 @@ let shell (t : State.t) n ~from at =
   in
   Harm.blast t n (first 1) ~by:By_shell ~radius:60. ~damage:100
 
+(* {1 Torpedoes} *)
+
+let torpedo = "TORPEDO"
+let torpedo_speed = 8.
+
+let torpedoes_left (body : State.body) =
+  Option.value (List.assoc_opt torpedo body.rounds) ~default:0
+
+(* It bursts on whatever it touches but the boat it is from, on a bank, and at
+   the end of its way: that this is where it was aimed is a guess. *)
+let run_torpedoes (t : State.t) =
+  let touches by at (n, (body : State.body)) =
+    n <> by && State.acts body && State.outside body
+    && Option.is_none body.rides
+    && (Harm.is_vehicle body || Harm.is_living body)
+    && State.distance at (State.place body)
+       <= Harm.width body ~from:at +. State.wide
+  in
+  List.fold_left
+    (fun (t : State.t) ({ at; angle; by; left } as one : State.torpedo) ->
+      let next = State.towards at ~angle ~far:(Float.min torpedo_speed left) in
+      let bursts =
+        left <= 0.
+        || (not (Ground.afloat t.ground next))
+        || List.exists (touches by next) (People.bindings t.bodies)
+      in
+      if bursts then Harm.blast t by at ~by:By_bomb ~radius:60. ~damage:100
+      else
+        let one = { one with at = next; left = left -. torpedo_speed } in
+        { t with torpedoes = one :: t.torpedoes })
+    { t with torpedoes = [] } t.torpedoes
+
+(* The boat stops, and turns itself to what it aims at. *)
+let aim_torpedo (t : State.t) n (body : State.body) (spot : Place.t) =
+  let from = State.place body and ahead = Walk.angle body.man.walk in
+  let off = Moves.off_by (State.facing from spot -. ahead) in
+  if torpedoes_left body = 0 then
+    State.change t n (fun body -> { body with aims = None })
+  else if Float.abs off > 2. then
+    let turn = Float.max (-3.) (Float.min 3. off) in
+    State.change t n (fun body ->
+        let walk = Walk.standing from ~angle:(ahead +. turn) in
+        { body with bound = None; man = { body.man with walk } })
+  else
+    let t =
+      State.change t n (fun body ->
+          let left = torpedoes_left body - 1 in
+          {
+            body with
+            aims = None;
+            bound = None;
+            rounds = (torpedo, left) :: List.remove_assoc torpedo body.rounds;
+          })
+    in
+    let one =
+      {
+        State.at = from;
+        angle = State.facing from spot;
+        by = n;
+        left = State.distance from spot;
+      }
+    in
+    { t with torpedoes = one :: t.torpedoes }
+
+(* {1 What turns and shoots} *)
+
 let turns = 5.
 
 (* As near, as far and as far round as it can. *)
@@ -90,11 +156,11 @@ let held_to (turret : Mission.turret) (drive : Mission.drive) ~from ~ahead at =
     match drive with
     | Fixed { turns } -> ahead +. Float.max (-.turns) (Float.min turns off)
     | Rowed | Driven _ | Tracked _ | Motorcycle | Launch | Submarine | Railed _
-    | Cabin _ | Flown ->
+    | Cabin _ | Flown _ ->
         angle
   in
   let nearest =
-    match turret.shot with Shell -> turret.nearest | Bullets _ -> 0.
+    match turret.shot with Shell -> turret.nearest | Bullets _ | Torpedo -> 0.
   in
   let far = Float.max nearest (Float.min turret.farthest far) in
   { (State.towards from ~angle ~far) with z = (at : Place.t).z }
@@ -105,6 +171,7 @@ let shoot (t : State.t) n (turret : Mission.turret) ~from at =
     State.change t n (fun body -> { body with rest = rests })
   in
   match turret.shot with
+  | Torpedo -> t
   | Shell -> rest turret.rests (shell t n ~from at)
   | Bullets { count; arc } ->
       let t = State.noise (State.cue t "AMETRALL" from) ~by:n from 500. in
@@ -129,6 +196,9 @@ let shoot (t : State.t) n (turret : Mission.turret) ~from at =
 (* It turns to what it aims at, and then shoots once. *)
 let on (t : State.t) n (body : State.body) =
   match (turret body, body.aims) with
+  | Some ({ shot = Torpedo; _ }, _), Some { spot; whom = _ } ->
+      aim_torpedo t n body spot
+  | Some ({ shot = Torpedo; _ }, _), None -> t
   | Some (turret, drive), Some { spot; whom } -> (
       let spot =
         match Option.bind whom (State.find t) with

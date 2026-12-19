@@ -96,7 +96,7 @@ let keep_up (t : State.t) n (body : State.body) ~barriers ~control =
         | None ->
             List.find_opt
               (fun at -> Option.is_some (Ground.stands t.ground at ~step:35.))
-              (Machines.places t body its))
+              (Machines.places t its))
       its
   in
   let up = List.exists (fun (_, (its : State.body)) -> its.wants) its in
@@ -159,7 +159,7 @@ let answers (t : State.t) n (body : State.body) ~waits =
       let places =
         List.find_opt
           (fun at -> Option.is_some (Ground.stands t.ground at ~step:35.))
-          (Machines.places t body its)
+          (Machines.places t its)
       in
       match places with
       | Some spot when not (near body spot 12.) -> walks t n spot ~gait:Walking

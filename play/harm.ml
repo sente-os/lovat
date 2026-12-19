@@ -66,7 +66,7 @@ let rec hit ?(indoors = false) (t : State.t) n ~damage harm =
                     burns = Some 0;
                   })
           | ( ( Rowed | Driven _ | Tracked _ | Motorcycle | Launch | Submarine
-              | Railed _ | Cabin _ | Flown | Fixed _ ),
+              | Railed _ | Cabin _ | Flown _ | Fixed _ ),
               _ ) ->
               t)
       | House _ | Decoy | Wagon _ | Scenery -> t

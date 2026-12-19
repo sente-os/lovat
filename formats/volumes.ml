@@ -179,6 +179,34 @@ let swap t swaps =
   in
   { t with volumes = List.map change t.volumes }
 
+let lower t names ~by =
+  let sinks (volume : volume) =
+    List.exists
+      (fun name ->
+        String.equal
+          (String.uppercase_ascii name)
+          (String.uppercase_ascii volume.name))
+      names
+  in
+  let is_water volume = volume.bottom < 0 && volume.height < 10 in
+  let water =
+    List.fold_left
+      (fun highest volume ->
+        if is_water volume then Int.max highest volume.bottom else highest)
+      Int.min_int t.volumes
+  in
+  let change volume =
+    if by <= 0 || not (sinks volume) then volume
+    else if is_water volume then
+      let longer (tile : tile) = { tile with height = tile.height + by } in
+      { volume with tiles = List.map longer volume.tiles }
+    else
+      let down (tile : tile) = { tile with y = tile.y + by } in
+      (* Over the water, and behind the quay it lies at. *)
+      { volume with bottom = water + 1; tiles = List.map down volume.tiles }
+  in
+  { t with volumes = List.map change t.volumes }
+
 (* How far up and down the ground the volume reaches at [x], or at its side
    nearest to [x]. *)
 let reach volume x =

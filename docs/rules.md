@@ -228,6 +228,31 @@ its places, the first the driver's.
 - It blows up of `IMPACTOS`: 30 shots, or one blast. All in it die, it takes 180
   from all within 200, and its wreck stays.
 
+**Any boat** lies on the water's own height, whatever height its file gives it.
+That the original does so too is a guess: mission 18's rowing boat is otherwise
+45 above the landing stage, and nobody could get out there.
+
+- Of those who begin in one, who can steer it has the first place, in whatever
+  order the file names them. A guess: mission 19 begins with the Marine last.
+- One gets in from as far off as one gets out.
+- It turns on the spot for as long as it has to.
+
+**The submarine** of mission 5 has two torpedoes. It stops, turns 3 degrees a
+tick, and fires within 2 of its mark.
+
+- A torpedo runs at 8 a tick, and bursts on what it touches, on a bank, or where
+  it was aimed; that this last is its end is a guess. The burst takes 100 from
+  all within 60, as a bomb does.
+
+**What flies** does so once the mission is won, with the men in it.
+
+- The aeroplane of mission 4 gains 20/70 a tick for 70 ticks along the ground,
+  then climbs to 130. It stops at the x of `PUNTOFINAL`.
+- The autogyro of mission 6 goes 3 a tick up for 25 ticks, 5 a tick along for
+  150, and 5 along and 7 up for 25.
+
+**A ladder** is climbed from either end, whichever one can get to.
+
 ## What explodes
 
 - A barrel blows up in the tick after anything but a blade or a harpoon harms
@@ -238,6 +263,9 @@ its places, the first the driver's.
 - The station blows up of one blast. Its own reaches 150 and takes 200.
 - In the 4th tick the map's pictures change for the ruin's. A picture whose
   name begins with a dash is hidden until then.
+- The ship of mission 5 goes hole by hole, the first 15 ticks after the blast
+  at its bow and the next 12 after one another, and sinks by a pixel every
+  second tick, 80 in all. The order, the pace and the depth are guesses.
 - A barrel leaves a crater, `BOQUETET`, but not on water.
 - A station burns for `TIEMPO` ticks and so does a truck: a flame, `FUEGO`,
   begins in each, and burns for 20. Where each is, is a guess.
@@ -261,6 +289,9 @@ guess, and so is that he walks there and does not run.
 - A mission is lost as soon as one of the player's men is dead.
 - The first is won when the station is gone, 50 ticks after it blew up, with
   all three men alive. Nobody has to leave.
+- Each other ends with all of them in the vehicle its file names, where the file
+  says, once every goal is gone. It is lost if that vehicle is destroyed.
+- The game's own words say why it was lost, and what merit it earned: 3 at most.
 
 ## A sector's flags
 
@@ -466,6 +497,10 @@ standing where they begin while the guards walk, 57 are seen by nobody in the
 first minute. Put on the ground at random within 400 of there, three in four
 are seen. The 13 are in missions 2, 4, 6, 13 and 15, and why is not known: a
 prisoner is among them, and patrols that should still be indoors may be.
+
+Each mission from 2 to 20 has been won by a script in the study, with the guards
+blind, and some of its goals blown up without a bomb laid there. So each can be
+finished; how hard the guards make it has been tried in the first two alone.
 
 ## Not in the engine yet
 

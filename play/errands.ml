@@ -115,6 +115,9 @@ let on_errand (t : State.t) n (body : State.body) =
             | (Board | Lift), Vehicle vehicle ->
                 let angle = Walk.angle target.man.walk in
                 State.off_side vehicle ~at ~angle from <= State.wide +. 2.
+                (* As far from a boat as one gets out of it. *)
+                || Vehicles.on_water vehicle
+                   && State.distance from at <= Vehicles.out_at vehicle +. 2.
             | Enter, _ -> State.distance from at <= State.touching
             | Talk, _ -> State.distance from at <= 40.
             | Work, _ -> Machines.within_reach body target
@@ -131,14 +134,24 @@ let on_errand (t : State.t) n (body : State.body) =
             | House _ -> List.sort nearest (Doors.doorsteps t target)
             | Vehicle vehicle ->
                 let its = Walk.angle target.man.walk in
-                List.sort nearest
-                  (List.filter_map
-                     (fun n ->
-                       let angle = 15. *. float_of_int n in
-                       Ground.stands t.ground ~step:35.
-                         (State.at_side vehicle ~at ~angle:its ~towards:angle))
-                     (List.init 24 Fun.id))
-            | Device _ -> List.sort nearest (Machines.places t body target)
+                let round side =
+                  List.filter_map
+                    (fun n ->
+                      Ground.stands t.ground ~step:35.
+                        (side (15. *. float_of_int n)))
+                    (List.init 24 Fun.id)
+                  |> List.sort nearest
+                in
+                let touching angle =
+                  State.at_side vehicle ~at ~angle:its ~towards:angle
+                in
+                let far = Vehicles.out_at vehicle in
+                round touching
+                @
+                if Vehicles.on_water vehicle then
+                  round (fun angle -> State.towards at ~angle ~far)
+                else []
+            | Device _ -> List.sort nearest (Machines.places t target)
             | Commando | Soldier _ | Barrel | Station _ | Decoy | Thing _
             | Dog _ | Wagon _ | Scenery ->
                 [ at ]

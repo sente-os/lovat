@@ -20,6 +20,7 @@ type t = {
   whole : Scene.t;  (** the map as the mission begins *)
   scene : Scene.t;
   ruins : int;  (** how many changes of the map [scene] shows *)
+  sunk : int;  (** how deep the ship in it is *)
   looks : look Looks.t;
   world : World.t;
   ground : Ground.t;  (** as it was when the mission began *)
@@ -133,8 +134,10 @@ let load files ~mission =
          (fun (disguise : Mission.disguise) -> disguise.look)
          one.disguise)
     @ (match one.role with
-      | Vehicle { turret = Some { looks; _ }; _ } -> [ looks ]
-      | Vehicle { turret = None; _ }
+      | Vehicle { turret; fittings; _ } ->
+          Option.fold turret ~none:[] ~some:(fun (gun : Mission.turret) ->
+              [ gun.looks ])
+          @ List.map (fun (one : Mission.fitting) -> one.looks) fittings
       | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
       | Dog _ | Device _ | Wagon _ | Scenery ->
           [])
@@ -167,6 +170,7 @@ let load files ~mission =
       whole = scene;
       scene;
       ruins = 0;
+      sunk = 0;
       looks;
       world =
         World.make ground ~objectives:mission.objectives
@@ -189,6 +193,7 @@ let again t =
     t with
     scene = t.whole;
     ruins = 0;
+    sunk = 0;
     world =
       World.make t.ground ~objectives:t.mission.objectives
         ~knapsacks:t.mission.knapsacks ~mission:t.mission t.mission.ones;
@@ -245,11 +250,14 @@ let ticks_in_a_second = 20.
 
 (* A map that cannot be drawn changed stays as it was, and says so once. *)
 let changed t =
+  let was = t.sunk in
   let ruins = World.ruins t.world in
   let count = List.length ruins in
-  if count = t.ruins then t
+  let parts, deep = Option.value (World.sunk t.world) ~default:([], 0) in
+  let t = { t with sunk = deep } in
+  if count = t.ruins && deep = was then t
   else
-    match missing (Scene.change t.whole ruins) with
+    match missing (Scene.change t.whole ruins ~sunk:(parts, deep)) with
     | Ok scene -> { t with scene; ruins = count }
     | Error message ->
         prerr_endline ("commandos: " ^ message);
@@ -329,7 +337,12 @@ let sliding t (person : World.person) does slide =
            ~y:(whole piece.from_y) ~width:(whole piece.wide)
            ~height:(whole piece.high)))
 
-(* A gun of its own is drawn over the vehicle, and behind what hides that. *)
+(* What is drawn over it from somewhere else, and behind what hides it. *)
+let over (at : Formats.Place.t) stands (figure : Scene.figure) =
+  let from_x, from_y = Formats.Place.on_map at
+  and to_x, to_y = Formats.Place.on_map stands in
+  { figure with dx = figure.dx + to_x - from_x; dy = figure.dy + to_y - from_y }
+
 let gun t (person : World.person) (turret : Mission.turret) angle =
   let at = place person in
   let turn = Walk.angle person.one.walk *. Float.pi /. 180. in
@@ -340,15 +353,7 @@ let gun t (person : World.person) (turret : Mission.turret) angle =
       z = at.z +. turret.above;
     }
   in
-  let from_x, from_y = Formats.Place.on_map at
-  and to_x, to_y = Formats.Place.on_map stands in
-  Option.map
-    (fun (figure : Scene.figure) ->
-      {
-        figure with
-        dx = figure.dx + to_x - from_x;
-        dy = figure.dy + to_y - from_y;
-      })
+  Option.map (over at stands)
     (drawn t turret.looks ~at ~angle ~beneath:false (fun animation ->
          Option.map (fun one -> (one, 0)) (Animation.first animation)))
 
@@ -387,6 +392,45 @@ let figure t (person : World.person) =
         drawn t person.one.animation ~at ~angle ~beneath (fun animation ->
             Play.Pose.of_person animation person)
 
+(* Those that turn with it are a boat's; an aeroplane's are where the map has
+   them. *)
+let fitting t (person : World.person) ~turns (one : Mission.fitting) =
+  let at = place person and ahead = Walk.angle person.one.walk in
+  let turn = if turns then ahead *. Float.pi /. 180. else 0. in
+  let x = one.off.x and y = one.off.y in
+  let stands =
+    {
+      Formats.Place.x = at.x +. (x *. cos turn) -. (y *. sin turn);
+      y = at.y +. (x *. sin turn) +. (y *. cos turn);
+      z = (if one.shadow then one.off.z else at.z +. one.off.z);
+    }
+  in
+  Option.map (over at stands)
+    (drawn t one.looks ~at ~angle:ahead ~beneath:false (fun animation ->
+         Option.map
+           (fun sequence ->
+             (sequence, if person.alive then World.clock t.world else 0))
+           (match one.pose with
+           | Some pose -> Animation.find animation pose
+           | None -> Animation.first animation)))
+
+let fittings t (person : World.person) =
+  match person.one.role with
+  | Vehicle { drive = Submarine; fittings; _ } ->
+      (* Those not fired yet. *)
+      let left = List.fold_left (fun sum (_, n) -> sum + n) 0 person.counts in
+      List.filteri (fun n _ -> n < left && person.alive) fittings
+      |> List.filter_map (fitting t person ~turns:true)
+  | Vehicle { fittings; _ } ->
+      List.filter_map (fitting t person ~turns:false) fittings
+  | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
+  | Dog _ | Device _ | Wagon _ | Scenery ->
+      []
+
+let torpedo t (one : Play.State.torpedo) =
+  drawn t "TORPEDO" ~at:one.at ~angle:one.angle ~beneath:false (fun animation ->
+      Option.map (fun one -> (one, 0)) (Animation.first animation))
+
 (* What is drawn of one, each over the last. *)
 let figures t (person : World.person) =
   let its_gun =
@@ -399,7 +443,7 @@ let figures t (person : World.person) =
         (Some _ | None) ) ->
         None
   in
-  Option.to_list (figure t person) @ Option.to_list its_gun
+  Option.to_list (figure t person) @ fittings t person @ Option.to_list its_gun
 
 let burning t look (blast : World.blast) =
   drawn t look ~at:blast.at ~angle:0. ~beneath:false (fun animation ->
@@ -1096,5 +1140,6 @@ let draw t canvas ~x ~y =
          (World.prints t.world))
     (List.filter_map (crater t) (World.craters t.world)
     @ List.concat_map (figures t) (World.people t.world)
+    @ List.filter_map (torpedo t) (World.torpedoes t.world)
     @ List.filter_map (burning t flame_look) (World.flames t.world)
     @ List.filter_map (burning t blast_look) (World.blasts t.world))

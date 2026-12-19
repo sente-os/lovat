@@ -68,6 +68,9 @@ val merit : t -> int
 val ruins : t -> Formats.Volumes.swap list
 (** What has changed on the map since the mission began. *)
 
+val sunk : t -> (string list * int) option
+(** The volumes of a ship that sinks, and how deep it is, in pixels. *)
+
 (** {1 What the player has them do}
 
     For a commando who is dead, and for a number that is none's, nothing. *)
@@ -161,6 +164,11 @@ val craters : t -> Formats.Place.t list
 type blast = { at : Formats.Place.t; since : float }
 
 val flames : t -> blast list
+
+val clock : t -> int
+(** Whole ticks since it began. *)
+
+val torpedoes : t -> State.torpedo list
 (** Those still burning. *)
 
 val blasts : t -> blast list

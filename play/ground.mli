@@ -11,6 +11,9 @@ val shown_at : t -> x:int -> y:int -> Formats.Place.t list
 val water_at : t -> x:int -> y:int -> Formats.Place.t option
 (** The water the map's picture shows there, deep or not. *)
 
+val surface : t -> Formats.Place.t -> Formats.Place.t option
+(** The water there, the nearest to its height, if there is any. *)
+
 val afloat : t -> Formats.Place.t -> bool
 (** Whether there is water there. *)
 

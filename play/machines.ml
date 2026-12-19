@@ -159,7 +159,7 @@ let work (t : State.t) n ~on =
   | Some _, None | None, (Some _ | None) -> t
 
 (* Where one stands to work it. *)
-let places (t : State.t) (body : State.body) (its : State.body) =
+let places (t : State.t) (its : State.body) =
   let at = State.place its in
   let round at far =
     List.filter_map
@@ -170,12 +170,8 @@ let places (t : State.t) (body : State.body) (its : State.body) =
   in
   match device its with
   | Some (Ladder { bottom; top; hangs = _ }) ->
-      let from = State.place body in
-      let off (end_ : Place.t) =
-        State.distance from end_ +. Float.abs (from.z -. end_.z)
-      in
-      if off bottom <= off top then bottom :: round bottom 15.
-      else top :: round top 15.
+      (* The nearer may be one he cannot walk to. *)
+      (bottom :: round bottom 15.) @ (top :: round top 15.)
   | Some (Barrier { control = Some control; _ }) -> control :: round control 15.
   | Some
       ( Switch _ | Works _ | Telephone _

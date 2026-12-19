@@ -10,6 +10,8 @@ type cause =
   | Every_goal_gone
 
 type outcome =
+  | After of int * string  (** ticks until that event *)
+  | Sinks of string list
   | Sends of string
   | Spoils of Device.part
   | Opens of Device.part
@@ -40,6 +42,12 @@ let sleepers =
     (1663., 1289.);
     (1715., 1308.);
   ]
+
+(* The volumes of the map that are the ship, and the water behind it, which has
+   none under it. *)
+let ship =
+  [ "PROABISMARK"; "PROABISMARK2"; "CANON01"; "CANON02"; "WATERBISMARK" ]
+  @ List.init 5 (fun n -> Printf.sprintf "CUBIER%02d" (n + 1))
 
 (* What happens in one mission alone, which no script says: docs/rules.md. *)
 let of_mission = function
@@ -74,12 +82,22 @@ let of_mission = function
         once (Blown "TANQUE_3") [ Sends "EXPL" ];
       ]
   | 5 ->
+      (* One after another along the ship. In which order is a guess. *)
+      let aboard =
+        List.init 8 (fun n ->
+            let event = Printf.sprintf "ship %d" n in
+            ( After (15 + (12 * n), event),
+              once (On event) [ Blows (Printf.sprintf "AGUJEROPROA%d" (n + 2)) ]
+            ))
+      in
       [
         once (On "START") [ Hides "LANCHAREAC2"; Hides "TANQUE" ];
         once (On "RALA") [ Shows "LANCHAREAC2"; Shows "TANQUE"; Sends "PBC1" ];
         once (Dead "GUARESCLUSA") [ Sends "PBC1" ];
-        once (On "AGUB") [ Blows "AGUJEROPROA" ];
+        once (On "AGUB")
+          (Blows "AGUJEROPROA" :: Sinks ship :: List.map fst aboard);
       ]
+      @ List.map (fun (_, rule) -> rule) aboard
   | 7 -> [ once (Gone "EXPL_LEOP1") [ Sends "COME" ] ]
   | 8 ->
       [
@@ -180,6 +198,8 @@ let finish_with (t : State.t) ?(after = 1) verdict =
 
 let apply (t : State.t) = function
   | Sends event -> State.send t event
+  | Sinks parts -> { t with sinks = Some (parts, t.clock) }
+  | After (ticks, event) -> { t with later = (ticks, event) :: t.later }
   | Spoils part -> Harm.spoil t part
   | Opens part -> Harm.open_part t part ~open_:true
   | Clears (x, y) ->

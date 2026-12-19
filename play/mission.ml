@@ -29,10 +29,27 @@ type drive =
   | Submarine
   | Railed of { gains : float }
   | Cabin of { ends : Place.t * Place.t; after : int }
-  | Flown
+  | Flown of flight
   | Fixed of { turns : float }
 
-type shot = Bullets of { count : int; arc : float } | Shell
+and flight =
+  | Straight_up
+  | Along of {
+      run : int;
+      fast : float;
+      climb : float;
+      highest : float;
+      no_further : float;
+    }
+
+type shot = Bullets of { count : int; arc : float } | Shell | Torpedo
+
+type fitting = {
+  looks : string;
+  pose : string option;
+  off : Place.t;
+  shadow : bool;
+}
 
 type turret = {
   shot : shot;
@@ -58,6 +75,7 @@ type vehicle = {
   needs : string option;
   turret : turret option;
   shares : bool;
+  fittings : fitting list;
 }
 
 and explosion = {
@@ -430,7 +448,24 @@ let drive items ~kind =
           let after = Fields.whole fields "AUTOGO" ~usual:40 in
           Some (Cabin { ends = (one, other); after })
       | _ -> None)
-  | Some "AIRE", _, _ -> Some Flown
+  | Some "AIRE", _, _ ->
+      Some
+        (Flown
+           (match Fields.action items "ACAVIONA4" with
+           | None -> Straight_up
+           | Some fields ->
+               let number = Fields.number fields in
+               Along
+                 {
+                   run = Fields.whole fields "ARRANCADA" ~usual:30;
+                   fast = number "VELMAX" ~usual:20.;
+                   climb = number "MAXIMAALTURA" ~usual:130. /. 260.;
+                   highest = number "MAXIMAALTURA" ~usual:130.;
+                   no_further =
+                     Option.fold (Script.place fields "PUNTOFINAL")
+                       ~none:Float.neg_infinity ~some:(fun (at : Place.t) ->
+                         at.x);
+                 }))
   | _, Some "MOTORTANQUE", _ -> Some (Tracked { reverses })
   | _, Some "MOTORCICLO", _ -> Some Motorcycle
   | _, Some ("MOTORLANCHA" | "MOTORBALSA"), _ -> Some Launch
@@ -482,6 +517,47 @@ let standing_gun items =
           10. )
   | None, None -> None
 
+(* Pictures of its own that go with it, as an aeroplane's airscrews. *)
+let fittings items =
+  let one ~shadow fields =
+    Option.map
+      (fun looks ->
+        {
+          looks;
+          shadow;
+          pose = Script.word fields "SEQUENCE";
+          off =
+            Option.value
+              (Script.place fields "PUNTOANIMACION")
+              ~default:{ Place.x = 0.; y = 0.; z = 0. };
+        })
+      (Script.word fields "ANIM")
+  in
+  let all fields = lists fields "ANIMACIONES" in
+  match (action items "ACAVIONA4", action items "ACSUBMARINO") with
+  | Some fields, _ ->
+      (* An aeroplane's shadow is the first. *)
+      List.mapi (fun n -> one ~shadow:(n = 0)) (all fields)
+      |> List.filter_map Fun.id
+  | None, Some fields -> List.filter_map (one ~shadow:false) (all fields)
+  | None, None -> []
+
+(* The submarine's torpedoes are its gun. *)
+let tubes items =
+  Option.map
+    (fun _ ->
+      {
+        shot = Torpedo;
+        rests = 0;
+        nearest = 0.;
+        farthest = Float.infinity;
+        looks = "";
+        ahead = 0.;
+        above = 0.;
+        stops = true;
+      })
+    (action items "ACSUBMARINO")
+
 let vehicle items =
   let make drive ~fields ~turret ~seats ~needs =
     let number = Fields.number fields in
@@ -503,6 +579,7 @@ let vehicle items =
         needs;
         turret;
         shares = Fields.is_on fields "REPARTEIMPACTO";
+        fittings = fittings items;
       }
   in
   match (action items "ACTREN", standing_gun items) with
@@ -530,7 +607,10 @@ let vehicle items =
             (fun drive ->
               make drive ~fields
                 ~turret:
-                  (turret items ~stops:(Fields.is_on fields "PARAYDISPARA"))
+                  (match tubes items with
+                  | Some _ as tubes -> tubes
+                  | None ->
+                      turret items ~stops:(Fields.is_on fields "PARAYDISPARA"))
                 ~seats:(List.filter_map seat (lists fields "INFO"))
                 ~needs:
                   (match kind with
@@ -604,6 +684,8 @@ let lying items =
 (* How often each of his weapons can shoot. *)
 let rounds items =
   match action items "AUDISPARAR" with
+  | None when Option.is_some (tubes items) ->
+      [ ("TORPEDO", List.length (fittings items)) ]
   | None -> []
   | Some fields ->
       List.filter_map
@@ -638,7 +720,11 @@ let posted items =
   in
   if does "ACMETRALLERO" || does "ACCANONERO" then Some (soldier Nest)
   else if does "ACCTANQUE" then Some (soldier ~settles:1 Turret)
-  else if does "ACINGENIERO10" || does "ACALEMAN" then
+  else if
+    does "ACINGENIERO10" || does "ACALEMAN"
+    (* Whoever only steers what he is in, as a ship's captain. *)
+    || (does "ACUSAHAB" && does "ACPATRULLA")
+  then
     Some
       (Soldier
          {
@@ -898,6 +984,8 @@ let thing ?holder items ~at =
   (* The map shows it, or the one he is in. *)
   | None, (Station _ | House _ | Device _) -> Some (one "")
   | None, (Soldier _ | Dog _) when Option.is_some holder -> Some (one "")
+  (* An aeroplane is drawn by what goes with it. *)
+  | None, Vehicle { drive = Flown _; _ } -> Some (one "")
   | None, Vehicle _ -> None
   | ( None,
       ( Commando | Soldier _ | Barrel | Decoy | Thing _ | Dog _ | Wagon _
@@ -1012,8 +1100,17 @@ let rec element ~macro ?place ?holder items =
   in
   match (at, Script.word items "MACRO") with
   | Some _, Some name when unseen name -> Ok []
-  (* Carried by another, or nowhere yet. *)
-  | None, _ -> Ok []
+  | None, None -> Ok []
+  (* Where its macro says, as every ladder; else carried by another, or nowhere
+     yet. *)
+  | None, Some name -> (
+      match macro name with
+      | None -> Ok []
+      | Some text -> (
+          let* common = script ~file:name text in
+          match Script.place common "XYZ" with
+          | None -> Ok []
+          | Some place -> element ~macro ~place ?holder items))
   | Some at, None ->
       let alone = alone items in
       let ones =

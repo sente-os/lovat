@@ -44,7 +44,7 @@ let of_map (volumes : Volumes.t) wad map =
 
 let make volumes wad = Result.map (of_map volumes wad) (Map.draw volumes wad)
 
-let change t swaps =
+let change ?(sunk = ([], 0)) t swaps =
   let same a b =
     String.equal (String.uppercase_ascii a) (String.uppercase_ascii b)
   in
@@ -52,14 +52,19 @@ let change t swaps =
     List.exists
       (fun (swap : Volumes.swap) -> same swap.volume volume.name)
       swaps
+    || List.exists (same volume.name) (fst sunk)
   in
-  let where =
+  let changed (volumes : Volumes.t) =
     List.concat_map
       (fun (volume : Volumes.volume) ->
         if changes volume then volume.tiles else [])
-      t.volumes.volumes
+      volumes.volumes
   in
-  let volumes = Volumes.swap t.volumes swaps in
+  let volumes =
+    let names, by = sunk in
+    Volumes.lower (Volumes.swap t.volumes swaps) names ~by
+  in
+  let where = changed t.volumes @ changed volumes in
   Result.map (of_map volumes t.wad)
     (Map.draw_changed t.map volumes t.wad ~where)
 

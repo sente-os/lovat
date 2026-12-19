@@ -223,6 +223,7 @@ let dinghy =
          needs = Some "BALSA";
          turret = None;
          shares = false;
+         fittings = [];
          seats =
            [
              { ahead = 15.; aside = 0.; out = 30. };
@@ -312,6 +313,7 @@ let truck =
          needs = Some "TIERRA";
          turret = None;
          shares = false;
+         fittings = [];
        })
 
 let photograph = Some "IT_CARA"

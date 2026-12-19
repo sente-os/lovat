@@ -334,6 +334,15 @@ let ruins (t : State.t) =
           ruins)
     t.bodies []
 
+(* A unit every two ticks. That it is 80 units is a guess. *)
+let sunk (t : State.t) =
+  Option.map
+    (fun (parts, since) ->
+      let deep = Int.min 80 ((t.clock - since) / 2) in
+      let _, down = Place.on_map { x = 0.; y = 0.; z = -.float_of_int deep } in
+      (parts, down))
+    t.sinks
+
 let mans_nest (body : State.body) =
   match body.man.role with
   | Mission.Soldier { weapon = Nest; _ } -> State.acts body
@@ -499,6 +508,8 @@ let tick (t : State.t) =
   let t = each (with_acting Vehicles.follow_route) t in
   let t = each (with_acting Rails.on) t in
   let t = each (with_acting Guns.on) t in
+  let t = Guns.run_torpedoes t in
+  let t = each (with_acting Flights.on) t in
   let t = Rules.run_belt t in
   let t = each (with_acting Moves.climb_on) t in
   let t = each (with_acting Vehicles.carry_along) t in
@@ -598,6 +609,8 @@ let cues (t : State.t) = t.heard
 let said (t : State.t) = t.said
 let blasts (t : State.t) = t.blasts
 let flames (t : State.t) = t.flames
+let clock (t : State.t) = t.clock
+let torpedoes (t : State.t) = t.torpedoes
 let craters (t : State.t) = t.craters
 let prints (t : State.t) = t.prints
 
@@ -611,7 +624,7 @@ let at_hand (t : State.t) n (body : State.body) =
         match vehicle.drive with
         | Rowed -> true
         | Driven _ | Tracked _ | Motorcycle | Launch | Submarine | Railed _
-        | Cabin _ | Flown | Fixed _ ->
+        | Cabin _ | Flown _ | Fixed _ ->
             false
       in
       Kit.photograph

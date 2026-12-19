@@ -501,6 +501,9 @@ let work (t : State.t) n ~on ~run =
 (* Whoever drives it aims its gun; at a gun that stands, whoever is at it. *)
 let fire (t : State.t) n ~at =
   match Option.bind (State.ours t n) (Vehicles.vehicle_of t) with
+  | Some (number, its, { turret = Some { shot = Torpedo; _ }; _ }, _)
+    when Guns.torpedoes_left its = 0 ->
+      Harm.refuse t number
   | Some (number, _, { turret = Some _; _ }, _) -> Guns.aim t number at
   | Some (_, _, { turret = None; _ }, _) | None -> t
 

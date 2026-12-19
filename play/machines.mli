@@ -12,7 +12,7 @@ val work : State.t -> int -> on:int -> State.t
 
 val throw_switch : State.t -> int -> State.body -> State.t
 
-val places : State.t -> State.body -> State.body -> Formats.Place.t list
+val places : State.t -> State.body -> Formats.Place.t list
 (** Where he can stand to work it. *)
 
 val within_reach : State.body -> State.body -> bool

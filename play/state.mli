@@ -21,6 +21,14 @@ type uniform = Without | Folded | Wanted | Worn
 type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
 type cue = { sound : string; at : Formats.Place.t }
 type blast = { at : Formats.Place.t; since : float }
+
+type torpedo = {
+  at : Formats.Place.t;
+  angle : float;
+  by : int;  (** the boat it is from *)
+  left : float;  (** of its way *)
+}
+
 type print = { foot : Formats.Place.t; way : float; age : float }
 
 (* One that a soldier can follow: many others lie between it and the next. *)
@@ -163,6 +171,8 @@ type t = {
   later : (int * string) list;  (** ticks until each event *)
   trips : trip list;
   siren : int option;  (** for how long it has sounded, if it has begun *)
+  sinks : (string list * int) option;
+      (** the parts of a ship that does, and the clock when it began *)
   honks : int list;  (** the vehicles that sound their horns *)
   harmed : int;  (** what the player's men have suffered *)
   belt : float;  (** how fast a mine's belt runs, and its aim *)
@@ -178,6 +188,7 @@ type t = {
   said : (int * Voice.line) list;  (** up to its end, in turn *)
   blasts : blast list;
   flames : blast list;
+  torpedoes : torpedo list;  (** on their way *)
   craters : Formats.Place.t list;
   prints : print list;  (** the newest first, as [tracks] *)
   tracks : track list;
@@ -207,6 +218,11 @@ type target = [ `Yes | `No ]
 
 val touching : float
 (** How near the middles of two men who touch are. *)
+
+val on_water : Mission.vehicle -> bool
+
+val has_skill : Mission.vehicle -> body -> bool
+(** Whether they have the skill that vehicle needs to be driven. *)
 
 val wide : float
 (** Half a man's width. *)

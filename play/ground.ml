@@ -578,8 +578,19 @@ let water_at t ~x ~y =
             if holds block.shape place then Some place else None))
     t.blocks
 
-let afloat t place =
-  Array.exists (fun block -> block.water && holds block.shape place) t.blocks
+let surface t (place : Place.t) =
+  Array.fold_left
+    (fun found block ->
+      if block.water && holds block.shape place then
+        let there = on block.rise ~x:place.x ~y:place.y in
+        let off (at : Place.t) = Float.abs (at.z -. place.z) in
+        match found with
+        | Some other when off other <= off there -> found
+        | Some _ | None -> Some there
+      else found)
+    None t.blocks
+
+let afloat t place = Option.is_some (surface t place)
 
 let snow t place =
   Array.exists (fun block -> block.snow && holds block.shape place) t.blocks

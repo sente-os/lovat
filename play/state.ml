@@ -19,6 +19,7 @@ type uniform = Without | Folded | Wanted | Worn
 type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
 type cue = { sound : string; at : Place.t }
 type blast = { at : Place.t; since : float }
+type torpedo = { at : Place.t; angle : float; by : int; left : float }
 type print = { foot : Place.t; way : float; age : float }
 
 (* One that a soldier can follow: many others lie between it and the next. *)
@@ -151,6 +152,8 @@ type t = {
   later : (int * string) list;  (** ticks until each event *)
   trips : trip list;
   siren : int option;  (** for how long it has sounded, if it has begun *)
+  sinks : (string list * int) option;
+      (** the parts of a ship that does, and the clock when it began *)
   honks : int list;  (** the vehicles that sound their horns *)
   harmed : int;  (** what the player's men have suffered *)
   belt : float;  (** how fast a mine's belt runs, and its aim *)
@@ -166,6 +169,7 @@ type t = {
   said : (int * Voice.line) list;  (** up to its end, in turn *)
   blasts : blast list;
   flames : blast list;
+  torpedoes : torpedo list;  (** on their way *)
   craters : Place.t list;
   prints : print list;  (** the newest first, as [tracks] *)
   tracks : track list;
@@ -419,6 +423,28 @@ let shut_all ground ones =
           ground)
     ground ones
 
+let on_water (vehicle : Mission.vehicle) =
+  match vehicle.drive with
+  | Rowed | Launch | Submarine -> true
+  | Driven _ | Tracked _ | Motorcycle | Railed _ | Cabin _ | Flown _ | Fixed _
+    ->
+      false
+
+(* The files put some boats above the water they are on. *)
+let floating ground body =
+  match body.man.role with
+  | Vehicle vehicle when on_water vehicle && Option.is_none body.drives ->
+      let walk = body.man.walk in
+      Option.fold
+        (Ground.surface ground (Walk.at walk))
+        ~none:body
+        ~some:(fun at ->
+          let walk = Walk.standing at ~angle:(Walk.angle walk) in
+          { body with man = { body.man with walk } })
+  | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+  | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
+      body
+
 (* Where a vehicle's walk is its route, it stands until it takes it. *)
 let parked body =
   match body.drives with
@@ -426,6 +452,43 @@ let parked body =
       let walk = Walk.standing (Walk.at walk) ~angle:(Walk.angle walk) in
       { body with man = { body.man with walk } }
   | None -> body
+
+let has_skill vehicle body =
+  Option.fold vehicle.Mission.needs ~none:false ~some:(fun skill ->
+      List.exists (String.equal skill) body.man.skills)
+
+(* The file puts the men in a boat in any order: one who can steer it has its
+   first seat, and gives his own to whoever had that. *)
+let steered bodies =
+  let riders number =
+    List.filter_map
+      (fun (n, body) ->
+        match body.rides with
+        | Some (its, seat) when Int.equal its number -> Some (n, body, seat)
+        | Some _ | None -> None)
+      (People.bindings bodies)
+  in
+  let sit n ride bodies =
+    People.update n
+      (Option.map (fun body -> { body with rides = Some ride }))
+      bodies
+  in
+  People.fold
+    (fun number its bodies ->
+      match its.man.role with
+      | Vehicle vehicle -> (
+          let riders = riders number in
+          let first = List.find_opt (fun (_, _, seat) -> seat = 0) riders in
+          let able (_, body, _) = has_skill vehicle body in
+          match (first, List.find_opt able riders) with
+          | Some ((n, _, _) as one), Some (other, _, seat) when not (able one)
+            ->
+              bodies |> sit n (number, seat) |> sit other (number, 0)
+          | Some _, (Some _ | None) | None, (Some _ | None) -> bodies)
+      | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
+      | Dog _ | Device _ | Wagon _ | Scenery ->
+          bodies)
+    bodies bodies
 
 (* Those who begin in a house or a vehicle are in it. *)
 let place_inside bodies =
@@ -539,12 +602,16 @@ let make ground ~objectives ?(knapsacks = []) ?(mission = Mission.empty) ones =
           { line; ends = Ground.side_near ground line.at; armed = true })
         mission.trips;
     siren = None;
+    sinks = None;
     honks = [];
     harmed = 0;
     belt = 0.;
     belt_aim = 1.;
     ground;
-    bodies = place_inside (People.map parked bodies);
+    bodies =
+      steered
+        (place_inside
+           (People.map (fun body -> floating ground (parked body)) bodies));
     part = 0.;
     clock = 0;
     noises = [];
@@ -554,6 +621,7 @@ let make ground ~objectives ?(knapsacks = []) ?(mission = Mission.empty) ones =
     said = [];
     blasts = [];
     flames = [];
+    torpedoes = [];
     craters = [];
     prints = [];
     tracks = [];
