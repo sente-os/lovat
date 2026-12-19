@@ -702,3 +702,12 @@ let why (t : State.t) =
 let merit = Judge.merit
 let write = Keep.write
 let read = Keep.read
+let submitting (t : State.t) submits = { t with submits }
+
+let sees (t : State.t) n at =
+  match State.find t n with
+  | Some ({ man = { watch = Some watch; walk; _ }; _ } as body)
+    when State.acts body && State.outside body ->
+      Watch.sees t.ground watch ~at:(Walk.at walk) ~body:(Walk.angle walk)
+        { at; lying = false; stoops = false }
+  | Some _ | None -> false

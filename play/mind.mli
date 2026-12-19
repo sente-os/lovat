@@ -55,6 +55,9 @@ val tick : random:int -> senses -> t -> t * act list
 val calm : t -> bool
 (** On his round. *)
 
+val holds : t -> int option
+(** Whom he has seen and deals with, before he aims and while he does. *)
+
 val aiming_at : t -> int option
 
 val parts : t Form.part list

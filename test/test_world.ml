@@ -959,6 +959,40 @@ let test_barrier () =
     "and he is in the house" (Some true)
     (Option.map (fun (man : World.person) -> man.indoors) (person after 1))
 
+(* {1 What the player may prefer} *)
+
+let test_submits () =
+  let far submits =
+    let t =
+      Arena.world
+        [ Arena.green_beret 50. 150.; Arena.soldier ~angle:180. 350. 150. ]
+    in
+    let t =
+      World.go
+        (World.submitting t submits)
+        [ 0 ] ~run:false
+        [ Arena.place 250. 150. ]
+    in
+    match person (World.after 60. t) 0 with
+    | Some man -> (Play.Walk.at man.one.walk).x
+    | None -> Alcotest.fail "he is gone"
+  in
+  Alcotest.(check bool)
+    "who submits stops, who does not goes on" true
+    (far true < far false)
+
+let test_sees () =
+  let t =
+    Arena.world
+      [ Arena.green_beret 50. 50.; Arena.soldier ~angle:180. 350. 150. ]
+  in
+  Alcotest.(check bool)
+    "before him" true
+    (World.sees t 1 (Arena.place 250. 150.));
+  Alcotest.(check bool)
+    "not behind" false
+    (World.sees t 1 (Arena.place 395. 150.))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "world"
@@ -998,4 +1032,6 @@ let () =
           case "has a barrier" test_barrier;
           case "ends" test_end;
         ] );
+      ( "preferred",
+        [ case "a halt" test_submits; case "what one sees" test_sees ] );
     ]

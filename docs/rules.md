@@ -489,6 +489,24 @@ for when he says it, and a number from 01.
 - `TOKENCASA` names the building the door is of. When that blows up, whoever is
   inside dies, and the house is gone.
 
+## What the player is shown
+
+All from the manual. One guard's view is shown at a time. That of one who finds
+a man of the player's lights up unasked. Shift-click on the ground leaves a red
+mark, and the view of the first guard whose eye passes over it lights up then;
+the right button on the eye ends both. Ours draws the mark as a cross, a guess.
+
+F2 to F7 divide the screen into several views, each key again into another
+arrangement of as many. One is active, with a red line round it: a click on
+another makes that one active and does no more. Each can follow somebody of its
+own. How many views each key gives and how they lie is a guess.
+
+Two preferences change how it is played. With one the player's men stand still
+when a soldier tells them to halt, until they are told something else; without
+it, as it is at first, they go on. The other is a warning by flashes: in ours
+the face of one who is hurt, or whom a soldier begins to hold at gunpoint, has a
+red edge for a second and a half. Where the original flashes is not known.
+
 ## Kept games
 
 The game's own manual says it: Ctrl+S keeps the game quickly, without a name,
@@ -523,6 +541,5 @@ on deep water.
 Of houses: the soldiers who come out of a barracks, prisons, the door's own
 picture where a map has one.
 
-Of the screen: several views at once (F2 to F7), the red mark that
-Shift-click leaves on the ground and whoever sees it is shown by, and a
-face that flashes when the man is hit.
+Of the menus: user profiles, each with its own kept games, and passwords, which
+open a mission that was not reached.

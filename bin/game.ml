@@ -33,6 +33,11 @@ type t = {
   shown : int option;  (** the guard whose view is shown *)
   followed : int option;  (** whom the player's view goes with *)
   reach : reach option;  (** what the next click on the map is for *)
+  mark : (Formats.Place.t * bool) option;
+      (** what the player wants to know who sees, and whether one has *)
+  warns : bool;  (** the face flashes of one who is in danger *)
+  held : (int * int) list;  (** who holds whom at gunpoint *)
+  flashes : float Turned.t;  (** for how many ticks more each face does *)
   turned : float Turned.t;
       (** how far each commando's face has turned to the player, up to 1 *)
   clock : float;  (** in the original's ticks *)
@@ -185,6 +190,10 @@ let load files ~mission =
       shown = None;
       followed = None;
       reach = None;
+      mark = None;
+      warns = true;
+      held = [];
+      flashes = Turned.empty;
       turned = Turned.empty;
       clock = 0.;
     }
@@ -204,6 +213,9 @@ let again t =
     shown = None;
     followed = None;
     reach = None;
+    mark = None;
+    held = [];
+    flashes = Turned.empty;
     turned = Turned.empty;
   }
 
@@ -320,6 +332,75 @@ let turn ticks t =
   in
   { t with turned }
 
+(* {2 What the player is shown unasked} *)
+
+let holding world =
+  List.filter_map
+    (fun (person : World.person) ->
+      Option.map (fun whom -> (person.number, whom)) person.aims_at)
+    (World.people world)
+
+(* The view of whoever has seen a man of the player's is shown, one of them at a
+   time. *)
+let show_who_holds t =
+  let held = holding t.world in
+  let is_new (guard, whom) =
+    not (List.exists (fun (g, w) -> g = guard && w = whom) t.held)
+  in
+  match List.find_opt is_new held with
+  | Some (guard, _) -> { t with held; shown = Some guard }
+  | None -> { t with held }
+
+(* And of the first whose eye passes over the mark. *)
+let show_who_sees_mark t =
+  match t.mark with
+  | Some (at, false) -> (
+      let sees (person : World.person) =
+        person.alive
+        && Option.is_some person.one.watch
+        && World.sees t.world person.number at
+      in
+      match List.find_opt sees (World.people t.world) with
+      | Some guard ->
+          { t with mark = Some (at, true); shown = Some guard.number }
+      | None -> t)
+  | Some (_, true) | None -> t
+
+(* How long a face flashes, and how long each flash is. Guesses. *)
+let flash_lasts = 34.
+let flash = 5.
+
+(* [before] is how the world was. A face flashes when he is hurt, and when a
+   soldier begins to hold him at gunpoint. *)
+let flashing ticks ~before t =
+  let was = ours { t with world = before } in
+  let in_danger (man : World.person) =
+    List.exists (fun (_, whom) -> whom = man.number) t.held
+    && not (List.exists (fun (_, whom) -> whom = man.number) (holding before))
+    || List.exists
+         (fun (old : World.person) ->
+           old.number = man.number && man.health < old.health)
+         was
+  in
+  let left = Turned.map (fun left -> left -. ticks) t.flashes in
+  let flashes =
+    List.fold_left
+      (fun flashes (man : World.person) ->
+        if in_danger man then Turned.add man.number flash_lasts flashes
+        else flashes)
+      (Turned.filter (fun _ left -> left > 0.) left)
+      (ours t)
+  in
+  { t with flashes }
+
+let flashes t n =
+  t.warns
+  && Option.fold (Turned.find_opt n t.flashes) ~none:false ~some:(fun left ->
+      Float.to_int (left /. flash) mod 2 = 0)
+
+let prefer t ~halts ~warns =
+  { t with warns; world = World.submitting t.world halts }
+
 let after seconds t =
   let ticks = seconds *. ticks_in_a_second in
   let world = World.after ticks t.world in
@@ -332,8 +413,10 @@ let after seconds t =
          (World.people world))
   in
   let said = List.filter_map by_name (chosen @ World.said world) in
-  changed
-    (turn ticks { t with world; said; chosen = []; clock = t.clock +. ticks })
+  let before = t.world in
+  { t with world; said; chosen = []; clock = t.clock +. ticks }
+  |> turn ticks |> show_who_holds |> show_who_sees_mark
+  |> flashing ticks ~before |> changed
 
 let drawn t name ~at ~angle ~beneath choose =
   let ( let* ) = Option.bind in
@@ -568,6 +651,7 @@ let men t =
             health = person.health;
             alive = person.alive;
             led = person.alive && Led.mem person.number t.led;
+            flashes = flashes t person.number;
             turned =
               Option.value (Turned.find_opt person.number t.turned) ~default:0.;
             things = person.things;
@@ -642,7 +726,7 @@ let lie_down t = order World.lie_down t
 let stand_up t = order World.stand_up t
 let reaching t = Option.is_some t.reach
 let give_up t = { t with reach = None }
-let show_no_view t = { t with shown = None }
+let show_no_view t = { t with shown = None; mark = None }
 
 let reach_for t reach =
   let same =
@@ -741,13 +825,17 @@ let view_of t number =
   { t with shown }
 
 let show_view t ~x ~y =
-  let shown =
-    match (under t (guards t) ~x ~y, t.shown) with
-    | person :: _, Some shown when person.number = shown -> None
-    | person :: _, (Some _ | None) -> Some person.number
-    | [], (Some _ | None) -> None
-  in
-  { t with shown }
+  match (under t (guards t) ~x ~y, t.shown) with
+  | person :: _, Some shown when person.number = shown ->
+      { t with shown = None }
+  | person :: _, (Some _ | None) -> { t with shown = Some person.number }
+  | [], (Some _ | None) ->
+      let mark =
+        match Ground.shown_at (World.ground t.world) ~x ~y with
+        | at :: _ -> Some (at, false)
+        | [] -> None
+      in
+      { t with shown = None; mark }
 
 (* The house whose door is there, and whether one can hide in it. *)
 let house_at t ~x ~y =
@@ -931,6 +1019,8 @@ let follow t ~x ~y =
   | [] -> { t with followed = None }
 
 let stop_following t = { t with followed = None }
+let follows t = t.followed
+let following t followed = { t with followed }
 
 let followed t =
   Option.bind t.followed (fun number ->
@@ -1166,6 +1256,16 @@ let view t =
   | Some { one = { watch = Some watch; _ } as one; _ } -> patches one watch
   | Some { one = { watch = None; _ }; _ } | None -> []
 
+(* A cross two pixels thick. The original's is red too; its shape is a guess. *)
+let draw_mark canvas x y =
+  for by = -6 to 6 do
+    List.iter
+      (fun beside ->
+        Canvas.set canvas ~x:(x + by + beside) ~y:(y + by) 0xf800;
+        Canvas.set canvas ~x:(x + by + beside) ~y:(y - by) 0xf800)
+      [ 0; 1 ]
+  done
+
 let draw t canvas ~x ~y =
   Scene.draw t.scene canvas ~x ~y ~patches:(view t)
     ~rings:
@@ -1181,4 +1281,9 @@ let draw t canvas ~x ~y =
     @ List.concat_map (figures t) (World.people t.world)
     @ List.filter_map (torpedo t) (World.torpedoes t.world)
     @ List.filter_map (burning t flame_look) (World.flames t.world)
-    @ List.filter_map (burning t blast_look) (World.blasts t.world))
+    @ List.filter_map (burning t blast_look) (World.blasts t.world));
+  Option.iter
+    (fun (at, _) ->
+      let across, down = Formats.Place.on_map at in
+      draw_mark canvas (across - x) (down - y))
+    t.mark

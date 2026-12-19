@@ -29,6 +29,11 @@ val write : t -> Play.Form.value
 val read : Play.Form.value -> t -> t option
 (** The same mission, as it stood when it was kept. *)
 
+val prefer : t -> halts:bool -> warns:bool -> t
+(** The player's preferences: whether his men stand still when a soldier tells
+    them to halt, and whether the face flashes of one who is hurt or held at
+    gunpoint. *)
+
 val outcome : t -> Play.World.outcome option
 
 val why : t -> string list
@@ -103,6 +108,11 @@ val follow : t -> x:int -> y:int -> t
 
 val stop_following : t -> t
 
+val follows : t -> int option
+(** Who it is, for {!following}. *)
+
+val following : t -> int option -> t
+
 val followed : t -> (int * int) option
 (** Where on the map's picture he is now. *)
 
@@ -120,9 +130,12 @@ val arrow : t -> (Formats.Sprite.t * int * int) option
 
 val show_view : t -> x:int -> y:int -> t
 (** On the map's picture: on a guard, what he sees is shown, or no longer if it
-    was; anywhere else, no view is. *)
+    was. On the ground, a mark is left, and the view of the first whose eye
+    passes over it is shown then. The view of whoever holds a man of the
+    player's at gunpoint is shown unasked. *)
 
 val show_no_view : t -> t
+(** Nor the mark. *)
 
 val view_of : t -> int -> t
 (** What guard [n] sees is shown, as the script counts them from 1. *)

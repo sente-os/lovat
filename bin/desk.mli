@@ -8,6 +8,7 @@ type man = {
   health : float;  (** what is left of it, from 0 to 1 *)
   alive : bool;
   led : bool;
+  flashes : bool;  (** his face has a red edge now *)
   turned : float;  (** from 0, looking away, to 1, at the player *)
   things : string list;  (** what he has at hand *)
   counts : (string * int) list;  (** how many of each, of what can run out *)

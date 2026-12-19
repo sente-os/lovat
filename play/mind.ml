@@ -63,6 +63,11 @@ let calm t =
   | On_round -> true
   | Turning _ | Aiming _ | Going _ | Looking _ | Returning -> false
 
+let holds t =
+  match t.phase with
+  | Aiming { target; _ } | Turning { target; _ } -> Some target
+  | On_round | Going _ | Looking _ | Returning -> None
+
 let aiming_at t =
   match t.phase with
   | Aiming { target; _ } -> Some target

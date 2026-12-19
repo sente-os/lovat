@@ -1,6 +1,7 @@
 module Canvas = Picture.Canvas
 module Notebook = Picture.Notebook
 module Panel = Picture.Panel
+module Panes = Picture.Panes
 module View = Picture.View
 
 type page = Notes | Help of int | Paused
@@ -13,10 +14,20 @@ type marked = {
 
 type ask = For_menu | Keep | Take_up
 
+(* One of several views of the map, while another is the active one. *)
+type pane = {
+  its_view : View.t;
+  its_seen : Canvas.t;
+  follows : int option;  (** whom it goes with *)
+}
+
 type t = {
   game : Game.t;
   screen : Canvas.t;
-  seen : Canvas.t;  (** the part of the map that is seen *)
+  panes : Panes.t;
+  active : int;  (** which of them the player plays in *)
+  others : (int * pane) list;  (** and the rest, by which each is *)
+  seen : Canvas.t;  (** the part of the map that is seen in the active one *)
   view : View.t;
   side : Panel.side;
   notebook : Notebook.t;
@@ -33,6 +44,7 @@ type t = {
 }
 
 let game t = t.game
+let prefer t ~halts ~warns = { t with game = Game.prefer t.game ~halts ~warns }
 let cues t = t.cues
 let said t = t.said
 let seen_out t = t.over_for
@@ -109,6 +121,9 @@ let make game ~briefed size =
   {
     game;
     screen = Canvas.create ~width ~height;
+    panes = Panes.one;
+    active = 0;
+    others = [];
     seen = canvas view;
     view;
     side;
@@ -124,28 +139,112 @@ let make game ~briefed size =
     said = [];
   }
 
+(* {2 Several views} *)
+
+(* Where each one is on the screen. *)
+let rooms t =
+  let width, height = size t in
+  let left, top, width, height = Panel.room ~width ~height ~side:t.side in
+  Panes.rooms t.panes ~left ~top ~width ~height
+
+let whole_room t =
+  let width, height = size t in
+  Panel.room ~width ~height ~side:t.side
+
+let room_of t n =
+  Option.value (List.nth_opt (rooms t) n) ~default:(whole_room t)
+
+(* What was in the middle of each stays there. *)
+let in_rooms t =
+  let fitted n view =
+    let _, _, wide, high = room_of t n in
+    View.in_room view (wide, high)
+  in
+  let others =
+    List.map
+      (fun (n, pane) ->
+        let its_view = fitted n pane.its_view in
+        (n, { pane with its_view; its_seen = canvas its_view }))
+      t.others
+  in
+  looking { t with others } (fitted t.active t.view)
+
+let divided t key =
+  let panes = Panes.pressed key t.panes in
+  let pane n =
+    match List.assoc_opt n t.others with
+    | Some pane -> (n, pane)
+    | None ->
+        (n, { its_view = t.view; its_seen = canvas t.view; follows = None })
+  in
+  let numbers = List.init (Panes.count panes) Fun.id in
+  let active = if t.active < Panes.count panes then t.active else 0 in
+  let others = List.map pane (List.filter (fun n -> n <> active) numbers) in
+  in_rooms { t with panes; active; others }
+
+(* The one that was active goes on as it is, without the player. *)
+let activate t n =
+  match List.assoc_opt n t.others with
+  | None -> t
+  | Some pane ->
+      let left =
+        { its_view = t.view; its_seen = t.seen; follows = Game.follows t.game }
+      in
+      {
+        t with
+        active = n;
+        others = (t.active, left) :: List.remove_assoc n t.others;
+        view = pane.its_view;
+        seen = pane.its_seen;
+        game = Game.following t.game pane.follows;
+      }
+
+(* Each of the others that goes with somebody. *)
+let others_follow t =
+  let follow (n, pane) =
+    match Game.followed (Game.following t.game pane.follows) with
+    | None -> (n, pane)
+    | Some place ->
+        let its_view = View.look_at pane.its_view place in
+        let _, _, width, height = View.seen its_view in
+        let fits =
+          width = Canvas.width pane.its_seen
+          && height = Canvas.height pane.its_seen
+        in
+        let its_seen = if fits then pane.its_seen else canvas its_view in
+        (n, { pane with its_view; its_seen })
+  in
+  { t with others = List.map follow t.others }
+
 (* What was in the middle stays there. *)
 let resized t new_size =
   let width, height = new_size in
   let old_width, old_height = size t in
   if (width = old_width && height = old_height) || width <= 0 || height <= 0
   then t
-  else
-    looking
-      { t with screen = Canvas.create ~width ~height }
-      (View.in_room t.view (room ~side:t.side new_size))
+  else in_rooms { t with screen = Canvas.create ~width ~height }
 
 let look_along t part = looking t (View.along t.view part)
 
 (* {1 What is where} *)
 
-(* Where the map begins on the screen; in the middle of its room, where it is
-   smaller than that. *)
-let map_at t =
-  let width, height = size t in
-  let left, top, wide, high = Panel.room ~width ~height ~side:t.side in
-  let shown_wide, shown_high = View.shown t.view in
+(* Where the map begins on the screen, in a view; in the middle of its room,
+   where it is smaller than that. *)
+let begins t n view =
+  let left, top, wide, high = room_of t n in
+  let shown_wide, shown_high = View.shown view in
   (left + ((wide - shown_wide) / 2), top + ((high - shown_high) / 2))
+
+let map_at t = begins t t.active t.view
+
+(* The view at that place on the screen, if not the active one. *)
+let other_at t (x, y) =
+  List.find_map
+    (fun (n, _) ->
+      let left, top, wide, high = room_of t n in
+      if x >= left && x < left + wide && y >= top && y < top + high then Some n
+      else None)
+    t.others
 
 let on_map t (x, y) =
   let across, down = map_at t in
@@ -181,7 +280,7 @@ let with_game t game = { t with game }
 
 let other_side t =
   let side = match t.side with Panel.Left -> Panel.Right | Right -> Left in
-  { t with side; notebook = away t.game }
+  in_rooms { t with side; notebook = away t.game }
 
 let typed t (key : Window.key) =
   let take things = with_game t (Game.take t.game things) in
@@ -201,6 +300,7 @@ let typed t (key : Window.key) =
   | Char 'j' -> take [ "IT_CEPO"; "IT_ARPON" ]
   | Char 'h' -> take [ "IT_MANO" ]
   | Char 'k' -> take [ "IT_BOTIQUIN" ]
+  | Char 't' -> take [ "IT_BALSA" ]
   | Char 'f' -> take [ "IT_CAMUFLARSE" ]
   | Char 'd' -> take [ "IT_TRAJEBUZO"; "IT_INSIGNIA" ]
   | Char 'q' -> take [ "IT_SEGNUELO" ]
@@ -213,6 +313,7 @@ let typed t (key : Window.key) =
   | Control 'l' -> { t with asks = Some Take_up }
   | Tab -> other_side t
   | F 1 -> help t 0
+  | F ((2 | 3 | 4 | 5 | 6 | 7) as key) -> divided t key
   | Control 'b' -> notes t
   | Char _ | Control _ | Enter | F _ | Arrow _ | Backspace -> t
 
@@ -274,6 +375,8 @@ let clicked t ({ at; double; shift; control; alt } : Window.click) =
       ((Face _ | Item _ | Lie_down | Stand_up | Help | Camera | Eye | Bare) as
        part) ->
       with_game t (Game.click_panel t.game ~too:control part)
+  | None when Option.is_some (other_at t at) ->
+      Option.fold (other_at t at) ~none:t ~some:(activate t)
   | None ->
       let x, y = on_map t at in
       with_game t
@@ -286,9 +389,14 @@ let clicked t ({ at; double; shift; control; alt } : Window.click) =
 let sign t =
   match (Game.followed t.game, Desk.following (Game.desk t.game)) with
   | Some _, Some sign ->
-      let _, height = size t in
-      let left = match t.side with Panel.Left -> 116 | Right -> 4 in
-      Some (sign, left, height - Formats.Sprite.height sign - 4)
+      let left, top, _, high = room_of t t.active in
+      let height = top + high in
+      let beside =
+        match t.side with
+        | Panel.Left when left < 116 -> 116
+        | Left | Right -> left + 4
+      in
+      Some (sign, beside, height - Formats.Sprite.height sign - 4)
   | Some _, None | None, (Some _ | None) -> None
 
 let on_sign t (x, y) =
@@ -414,7 +522,8 @@ let gone_on seconds (input : Window.input) t =
       let t = { t with cues = Game.cues t.game; said = Game.said t.game } in
       let t = List.fold_left typed t input.typed in
       let t = Option.fold input.click ~none:t ~some:(click t) in
-      scrolled (nearer (mark t input) seconds input) seconds input
+      others_follow
+        (scrolled (nearer (mark t input) seconds input) seconds input)
 
 let after seconds (input : Window.input) t =
   let t =
@@ -482,6 +591,7 @@ let draw_mouse t at =
   lay_pointer t at
     (match part_at t at with
     | Some _ when not (Game.reaching t.game) -> Game.arrow t.game
+    | None when Option.is_some (other_at t at) -> Game.arrow t.game
     | Some _ | None ->
         let x, y = on_map t at in
         Game.pointer t.game ~x ~y)
@@ -510,16 +620,26 @@ let draw_page t page =
         "GAME PAUSED"
 
 let draw t =
-  let x, y = map_at t in
-  let _, _, wide, high =
-    let width, height = size t in
-    Panel.room ~width ~height ~side:t.side
+  let filled n view =
+    let _, _, wide, high = room_of t n in
+    let shown_wide, shown_high = View.shown view in
+    wide <= shown_wide && high <= shown_high
   in
-  let shown_wide, shown_high = View.shown t.view in
-  if wide > shown_wide || high > shown_high then Canvas.clear t.screen;
-  let left, top, _, _ = View.seen t.view in
-  Game.draw t.game t.seen ~x:left ~y:top;
-  View.draw t.view t.seen ~onto:t.screen ~x ~y;
+  if not (List.is_empty t.others && filled t.active t.view) then
+    Canvas.clear t.screen;
+  let draw_view n view seen =
+    let x, y = begins t n view in
+    let left, top, _, _ = View.seen view in
+    Game.draw t.game seen ~x:left ~y:top;
+    View.draw view seen ~onto:t.screen ~x ~y
+  in
+  List.iter (fun (n, pane) -> draw_view n pane.its_view pane.its_seen) t.others;
+  draw_view t.active t.view t.seen;
+  (if not (List.is_empty t.others) then
+     let left, top, wide, high = room_of t t.active in
+     Canvas.box t.screen mark_colour ~left ~top
+       ~right:(left + wide - 1)
+       ~bottom:(top + high - 1));
   Option.iter (draw_mark t) t.marked;
   let over = Option.bind t.mouse (part_at t) in
   Panel.draw (panel t) ?over t.screen;

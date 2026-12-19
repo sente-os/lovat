@@ -328,7 +328,11 @@ let panel ?(side = Panel.Right) ?(health = 1.) ?shown ?(dots = []) ?items men =
   in
   Panel.make pictures ~width:640 ~height:480 ~side ?notebook ?items
     (List.init men (fun _ ->
-         { Panel.portrait = block ~width:38 ~height:38 2; health }))
+         {
+           Panel.portrait = block ~width:38 ~height:38 2;
+           health;
+           flashes = false;
+         }))
 
 let part =
   let name = function
@@ -562,6 +566,36 @@ let test_view_drawn () =
       (3.4, (49, 39));
     ]
 
+module Panes = Picture.Panes
+
+let test_panes () =
+  let rooms t = Panes.rooms t ~left:10 ~top:40 ~width:701 ~height:503 in
+  let apart (x, y, w, h) (x', y', w', h') =
+    x + w <= x' || x' + w' <= x || y + h <= y' || y' + h' <= y
+  in
+  let rec all_apart = function
+    | [] -> true
+    | room :: rest -> List.for_all (apart room) rest && all_apart rest
+  in
+  let inside (x, y, w, h) =
+    x >= 10 && y >= 40 && w > 0 && h > 0 && x + w <= 711 && y + h <= 543
+  in
+  List.iter
+    (fun key ->
+      (* Once round all the ways there are, and on. *)
+      let t = ref Panes.one in
+      for _ = 1 to 5 do
+        t := Panes.pressed key !t;
+        Alcotest.(check int) "so many" (key - 1) (Panes.count !t);
+        Alcotest.(check bool) "apart" true (all_apart (rooms !t));
+        Alcotest.(check bool) "inside" true (List.for_all inside (rooms !t))
+      done)
+    [ 2; 3; 4; 5; 6; 7 ];
+  let two = Panes.pressed 3 Panes.one in
+  Alcotest.(check bool)
+    "the same key again is another way" true
+    (rooms two <> rooms (Panes.pressed 3 two))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "picture"
@@ -614,4 +648,5 @@ let () =
           case "nor at the left" (test_whole Panel.Left);
           case "a man's health" test_health;
         ] );
+      ("panes", [ case "divided" test_panes ]);
     ]

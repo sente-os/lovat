@@ -116,6 +116,12 @@ val take : t -> int -> string option -> t
     turned, he buries himself in snow, or dives. From there [None] brings him
     out, and nothing else does. *)
 
+val submitting : t -> bool -> t
+(** Whether they stand still when a soldier tells them to halt. *)
+
+val sees : t -> int -> Formats.Place.t -> bool
+(** Whether that guard would see somebody who stood there now. *)
+
 type target = [ `Yes | `No  (** too far, or behind something *) ]
 
 val aims : t -> int -> at:int -> target option

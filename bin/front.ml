@@ -278,7 +278,10 @@ let after seconds (input : Window.input) t =
       if Briefing.over briefing then play t ~mission ~briefed:true game
       else { t with stage = Briefed { mission; game; briefing } }
   | Playing { mission; screen } -> (
-      let screen, asks = Screen.after seconds input screen in
+      let screen, asks =
+        let { Play.Settings.halts; warns; _ } = t.settings in
+        Screen.after seconds input (Screen.prefer screen ~halts ~warns)
+      in
       heard t screen;
       let played = { mission; screen } in
       let words = Menu.words t.art in

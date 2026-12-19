@@ -145,6 +145,7 @@ type trip = {
 
 type t = {
   mission : Mission.t;
+  submits : bool;  (** the player's men stand still when told to halt *)
   objectives : string list;
   verdict : verdict option;
   coming : (int * verdict) option;  (** ticks until that is the verdict *)
@@ -612,6 +613,7 @@ let make ground ~objectives ?(knapsacks = []) ?(mission = Mission.empty) ones =
   let ground = shut_all ground ones in
   {
     mission;
+    submits = false;
     objectives;
     verdict = None;
     coming = None;

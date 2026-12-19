@@ -16,7 +16,7 @@ type pictures = {
   corner : button;
 }
 
-type face = { portrait : Sprite.t; health : float }
+type face = { portrait : Sprite.t; health : float; flashes : bool }
 type item = { button : button; x : int; y : int }
 type side = Left | Right
 
@@ -221,9 +221,23 @@ let draw_webbing t canvas =
   along t.pictures.bar ~until:t.width ~length:Sprite.width (fun sprite x ->
       Canvas.lay_sprite canvas ~x ~y:0 sprite)
 
-let draw_face t canvas (left, { portrait; health }) =
+(* RGB565, all of its red. *)
+let flash_colour = 0xf800
+
+let draw_face t canvas (left, { portrait; health; flashes }) =
   Canvas.lay_sprite canvas ~x:left ~y:0 t.pictures.frame;
   Canvas.lay_sprite canvas ~x:(left + portrait_at) ~y:portrait_at portrait;
+  (if flashes then
+     let right = portrait_at + Sprite.width portrait - 1
+     and bottom = portrait_at + Sprite.height portrait - 1 in
+     List.iter
+       (fun inset ->
+         Canvas.box canvas
+           ~left:(left + portrait_at + inset)
+           ~top:(portrait_at + inset)
+           ~right:(left + right - inset)
+           ~bottom:(bottom - inset) flash_colour)
+       [ 0; 1 ]);
   let full = Sprite.height t.pictures.blood in
   let part = Float.max 0. (Float.min 1. health) in
   let lost = full - Float.to_int (Float.ceil (part *. float_of_int full)) in

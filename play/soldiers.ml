@@ -11,6 +11,16 @@ let shouted (t : State.t) n at (shout : Mind.shout) =
   | Body_found -> cry "VOZALARM" 150.
   | Alarm -> cry ~danger:true "VOZALARM" 300.
 
+(* Whom he told to halt stands still, until the player has him do something, if
+   the player wants it so. *)
+let submit (t : State.t) (body : State.body) (shout : Mind.shout) =
+  match (shout, Option.bind body.mind Mind.holds) with
+  | Halt, Some whom when t.submits ->
+      State.change t whom (fun man ->
+          if Option.is_some man.rides || State.busy man then man
+          else { (State.still man) with errand = None; legs = [] })
+  | (Halt | Who_goes_there | Body_found | Alarm), (Some _ | None) -> t
+
 let machine_gun_burst aim =
   { State.aim; shots = 8; left = 8; arc = 10.; every = 2; damage = 30 }
 
@@ -99,7 +109,8 @@ let act n (t : State.t) (act : Mind.act) =
           Errands.gone_to t { body with bound = None } 1.5 (Walk.at round)
             ~gait:Walking)
   | Resume, Some { round = None; _ } -> t
-  | Shout shout, Some body -> shouted t n (State.place body) shout
+  | Shout shout, Some body ->
+      submit (shouted t n (State.place body) shout) body shout
   | Fire_at target, Some _ -> fire t n ~at:target
 
 let patrol (body : State.body) =

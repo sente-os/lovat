@@ -15,6 +15,9 @@ val game : t -> Game.t
 val seen_out : t -> float
 (** For how many seconds the mission has been over. *)
 
+val prefer : t -> halts:bool -> warns:bool -> t
+(** As {!Game.prefer}. *)
+
 type ask =
   | For_menu
   | Keep  (** the game as it stands, quickly *)

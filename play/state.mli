@@ -164,6 +164,7 @@ type trip = {
 
 type t = {
   mission : Mission.t;
+  submits : bool;  (** the player's men stand still when told to halt *)
   objectives : string list;
   verdict : verdict option;
   coming : (int * verdict) option;  (** ticks until that is the verdict *)

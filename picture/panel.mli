@@ -25,6 +25,7 @@ type pictures = {
 type face = {
   portrait : Formats.Sprite.t;
   health : float;  (** what is left of it, from 0 to 1 *)
+  flashes : bool;  (** it has a red edge *)
 }
 
 type item = {

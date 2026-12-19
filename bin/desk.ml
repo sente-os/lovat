@@ -14,6 +14,7 @@ type man = {
   health : float;
   alive : bool;
   led : bool;
+  flashes : bool;  (** his face has a red edge now *)
   turned : float;
   things : string list;
   counts : (string * int) list;
@@ -529,9 +530,19 @@ let panel t (mission : Mission.t) ~men ~hand ~notebook:seen ~width ~height ~side
         and faces = Pictures.find_opt name t.portraits in
         match (faces, man) with
         | Some faces, Some man ->
-            Some { Panel.portrait = portrait faces man; health = man.health }
+            Some
+              {
+                Panel.portrait = portrait faces man;
+                health = man.health;
+                flashes = man.flashes;
+              }
         | Some faces, None ->
-            Some { Panel.portrait = faces.(turns - 1); health = 0. }
+            Some
+              {
+                Panel.portrait = faces.(turns - 1);
+                health = 0.;
+                flashes = false;
+              }
         | None, (Some _ | None) -> None
       in
       let in_hand kind =

@@ -9,7 +9,7 @@ your men are alive. A shot sets off a barrel of fuel, and the Green Beret can
 carry one.
 
 A mission begins with the Colonel's notes. F1 opens the game's own help, which
-names every key; those for several views do nothing yet.
+names every key.
 
 | To | Do this |
 |---|---|
@@ -25,6 +25,8 @@ names every key; those for several views do nothing yet.
 | lie down, and crawl | C, or the man lying on the bar |
 | stand up | S, or the man standing there |
 | see what a guard sees | click the eye, then him; or Shift-click him, and again to stop |
+| learn who sees a place | Shift-click the ground there: the first whose eye passes over the mark is shown |
+| look at several places at once | F3 to F7 for two to six views, and again for another way to lay them out; F2 for one. Click a view to play in it |
 | follow somebody | click the camera, then him; or Alt-click him. Click the small camera at the lower left to stop |
 | learn what something is called | click the question mark, then point at it |
 | take something in hand | click it in the knapsack, or press its key |
