@@ -1,0 +1,373 @@
+module Place = Formats.Place
+module Sectors = Formats.Sectors
+
+(* A way out of a sector, over one of its sides. Seen from inside, [left] and
+   [right] are the side's ends. *)
+type gate = { into : int; left : Place.t; right : Place.t }
+
+type sector = {
+  corners : Place.t array;
+  slope : float * float * float;
+  gates : gate list;
+}
+
+(* The shortest way bends nowhere but at the corners of what stands in it, so
+   those are all there is to choose between. *)
+type bend = {
+  at : Place.t;
+  within : int;
+  seen : (int * float) list Lazy.t;
+      (** the bends in a straight line from it, and how far each is *)
+}
+
+type t = {
+  sectors : sector option array;  (** [None] where one cannot stand *)
+  bends : bend array;
+}
+
+(* A guess: in the original's missions, sectors side by side differ by at most
+   5 where a way goes on, and by 60 and more at a wall, but for a few steps. *)
+let highest_step = 10.
+
+(* How far from a wall's corner one goes round it: a guess, since a commando is
+   20 across, yet the original's own sectors leave gaps narrower than that. *)
+let clearance = 3.
+let height (a, b, c) ~x ~y = (a *. x) +. (b *. y) +. c
+let on slope ~x ~y = { Place.x; y; z = height slope ~x ~y }
+let between (a : Place.t) (b : Place.t) = Float.hypot (b.x -. a.x) (b.y -. a.y)
+
+(* Above 0 where [c] is to the left of the line from [a] to [b], as a gate's
+   [left] is, and below 0 where it is to the right. *)
+let side (a : Place.t) (b : Place.t) (c : Place.t) =
+  ((b.x -. a.x) *. (c.y -. a.y)) -. ((b.y -. a.y) *. (c.x -. a.x))
+
+(* Within a hair's breadth, so that a place on a side is in both. *)
+let holds corners place =
+  let count = Array.length corners in
+  let rec all_on ~sign n =
+    n >= count
+    ||
+    let a = corners.(n) and b = corners.((n + 1) mod count) in
+    sign *. side a b place >= -0.01 *. between a b && all_on ~sign (n + 1)
+  in
+  all_on ~sign:1. 0 || all_on ~sign:(-1.) 0
+
+let is_at sector (place : Place.t) =
+  Float.abs (height sector.slope ~x:place.x ~y:place.y -. place.z)
+  <= highest_step
+  && holds sector.corners place
+
+(* Where the line from [a] to [b] goes through a gate. *)
+let crossing (a : Place.t) (b : Place.t) gate slope =
+  let from_left = side a b gate.left and from_right = side a b gate.right in
+  let whole = from_left -. from_right in
+  let part = if whole > 0. then from_left /. whole else 0.5 in
+  on slope
+    ~x:(gate.left.x +. (part *. (gate.right.x -. gate.left.x)))
+    ~y:(gate.left.y +. (part *. (gate.right.y -. gate.left.y)))
+
+(* Straight from [a], in sector [from], to [b]: the gates gone through, each at
+   the height of what it leads into. [None] where something is in the way. *)
+let straight sectors ~from (a : Place.t) (b : Place.t) =
+  let rec go n crossed ~left =
+    match sectors.(n) with
+    | Some sector when is_at sector b -> Some (List.rev crossed)
+    | Some sector when left > 0 -> (
+        let out gate = side a b gate.left >= 0. && side a b gate.right <= 0. in
+        match List.find_opt out sector.gates with
+        | None -> None
+        | Some gate -> (
+            match sectors.(gate.into) with
+            | None -> None
+            | Some next ->
+                let through = crossing a b gate next.slope in
+                go gate.into (through :: crossed) ~left:(left - 1)))
+    | Some _ | None -> None
+  in
+  go from [] ~left:(Array.length sectors)
+
+(* A sector's sides, each by its corners' places in the list of points. *)
+let sides (sector : Sectors.sector) =
+  let count = Array.length sector.corners in
+  List.init count (fun n ->
+      (sector.corners.(n), sector.corners.((n + 1) mod count)))
+
+let can_stand (sector : Sectors.sector) =
+  sector.walkable
+  && match sector.surface with Bare | Snow | Shallow -> true | Deep -> false
+
+(* What is over each side of a sector: the sector beside it, at its height. *)
+let neighbours ({ points; sectors } : Sectors.t) =
+  let beside = Hashtbl.create (Array.length points * 2) in
+  let key (a, b) = (Int.min a b, Int.max a b) in
+  Array.iteri
+    (fun n sector ->
+      if can_stand sector then
+        List.iter (fun side -> Hashtbl.add beside (key side) n) (sides sector))
+    sectors;
+  fun n (a, b) ->
+    let level_with other =
+      List.for_all
+        (fun corner ->
+          let x, y = points.(corner) in
+          Float.abs
+            (height sectors.(n).slope ~x ~y
+            -. height sectors.(other).slope ~x ~y)
+          <= highest_step)
+        [ a; b ]
+    in
+    List.find_opt
+      (fun other -> other <> n && level_with other)
+      (Hashtbl.find_all beside (key (a, b)))
+
+let middle corners =
+  let count = float_of_int (Array.length corners) in
+  let sum of_ = Array.fold_left (fun sum p -> sum +. of_ p) 0. corners in
+  {
+    Place.x = sum (fun (p : Place.t) -> p.x) /. count;
+    y = sum (fun (p : Place.t) -> p.y) /. count;
+    z = 0.;
+  }
+
+let built over n (sector : Sectors.sector) ~points =
+  let place corner =
+    let x, y = points.(corner) in
+    on sector.slope ~x ~y
+  in
+  let corners = Array.map place sector.corners in
+  let gate (a, b) =
+    Option.map
+      (fun into ->
+        let one = place a and other = place b in
+        if side (middle corners) one other >= 0. then
+          { into; right = one; left = other }
+        else { into; right = other; left = one })
+      (over n (a, b))
+  in
+  { corners; slope = sector.slope; gates = List.filter_map gate (sides sector) }
+
+(* The sectors round a corner, from one wall to the next, as a fan: a way bends
+   there only if it is open more than half round. Its place is then a little
+   way out, down the fan's middle. Both walls come to the same fan, so only the
+   one that it opens to the left of counts. *)
+let bend_round over ({ points; sectors } : Sectors.t) n corner ~wall =
+  let flat n =
+    let x, y = points.(n) in
+    { Place.x; y; z = 0. }
+  in
+  let tip = flat corner in
+  let towards end_ =
+    let at = flat end_ in
+    Float.atan2 (at.y -. tip.y) (at.x -. tip.x)
+  in
+  (* A sector has two sides at a corner: the end of the one that is not known. *)
+  let other_end n known =
+    List.find_map
+      (fun (a, b) ->
+        if a = corner && b <> known then Some b
+        else if b = corner && a <> known then Some a
+        else None)
+      (sides sectors.(n))
+  in
+  let rec fan n known ~open_ ~within ~left =
+    match other_end n known with
+    | None -> (open_, within)
+    | Some next_end -> (
+        let turn = Float.abs (towards next_end -. towards known) in
+        let turn = Float.min turn ((2. *. Float.pi) -. turn) in
+        let open_ = open_ +. turn and within = n :: within in
+        match over n (corner, next_end) with
+        | Some next when left > 0 ->
+            fan next next_end ~open_ ~within ~left:(left - 1)
+        | Some _ | None -> (open_, within))
+  in
+  let leftward =
+    match other_end n wall with
+    | Some next_end -> side tip (flat wall) (flat next_end) > 0.
+    | None -> false
+  in
+  if not leftward then None
+  else
+    let open_, within =
+      fan n wall ~open_:0. ~within:[] ~left:(Array.length sectors)
+    in
+    let middle = towards wall +. (open_ /. 2.) in
+    (* Nearer, where there is not that much room. *)
+    let rec out far =
+      if far < clearance /. 100. then None
+      else
+        let x = tip.x +. (far *. cos middle) in
+        let y = tip.y +. (far *. sin middle) in
+        let there n =
+          let sector = sectors.(n) in
+          holds (Array.map flat sector.corners) { Place.x; y; z = 0. }
+        in
+        match List.find_opt there within with
+        | Some n -> Some (on sectors.(n).slope ~x ~y, n)
+        | None -> out (far /. 2.)
+    in
+    if open_ > Float.pi +. 0.001 then out clearance else None
+
+let seen_from sectors places ~from at =
+  List.filter_map
+    (fun (n, place) ->
+      Option.map
+        (fun _ -> (n, between at place))
+        (straight sectors ~from at place))
+    places
+
+let of_sectors (ground : Sectors.t) =
+  let over = neighbours ground in
+  let sectors =
+    Array.mapi
+      (fun n sector ->
+        if can_stand sector then
+          Some (built over n sector ~points:ground.points)
+        else None)
+      ground.sectors
+  in
+  let round n sector =
+    if can_stand sector then
+      List.concat_map
+        (fun (a, b) ->
+          match over n (a, b) with
+          | Some _ -> []
+          | None ->
+              List.filter_map Fun.id
+                [
+                  bend_round over ground n a ~wall:b;
+                  bend_round over ground n b ~wall:a;
+                ])
+        (sides sector)
+    else []
+  in
+  let corners = List.concat (Array.to_list (Array.mapi round ground.sectors)) in
+  let places = List.mapi (fun n (at, _) -> (n, at)) corners in
+  let bend n (at, within) =
+    let others = List.filter (fun (other, _) -> other <> n) places in
+    { at; within; seen = lazy (seen_from sectors others ~from:within at) }
+  in
+  { sectors; bends = Array.of_list (List.mapi bend corners) }
+
+let standing t =
+  List.filter_map Fun.id
+    (List.mapi
+       (fun n sector -> Option.map (fun sector -> (n, sector)) sector)
+       (Array.to_list t.sectors))
+
+let shown_at t ~x ~y =
+  let sine, cosine =
+    let down = 40. *. Float.pi /. 180. in
+    (sin down, cos down)
+  in
+  let x = float_of_int x and y = float_of_int y in
+  let shown (_, sector) =
+    let a, b, c = sector.slope in
+    (* The one place of its slope that is drawn there. *)
+    let steep = sine -. (b *. cosine) in
+    if Float.abs steep < 0.001 then None
+    else
+      let y = (y +. (cosine *. ((a *. x) +. c))) /. steep in
+      let place = on sector.slope ~x ~y in
+      if holds sector.corners place then Some place else None
+  in
+  List.sort
+    (fun (a : Place.t) (b : Place.t) -> Float.compare b.z a.z)
+    (List.filter_map shown (standing t))
+
+let sector_of t place =
+  Option.map fst
+    (List.find_opt (fun (_, sector) -> is_at sector place) (standing t))
+
+module Next = Set.Make (struct
+  type t = float * int
+
+  let compare (a, m) (b, n) =
+    match Float.compare a b with 0 -> Int.compare m n | order -> order
+end)
+
+(* The bends between two places, by A*: the one that is nearest, counting what
+   is gone and what is left in a straight line, is looked on from next. *)
+let bends t ~from ~within goal =
+  let count = Array.length t.bends in
+  let gone = Array.make count Float.infinity in
+  let before = Array.make count None in
+  let best = ref Float.infinity and last = ref None in
+  let reach next ~by so_far (n, far) =
+    let whole = so_far +. far in
+    if whole < gone.(n) then begin
+      gone.(n) <- whole;
+      before.(n) <- by;
+      Next.add (whole +. between t.bends.(n).at goal, n) next
+    end
+    else next
+  in
+  let rec look next =
+    match Next.min_elt_opt next with
+    | None -> ()
+    | Some (least, _) when least >= !best -> ()
+    | Some ((least, n) as nearest) ->
+        let next = Next.remove nearest next in
+        let bend = t.bends.(n) in
+        let left = between bend.at goal in
+        (* A shorter way to it was found since. *)
+        if least > gone.(n) +. left then look next
+        else begin
+          if
+            gone.(n) +. left < !best
+            && Option.is_some
+                 (straight t.sectors ~from:bend.within bend.at goal)
+          then begin
+            best := gone.(n) +. left;
+            last := Some n
+          end;
+          look
+            (List.fold_left
+               (fun next seen -> reach next ~by:(Some n) gone.(n) seen)
+               next (Lazy.force bend.seen))
+        end
+  in
+  let all = List.mapi (fun n bend -> (n, bend.at)) (Array.to_list t.bends) in
+  look
+    (List.fold_left
+       (fun next seen -> reach next ~by:None 0. seen)
+       Next.empty
+       (seen_from t.sectors all ~from:within from));
+  let rec back n way =
+    let way = t.bends.(n) :: way in
+    match before.(n) with Some n -> back n way | None -> way
+  in
+  Option.map (fun n -> back n []) !last
+
+let way t ~from goal =
+  match (sector_of t from, sector_of t goal) with
+  | None, _ | _, None -> None
+  | Some within, Some _ ->
+      let through =
+        match straight t.sectors ~from:within from goal with
+        | Some crossed -> Some (crossed @ [ goal ])
+        | None ->
+            let rec legs ~from ~within = function
+              | [] -> straight t.sectors ~from:within from goal
+              | bend :: rest ->
+                  Option.bind (straight t.sectors ~from:within from bend.at)
+                    (fun crossed ->
+                      Option.map
+                        (fun later -> crossed @ (bend.at :: later))
+                        (legs ~from:bend.at ~within:bend.within rest))
+            in
+            Option.bind (bends t ~from ~within goal) (fun bends ->
+                Option.map
+                  (fun way -> way @ [ goal ])
+                  (legs ~from ~within bends))
+      in
+      (* Two places all but one another would turn who goes there about. *)
+      Option.map
+        (fun way ->
+          List.fold_right
+            (fun place way ->
+              match way with
+              | next :: _ when between place next < 0.5 -> way
+              | _ :: _ | [] -> place :: way)
+            way [])
+        through

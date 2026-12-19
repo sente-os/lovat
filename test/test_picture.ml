@@ -51,7 +51,7 @@ let test_scene () =
       | Ok scene ->
           let shown at =
             let canvas = Canvas.create ~width:2 ~height:1 in
-            Picture.Scene.draw scene canvas ~x:1 ~y:0
+            Picture.Scene.draw scene canvas ~x:1 ~y:0 ~rings:[]
               [
                 {
                   at;

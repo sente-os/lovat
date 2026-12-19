@@ -82,8 +82,29 @@ let draw_figure t canvas ~x ~y figure =
     done
   done
 
-let draw t canvas ~x ~y figures =
+(* RGB565, all of its green. *)
+let ring_colour = 0x07e0
+
+(* Round on the ground, so as flat on the picture as the ground is. *)
+let draw_ring canvas ~x ~y place =
+  let foot_x, foot_y = Place.on_map place in
+  let steps = 96 in
+  for step = 0 to steps - 1 do
+    let turn = 2. *. Float.pi *. float_of_int step /. float_of_int steps in
+    let dot radius =
+      Canvas.set canvas
+        ~x:(foot_x - x + Float.to_int (Float.round (radius *. cos turn)))
+        ~y:
+          (foot_y - y + Float.to_int (Float.round (radius *. 0.643 *. sin turn)))
+        ring_colour
+    in
+    dot 13.;
+    dot 14.
+  done
+
+let draw t canvas ~x ~y ~rings figures =
   Canvas.copy_part ~from:t.map ~x ~y canvas;
+  List.iter (draw_ring canvas ~x ~y) rings;
   let in_view figure =
     let foot_x, foot_y = Place.on_map figure.at in
     let left = foot_x + figure.dx - x and top = foot_y + figure.dy - y in

@@ -1,0 +1,92 @@
+type surface = Bare | Shallow | Snow | Deep
+
+type sector = {
+  corners : int array;
+  slope : float * float * float;
+  surface : surface;
+  walkable : bool;
+}
+
+type t = { points : (float * float) array; sectors : sector array }
+type error = Ends_early | Not_a_number of string | Bad_sector of int
+
+let error_to_string = function
+  | Ends_early -> "the mission's ground ends too early"
+  | Not_a_number word -> "the mission's ground has no number at " ^ word
+  | Bad_sector n ->
+      Printf.sprintf "sector %d of the mission's ground is not understood" n
+
+let ( let* ) = Result.bind
+
+(* Each reader takes the words left, and gives what it read and the rest. *)
+let word read = function
+  | [] -> Error Ends_early
+  | word :: rest -> (
+      match read word with
+      | Some value -> Ok (value, rest)
+      | None -> Error (Not_a_number word))
+
+let whole = word int_of_string_opt
+let real = word float_of_string_opt
+
+let many count read words =
+  let rec more n read_already words =
+    if n >= count then Ok (List.rev read_already, words)
+    else
+      let* value, words = read n words in
+      more (n + 1) (value :: read_already) words
+  in
+  more 0 [] words
+
+let point _ words =
+  let* x, words = real words in
+  let* y, words = real words in
+  Ok ((x, y), words)
+
+let surface = function
+  | 0 -> Some Bare
+  | 1 -> Some Shallow
+  | 2 -> Some Snow
+  | 3 -> Some Deep
+  | _ -> None
+
+(* Every guard's route in the original keeps to the sectors with this flag. The
+   others are not known. *)
+let walkable flags = flags land 128 <> 0
+
+(* The two numbers before the flags are not known: heights, it seems. *)
+let sector ~points n words =
+  let* count, words = whole words in
+  let* a, words = real words in
+  let* b, words = real words in
+  let* c, words = real words in
+  let* kind, words = whole words in
+  let* _, words = real words in
+  let* _, words = real words in
+  let* flags, words = whole words in
+  let* corners, words = many count (fun _ -> whole) words in
+  let known corner = corner >= 0 && corner < points in
+  match surface kind with
+  | Some surface when count >= 3 && List.for_all known corners ->
+      Ok
+        ( {
+            corners = Array.of_list corners;
+            slope = (a, b, c);
+            surface;
+            walkable = walkable flags;
+          },
+          words )
+  | Some _ | None -> Error (Bad_sector n)
+
+let of_string s =
+  let words =
+    List.filter
+      (fun word -> not (String.equal word ""))
+      (String.split_on_char ' '
+         (String.map (function '\n' | '\r' | '\t' -> ' ' | c -> c) s))
+  in
+  let* count, words = whole words in
+  let* points, words = many count point words in
+  let* count, words = whole words in
+  let* sectors, _ = many count (sector ~points:(List.length points)) words in
+  Ok { points = Array.of_list points; sectors = Array.of_list sectors }

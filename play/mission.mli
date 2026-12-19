@@ -1,9 +1,13 @@
 (** A mission's script, [MAPA0000.MIS]: who and what is in it, where, and the
     ways they walk. *)
 
+type gait = Walking | Running | Crawling
+
 type one = {
   animation : string;  (** as [ALEMAN2] *)
   ours : bool;  (** a commando, whom the player leads *)
+  gait : gait;
+      (** how one moves; [Crawling], one lies on the ground when still *)
   walk : Walk.t;
 }
 

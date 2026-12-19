@@ -25,6 +25,9 @@ val along :
 val after : float -> t -> t
 (** [after ticks t] is [t] that much later. *)
 
+val at_speed : float -> t -> t
+(** The same way at another speed, above 0. *)
+
 val at : t -> Formats.Place.t
 
 val angle : t -> float

@@ -16,6 +16,11 @@ val open_ : title:string -> width:int -> height:int -> (t, error) result
 
 val close : t -> unit
 
+type click = {
+  at : int * int;  (** in what is shown *)
+  double : bool;  (** the second of two *)
+}
+
 type input = {
   quit : bool;  (** the window was closed, or Escape pressed *)
   left : bool;  (** held down now, as each is, and the arrow keys alike *)
@@ -24,6 +29,9 @@ type input = {
   down : bool;
   mouse : (int * int) option;
       (** where in what is shown, while the mouse is over the window *)
+  click : click option;  (** the left button's last *)
+  marking : bool;  (** the right button is held down *)
+  typed : string;  (** letters and digits, in small letters, each once *)
 }
 
 val input : t -> input

@@ -78,24 +78,42 @@ value commandos_window_close(value window) {
 
 value commandos_window_input(value window) {
   CAMLparam1(window);
-  CAMLlocal1(input);
+  CAMLlocal2(input, text);
   struct window *w = Window_val(window);
   SDL_Event event;
-  int quit = 0, x, y, wide, high;
+  int quit = 0, x, y, wide, high, clicks = 0, click_x = 0, click_y = 0;
+  char typed[32];
+  size_t letters = 0;
+  Uint32 buttons;
   float shown_x = 0, shown_y = 0;
   const Uint8 *keys;
 
-  while (SDL_PollEvent(&event))
-    if (event.type == SDL_QUIT ||
-        (event.type == SDL_KEYDOWN &&
-         event.key.keysym.scancode == SDL_SCANCODE_ESCAPE))
+  while (SDL_PollEvent(&event)) {
+    if (event.type == SDL_QUIT) {
       quit = 1;
+    } else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
+      const SDL_Keycode key = event.key.keysym.sym;
+      if (key == SDLK_ESCAPE) quit = 1;
+      if (((key >= SDLK_a && key <= SDLK_z) ||
+           (key >= SDLK_0 && key <= SDLK_9)) &&
+          letters < sizeof typed - 1)
+        typed[letters++] = (char)key;
+    } else if (event.type == SDL_MOUSEBUTTONDOWN &&
+               event.button.button == SDL_BUTTON_LEFT) {
+      /* Where in the picture: SDL2 has scaled it already. */
+      clicks = event.button.clicks;
+      click_x = event.button.x;
+      click_y = event.button.y;
+    }
+  }
+  typed[letters] = '\0';
   keys = SDL_GetKeyboardState(NULL);
-  SDL_GetMouseState(&x, &y);
+  buttons = SDL_GetMouseState(&x, &y);
   SDL_RenderWindowToLogical(w->renderer, x, y, &shown_x, &shown_y);
   SDL_RenderGetLogicalSize(w->renderer, &wide, &high);
 
-  input = caml_alloc_tuple(8);
+  text = caml_copy_string(typed);
+  input = caml_alloc_tuple(13);
   Store_field(input, 0, Val_bool(quit));
   Store_field(input, 1, Val_bool(keys[SDL_SCANCODE_LEFT]));
   Store_field(input, 2, Val_bool(keys[SDL_SCANCODE_RIGHT]));
@@ -106,6 +124,11 @@ value commandos_window_input(value window) {
                        shown_y >= 0 && shown_x < wide && shown_y < high));
   Store_field(input, 6, Val_int((int)shown_x));
   Store_field(input, 7, Val_int((int)shown_y));
+  Store_field(input, 8, Val_int(clicks));
+  Store_field(input, 9, Val_int(click_x));
+  Store_field(input, 10, Val_int(click_y));
+  Store_field(input, 11, Val_bool((buttons & SDL_BUTTON_RMASK) != 0));
+  Store_field(input, 12, text);
   CAMLreturn(input);
 }
 

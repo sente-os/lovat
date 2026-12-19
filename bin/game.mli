@@ -13,5 +13,21 @@ val start : t -> int * int
 val after : float -> t -> t
 (** [after seconds t] is the mission that much later. *)
 
+val lead : t -> int -> t
+(** [lead t n] is [t] with the player leading commando [n] alone, as the script
+    counts them from 1; [lead t 0], with nobody led. *)
+
+val lead_within : t -> left:int -> top:int -> right:int -> bottom:int -> t
+(** Those who stand in that part of the map's picture. *)
+
+val click : t -> x:int -> y:int -> double:bool -> t
+(** On the map's picture: on a commando, he is led, or no longer if he was; on
+    the ground, those who are led walk there, and run if it is [double]. *)
+
+val lie_down : t -> t
+(** Those who are led, as {!stand_up}. *)
+
+val stand_up : t -> t
+
 val draw : t -> Picture.Canvas.t -> x:int -> y:int -> unit
-(** As {!Picture.Scene.draw}. *)
+(** As {!Picture.Scene.draw}, with a ring round whoever is led. *)

@@ -19,7 +19,7 @@ lint` runs wherever litany does.
 ```
 formats/  the original's files: its archive, pictures, maps, animations, scripts
 picture/  a map drawn from its tiles, and who is on it, behind what hides them
-play/     a mission: who is in it, and the ways they walk
+play/     a mission: who is in it, the ways they walk, and where one can
 window/   SDL2, in C: a window that shows part of a picture, and its input
 bin/      the program
 test/     tests, on files they make themselves

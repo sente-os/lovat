@@ -16,7 +16,14 @@ type raw_input = {
   raw_inside : bool;
   raw_x : int;
   raw_y : int;
+  raw_clicks : int;
+  raw_click_x : int;
+  raw_click_y : int;
+  raw_marking : bool;
+  raw_typed : string;
 }
+
+type click = { at : int * int; double : bool }
 
 type input = {
   quit : bool;
@@ -25,6 +32,9 @@ type input = {
   up : bool;
   down : bool;
   mouse : (int * int) option;
+  click : click option;
+  marking : bool;
+  typed : string;
 }
 
 external raw_open : string -> int -> int -> (handle, string) result
@@ -56,6 +66,16 @@ let input t =
     up = raw.raw_up;
     down = raw.raw_down;
     mouse = (if raw.raw_inside then Some (raw.raw_x, raw.raw_y) else None);
+    click =
+      (if raw.raw_clicks > 0 then
+         Some
+           {
+             at = (raw.raw_click_x, raw.raw_click_y);
+             double = raw.raw_clicks > 1;
+           }
+       else None);
+    marking = raw.raw_marking;
+    typed = raw.raw_typed;
   }
 
 let show t pixels ~picture_width ~x ~y =

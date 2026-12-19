@@ -24,6 +24,9 @@ let angle t = t.angle
 let walked t = t.walked
 let standing at ~angle = { at; angle; walked = 0.; route = None }
 
+let at_speed speed t =
+  { t with route = Option.map (fun route -> { route with speed }) t.route }
+
 let moving t =
   match t.route with None -> false | Some route -> route.waiting <= 0.
 

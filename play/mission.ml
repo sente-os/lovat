@@ -1,7 +1,8 @@
 module Place = Formats.Place
 module Script = Formats.Script
 
-type one = { animation : string; ours : bool; walk : Walk.t }
+type gait = Walking | Running | Crawling
+type one = { animation : string; ours : bool; gait : gait; walk : Walk.t }
 
 type error =
   | Bad_script of { file : string; error : Script.error }
@@ -69,7 +70,7 @@ let thing items ~at =
         | Some name -> String.equal (String.uppercase_ascii name) "BICHOALIADO"
         | None -> false
       in
-      { animation; ours; walk })
+      { animation; ours; gait = Walking; walk })
     (Option.bind (Script.list items "GRAPH") (fun graph ->
          Script.word graph "ANIM"))
 
@@ -169,6 +170,7 @@ let patrol items =
               {
                 animation;
                 ours = false;
+                gait = Walking;
                 walk =
                   walk route ~from
                     ~angle:

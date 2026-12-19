@@ -141,6 +141,214 @@ let test_bad_mission () =
   | Error (Bad_script _ | No_macro _) | Ok _ ->
       Alcotest.fail "an empty mission was taken"
 
+(* Squares 100 wide, four across and three down, each of the height, surface and
+   flags given for its place, from the top left. *)
+let ground squares =
+  let point n = Printf.sprintf "%d %d" (n mod 5 * 100) (n / 5 * 100) in
+  let square n (slope, surface, flags) =
+    let corner = (n / 4 * 5) + (n mod 4) in
+    Printf.sprintf "4 %s %d 0 0 %d\n%d\n%d\n%d\n%d\n" slope surface flags corner
+      (corner + 1) (corner + 6) (corner + 5)
+  in
+  let text =
+    String.concat "\n"
+      (("20" :: List.init 20 point)
+      @ (string_of_int (List.length squares) :: List.mapi square squares)
+      @ [ "0"; "1"; "1 ZONE"; "0 3" ])
+  in
+  match Formats.Sectors.of_string text with
+  | Ok sectors -> Play.Ground.of_sectors sectors
+  | Error error -> Alcotest.fail (Formats.Sectors.error_to_string error)
+
+let field = ("0 0 0", 0, 384)
+let rock = ("0 0 0", 0, 260)
+let roof = ("0 0 90", 0, 384)
+let deep = ("0 0 0", 3, 384)
+
+let length ~from way =
+  fst
+    (List.fold_left
+       (fun (sum, (a : Formats.Place.t)) (b : Formats.Place.t) ->
+         (sum +. Float.hypot (b.x -. a.x) (b.y -. a.y), b))
+       (0., from) way)
+
+let found = function Some way -> way | None -> Alcotest.fail "there is no way"
+
+let test_straight () =
+  let ground = ground (List.init 12 (fun _ -> field)) in
+  let from = place 10. 10. in
+  let way = found (Play.Ground.way ground ~from (place 390. 280.)) in
+  Alcotest.(check (float 0.01))
+    "no longer than a straight line" (Float.hypot 380. 270.) (length ~from way)
+
+(* The middle of the map but for its last row cannot be walked through. *)
+let test_round_it obstacle () =
+  let o = obstacle in
+  let ground =
+    ground
+      [
+        field; o; o; field;
+        field; o; o; field;
+        field; field; field; field;
+      ] [@ocamlformat "disable"]
+  in
+  let from = place 50. 50. in
+  let way = found (Play.Ground.way ground ~from (place 350. 50.)) in
+  let least = (2. *. Float.hypot 50. 150.) +. 200. in
+  let length = length ~from way in
+  Alcotest.(check bool)
+    "round its corners, and close to them" true
+    (length >= least && length < least +. 15.);
+  List.iter
+    (fun (at : Formats.Place.t) ->
+      if at.x > 100.5 && at.x < 299.5 && at.y < 199.5 then
+        Alcotest.fail "the way goes through it")
+    way
+
+(* A wall's corner cut off by half a unit, as the original's often are. *)
+let test_cut_corner () =
+  let text =
+    "10 0 0 300 0 300 100 200 100 199.5 100 100 100 0 100 200 100.5 300 300 \
+     200 300 3 7 0 0 0 0 0 0 384 0 1 2 3 4 5 6 3 0 0 0 0 0 0 384 3 7 4 5 0 0 0 \
+     0 0 0 384 3 2 8 9 7"
+  in
+  match Formats.Sectors.of_string text with
+  | Error error -> Alcotest.fail (Formats.Sectors.error_to_string error)
+  | Ok sectors ->
+      let ground = Play.Ground.of_sectors sectors in
+      let from = place 10. 50. in
+      let way = found (Play.Ground.way ground ~from (place 250. 290.)) in
+      let least = 2. *. Float.hypot 190. 50. in
+      Alcotest.(check bool)
+        "close round it" true
+        (Float.abs (length ~from way -. least) < 10.)
+
+let test_no_way () =
+  let ground =
+    ground
+      [
+        field; rock; field; field;
+        field; rock; field; field;
+        field; roof; field; field;
+      ] [@ocamlformat "disable"]
+  in
+  let way = Play.Ground.way ground ~from:(place 50. 50.) in
+  Alcotest.(check bool)
+    "over a wall" true
+    (Option.is_none (way (place 350. 50.)));
+  Alcotest.(check bool)
+    "onto a rock" true
+    (Option.is_none (way (place 150. 50.)));
+  Alcotest.(check bool)
+    "off the map" true
+    (Option.is_none (way (place 900. 50.)))
+
+(* Up a slope from 0 to 90, and onto the roof beside it. *)
+let test_slope () =
+  let ground =
+    ground
+      [
+        field; ("0.9 0 -90", 0, 384); roof; roof;
+        rock; rock; rock; rock;
+        rock; rock; rock; rock;
+      ] [@ocamlformat "disable"]
+  in
+  let way =
+    found
+      (Play.Ground.way ground ~from:(place 50. 50.)
+         { (place 350. 50.) with z = 90. })
+  in
+  Alcotest.(check (list (pair (float 0.01) (float 0.01))))
+    "level, then up, then level"
+    [ (100., 0.); (200., 90.); (300., 90.); (350., 90.) ]
+    (List.map (fun (at : Formats.Place.t) -> (at.x, at.z)) way)
+
+let test_shown () =
+  let ground = ground [ field; rock; roof; deep; field; field; field; field ] in
+  let shown (at : Formats.Place.t) =
+    let x, y = Formats.Place.on_map at in
+    List.map
+      (fun (at : Formats.Place.t) -> Float.round at.z)
+      (Play.Ground.shown_at ground ~x ~y)
+  in
+  let heights = Alcotest.(list (float 0.)) in
+  Alcotest.check heights "the ground" [ 0. ] (shown (place 50. 50.));
+  Alcotest.check heights "a rock" [] (shown (place 150. 50.));
+  Alcotest.check heights "deep water" [] (shown (place 350. 50.));
+  (* 90 up is drawn 107 of the ground further away. *)
+  Alcotest.check heights "a roof" [ 90. ]
+    (shown { (place 250. 50.) with z = 90. });
+  let ground = Play.Ground.way ground ~from:(place 50. 50.) in
+  Alcotest.(check bool)
+    "which is no way up" true
+    (Option.is_none (ground { (place 250. 50.) with z = 90. }))
+
+let commando at =
+  {
+    Play.Mission.animation = "HERO";
+    ours = true;
+    gait = Walking;
+    walk = Walk.standing at ~angle:0.;
+  }
+
+let test_orders () =
+  let ground = ground (List.init 12 (fun _ -> field)) in
+  let far = place 350. 50. in
+  let sent ~run one = Play.Order.go ground ~run [ far ] one in
+  let gone (one : Play.Mission.one) =
+    (Walk.at (Walk.after 10. one.walk)).x -. (Walk.at one.walk).x
+  in
+  let here = commando (place 50. 50.) in
+  let walking = gone (sent ~run:false here) in
+  let running = gone (sent ~run:true here) in
+  let lying = Play.Order.lie_down here in
+  let crawling = gone (sent ~run:true lying) in
+  Alcotest.(check bool) "one goes" true (walking > 0.);
+  Alcotest.(check bool) "faster running" true (running > walking);
+  Alcotest.(check bool) "slower lying down" true (crawling < walking);
+  let up = Play.Order.stand_up (sent ~run:false lying) in
+  Alcotest.(check (float 0.001)) "and goes on, standing up" walking (gone up);
+  let nowhere = Play.Order.go ground ~run:false [ place 900. 0. ] here in
+  Alcotest.(check bool) "nowhere to go" false (Walk.moving nowhere.walk)
+
+let test_together () =
+  let ground = ground (List.init 12 (fun _ -> field)) in
+  let sent =
+    Play.Order.go_together ground ~run:false
+      [ place 300. 150. ]
+      (List.init 3 (fun n -> commando (place (50. +. float_of_int n) 50.)))
+  in
+  let there =
+    List.map
+      (fun (one : Play.Mission.one) -> Walk.at (Walk.after 1000. one.walk))
+      sent
+  in
+  let apart (a : Formats.Place.t) (b : Formats.Place.t) =
+    Float.hypot (b.x -. a.x) (b.y -. a.y)
+  in
+  List.iteri
+    (fun n a ->
+      Alcotest.(check bool) "near" true (apart a (place 300. 150.) < 30.);
+      List.iteri
+        (fun m b ->
+          if m < n then
+            Alcotest.(check bool) "each on his own" true (apart a b > 20.))
+        there)
+    there
+
+let test_bad_ground () =
+  let refused text =
+    Alcotest.(check bool)
+      text true
+      (Result.is_error (Formats.Sectors.of_string text))
+  in
+  refused "";
+  refused "2 0 0 1";
+  refused "1 0 zero 0";
+  refused "3 0 0 1 0 1 1 1 3 0 0 0 0 0 0 384 0 1 3";
+  refused "3 0 0 1 0 1 1 1 3 0 0 0 9 0 0 384 0 1 2";
+  refused "3 0 0 1 0 1 1 1 2 0 0 0 0 0 0 384 0 1"
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "play"
@@ -153,6 +361,22 @@ let () =
           case "waits" test_waits;
           case "to the end" test_stays;
           case "nowhere to go" test_nowhere;
+        ] );
+      ( "ground",
+        [
+          case "straight on" test_straight;
+          case "round a rock" (test_round_it rock);
+          case "round a wall" (test_round_it roof);
+          case "round deep water" (test_round_it deep);
+          case "round a cut corner" test_cut_corner;
+          case "no way" test_no_way;
+          case "up a slope" test_slope;
+          case "under the pointer" test_shown;
+          case "damaged" test_bad_ground;
+        ] );
+      ( "orders",
+        [
+          case "walk, run and crawl" test_orders; case "together" test_together;
         ] );
       ( "missions",
         [ case "who is where" test_mission; case "damaged" test_bad_mission ] );

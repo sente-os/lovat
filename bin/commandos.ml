@@ -9,6 +9,31 @@ let edge = 12
 let scroll_speed = 700.
 let within ~low ~high n = Float.max low (Float.min high n)
 
+let typed game key =
+  match key with
+  | 'c' -> Game.lie_down game
+  | 's' -> Game.stand_up game
+  | '0' .. '9' -> Game.lead game (Char.code key - Char.code '0')
+  | _ -> game
+
+(* RGB565, all of its red. *)
+let mark_colour = 0xf800
+
+let draw_mark canvas ~left ~top ~right ~bottom =
+  for x = left to right do
+    Canvas.set canvas ~x ~y:top mark_colour;
+    Canvas.set canvas ~x ~y:bottom mark_colour
+  done;
+  for y = top to bottom do
+    Canvas.set canvas ~x:left ~y mark_colour;
+    Canvas.set canvas ~x:right ~y mark_colour
+  done
+
+(* Between two corners, whichever they are. *)
+let mark (x0, y0) (x1, y1) f =
+  f ~left:(Int.min x0 x1) ~top:(Int.min y0 y1) ~right:(Int.max x0 x1)
+    ~bottom:(Int.max y0 y1)
+
 (* Moves the view until the window is closed, or for [frames] frames, over the
    map and back, and says how fast they were. *)
 let view game ~frames =
@@ -20,7 +45,7 @@ let view game ~frames =
   let furthest_y = float_of_int (Game.height game - height) in
   let canvas = Canvas.create ~width ~height in
   let began = Window.seconds () in
-  let rec frame game ~x ~y ~count ~last ~slowest =
+  let rec frame game ~x ~y ~marked ~count ~last ~slowest =
     let now = Window.seconds () in
     let passed = now -. last in
     let slowest = if count < 10 then 0. else Float.max slowest passed in
@@ -59,13 +84,40 @@ let view game ~frames =
       let y = within ~low:0. ~high:furthest_y y in
       (* A window that was hidden or held for long is no time in the game. *)
       let game = Game.after (Float.min passed 0.1) game in
-      Game.draw game canvas ~x:(int_of_float x) ~y:(int_of_float y);
+      let left = int_of_float x and top = int_of_float y in
+      let game = String.fold_left typed game input.typed in
+      let game =
+        match input.click with
+        | Some { at = click_x, click_y; double } ->
+            Game.click game ~x:(left + click_x) ~y:(top + click_y) ~double
+        | None -> game
+      in
+      (* From where the right button went down to where the mouse is, on the
+         map, as the view may move meanwhile. *)
+      let here =
+        Option.map (fun (mx, my) -> (left + mx, top + my)) input.mouse
+      in
+      let game, marked =
+        match (marked, here) with
+        | Some (from, _), Some here when input.marking ->
+            (game, Some (from, here))
+        | None, Some here when input.marking -> (game, Some (here, here))
+        | Some _, None when input.marking -> (game, marked)
+        | Some (from, until), _ ->
+            (mark from until (Game.lead_within game), None)
+        | None, _ -> (game, None)
+      in
+      Game.draw game canvas ~x:left ~y:top;
+      Option.iter
+        (fun ((x0, y0), (x1, y1)) ->
+          mark (x0 - left, y0 - top) (x1 - left, y1 - top) (draw_mark canvas))
+        marked;
       let* () =
         sdl
           (Window.show window (Canvas.pixels canvas) ~picture_width:width ~x:0
              ~y:0)
       in
-      frame game ~x ~y ~count:(count + 1) ~last:now ~slowest
+      frame game ~x ~y ~marked ~count:(count + 1) ~last:now ~slowest
   in
   Fun.protect
     ~finally:(fun () -> Window.close window)
@@ -77,7 +129,7 @@ let view game ~frames =
       let y =
         within ~low:0. ~high:furthest_y (float_of_int (start_y - (height / 2)))
       in
-      frame game ~x ~y ~count:0 ~last:began ~slowest:0.)
+      frame game ~x ~y ~marked:None ~count:0 ~last:began ~slowest:0.)
 
 let save game path =
   let canvas =

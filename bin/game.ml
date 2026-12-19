@@ -3,12 +3,21 @@ module Archive = Formats.Archive
 module Canvas = Picture.Canvas
 module Mission = Play.Mission
 module Scene = Picture.Scene
+module Ground = Play.Ground
+module Led = Set.Make (Int)
 module Wad = Formats.Wad
 module Walk = Play.Walk
 module Looks = Map.Make (String)
 
 type look = { animation : Animation.t; pictures : Wad.t }
-type t = { scene : Scene.t; looks : look Looks.t; ones : Mission.one list }
+
+type t = {
+  scene : Scene.t;
+  looks : look Looks.t;
+  ground : Ground.t;
+  ones : Mission.one list;
+  led : Led.t;  (** the commandos the player leads, by their place in [ones] *)
+}
 
 let ( let* ) = Result.bind
 
@@ -64,6 +73,14 @@ let scene archive ~folder ~mission =
       Printf.sprintf "the map's picture %s is missing" name)
     (Scene.make volumes pictures)
 
+let ground archive ~mission =
+  let* sectors =
+    in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.SEC" mission)
+  in
+  Result.map Ground.of_sectors
+    (Result.map_error Formats.Sectors.error_to_string
+       (Formats.Sectors.of_string sectors))
+
 (* The demo's scripts are packed, in a way not yet known; its maps are shown
    with nobody on them. *)
 let packed script = String.starts_with ~prefix:"SAVB" script
@@ -104,6 +121,7 @@ let load ~folder ~mission =
     Result.map_error Archive.error_to_string (Archive.of_string bytes)
   in
   let* scene = scene archive ~folder ~mission in
+  let* ground = ground archive ~mission in
   let* ones = ones archive ~mission in
   let* looks =
     List.fold_left
@@ -115,7 +133,7 @@ let load ~folder ~mission =
           Ok (Looks.add one.animation look looks))
       (Ok Looks.empty) ones
   in
-  Ok { scene; looks; ones }
+  Ok { scene; looks; ground; ones; led = Led.empty }
 
 let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
@@ -144,8 +162,14 @@ let figure t (one : Mission.one) =
   let ( let* ) = Option.bind in
   let* { animation; pictures } = Looks.find_opt one.animation t.looks in
   let named name = Animation.find animation name in
+  let moves =
+    match one.gait with
+    | Walking -> "ANDAR"
+    | Running -> "CORRE"
+    | Crawling -> "ARRASTRARSE"
+  in
   let* sequence, frame =
-    match named "ANDAR" with
+    match named moves with
     | Some walking when Walk.moving one.walk && Animation.distance walking > 0.
       ->
         let part = Walk.walked one.walk /. Animation.distance walking in
@@ -153,7 +177,12 @@ let figure t (one : Mission.one) =
         Some (walking, Float.to_int (part *. frames))
     | Some _ | None ->
         let still =
-          match named "REPOSO" with
+          let rest =
+            match one.gait with
+            | Crawling -> moves
+            | Walking | Running -> "REPOSO"
+          in
+          match named rest with
           | Some rest -> Some rest
           | None -> Animation.first animation
         in
@@ -172,5 +201,82 @@ let figure t (one : Mission.one) =
       mirrored = picture.mirrored;
     }
 
+let numbered t = List.mapi (fun n one -> (n, one)) t.ones
+let ours t = List.filter (fun (_, (one : Mission.one)) -> one.ours) (numbered t)
+
+let lead t number =
+  let led =
+    match List.filteri (fun n _ -> n = number - 1) (ours t) with
+    | (n, _) :: _ -> Led.singleton n
+    | [] -> Led.empty
+  in
+  { t with led }
+
+(* The edges of the picture one is drawn with, on the map. *)
+let edges t one =
+  Option.map
+    (fun (figure : Scene.figure) ->
+      let foot_x, foot_y = Formats.Place.on_map figure.at in
+      let left = foot_x + figure.dx and top = foot_y + figure.dy in
+      ( left,
+        top,
+        left + Formats.Sprite.width figure.sprite,
+        top + Formats.Sprite.height figure.sprite ))
+    (figure t one)
+
+let lead_within t ~left ~top ~right ~bottom =
+  let within (_, one) =
+    match edges t one with
+    | Some (its_left, its_top, its_right, its_bottom) ->
+        its_left < right && left < its_right && its_top < bottom
+        && top < its_bottom
+    | None -> false
+  in
+  { t with led = Led.of_list (List.map fst (List.filter within (ours t))) }
+
+(* Each of those who are led, in their order, as [f] of them all gives them. *)
+let order f t =
+  let is_led (n, _) = Led.mem n t.led in
+  let told = f (List.map snd (List.filter is_led (numbered t))) in
+  let rec put ones told =
+    match (ones, told) with
+    | (n, _) :: ones, new_one :: told when Led.mem n t.led ->
+        new_one :: put ones told
+    | (_, one) :: ones, _ -> one :: put ones told
+    | [], _ -> []
+  in
+  { t with ones = put (numbered t) told }
+
+let click t ~x ~y ~double =
+  let under (_, one) =
+    match edges t one with
+    | Some (left, top, right, bottom) ->
+        left <= x && x < right && top <= y && y < bottom
+    | None -> false
+  in
+  let nearest_first (_, (a : Mission.one)) (_, (b : Mission.one)) =
+    Float.compare (Walk.at b.walk).y (Walk.at a.walk).y
+  in
+  match List.sort nearest_first (List.filter under (ours t)) with
+  (* The first click of a double one has chosen him already. *)
+  | (_ : int * Mission.one) :: _ when double -> t
+  | (n, _) :: _ ->
+      let led =
+        if Led.mem n t.led then Led.remove n t.led else Led.singleton n
+      in
+      { t with led }
+  | [] ->
+      let places = Ground.shown_at t.ground ~x ~y in
+      order (Play.Order.go_together t.ground ~run:double places) t
+
+let lie_down t = order (List.map Play.Order.lie_down) t
+let stand_up t = order (List.map Play.Order.stand_up) t
+
 let draw t canvas ~x ~y =
-  Scene.draw t.scene canvas ~x ~y (List.filter_map (figure t) t.ones)
+  let rings =
+    List.filter_map
+      (fun (n, (one : Mission.one)) ->
+        if Led.mem n t.led then Some (Walk.at one.walk) else None)
+      (numbered t)
+  in
+  Scene.draw t.scene canvas ~x ~y ~rings (List.filter_map (figure t) t.ones)
