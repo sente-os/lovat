@@ -9,10 +9,10 @@ let largest = (7680, 4320)
 
 (* Plays until the player leaves, or for [frames] frames, and says how fast they
    were. *)
-let play files ~folder ~mission ~frames =
+let play files ~folder ~full ~mission ~frames =
   let sdl result = Result.map_error Window.error_to_string result in
   let* window =
-    sdl (Window.open_ ~title:"Commandos" ~smallest ~largest first_size)
+    sdl (Window.open_ ~title:"Commandos" ~full ~smallest ~largest first_size)
   in
   let began = Window.seconds () in
   let rec frame front ~count ~last ~slowest =
@@ -61,8 +61,9 @@ let save game path =
   | exception Sys_error message -> Error message
 
 let usage =
-  "commandos <the game's folder> [--mission N [--after SECONDS] [--view N] \
-   [--picture FILE.ppm]] [--settings FOLDER] [--frames N]"
+  "commandos <the game's folder> [--windowed | --fullscreen] [--mission N \
+   [--after SECONDS] [--view N] [--picture FILE.ppm]] [--settings FOLDER] \
+   [--frames N]"
 
 let () =
   let folder = ref None in
@@ -71,6 +72,7 @@ let () =
   let picture = ref None in
   let frames = ref None in
   let view_of = ref None in
+  let full = ref false in
   let settings =
     ref
       (Play.Settings.folder
@@ -78,6 +80,8 @@ let () =
   in
   Arg.parse
     [
+      ("--windowed", Arg.Clear full, " play in a window, as it does unasked");
+      ("--fullscreen", Arg.Set full, " play on the whole screen");
       ( "--mission",
         Arg.Int (fun n -> mission := Some n),
         "N begin with the mission of that number, from 0" );
@@ -113,8 +117,9 @@ let () =
             save
               (Option.fold !view_of ~none:game ~some:(Game.view_of game))
               path
-        | None -> play files ~folder:!settings ~mission:!mission ~frames:!frames
-        )
+        | None ->
+            play files ~folder:!settings ~full:!full ~mission:!mission
+              ~frames:!frames)
   in
   match outcome with
   | Ok () -> ()

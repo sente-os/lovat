@@ -35,7 +35,7 @@ let ways key =
       ]
   | 5 ->
       [
-        row 2 ~top:0 ~bottom:6 @ row 3 ~top:6 ~bottom:12;
+        row 3 ~top:0 ~bottom:6 @ row 2 ~top:6 ~bottom:12;
         large_and_column 4;
         large_and_row 4;
       ]

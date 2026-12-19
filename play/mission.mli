@@ -265,6 +265,7 @@ type t = {
   sparks : string list;
       (** the parts of the map along which sparks run, while they have current
       *)
+  pale : bool;  (** its ground is, so what a guard sees is in orange *)
   falls : Formats.Volumes.swap list;
       (** what falls besides the houses of the map, and what it becomes *)
   knapsacks : (string * item list) list;

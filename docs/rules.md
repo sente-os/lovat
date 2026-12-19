@@ -520,10 +520,15 @@ a man of the player's lights up unasked. Shift-click on the ground leaves a red
 mark, and the view of the first guard whose eye passes over it lights up then;
 the right button on the eye ends both. Ours draws the mark as a cross, a guess.
 
+What a guard sees is green, 2, 188, 111 near him and 7, 103, 90 further off; on
+the pale ground of missions 4, 8, 9 and 15 it is orange, 210, 110, 2 and 107, 76,
+1. It stays so while he watches somebody.
+
 F2 to F7 divide the screen into several views, each key again into another
 arrangement of as many. One is active, with a red line round it: a click on
 another makes that one active and does no more. Each can follow somebody of its
-own. How many views each key gives and how they lie is a guess.
+own. How many views each key gives is a guess, and so is how they lie, but for
+five: a picture of the original has three over two.
 
 Two preferences change how it is played. With one the player's men stand still
 when a soldier tells them to halt, until they are told something else; without

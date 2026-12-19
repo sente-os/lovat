@@ -209,6 +209,7 @@ type t = {
   trips : trip list;
   strong : string list;
   sparks : string list;
+  pale : bool;
   falls : Formats.Volumes.swap list;
   knapsacks : (string * item list) list;
   notebook : notebook option;
@@ -233,6 +234,7 @@ let empty =
     trips = [];
     strong = [];
     sparks = [];
+    pale = false;
     falls = [];
     knapsacks = [];
     notebook = None;
@@ -1380,6 +1382,7 @@ let of_string ~macro text =
       sparks =
         Option.fold (Script.list mission "CHISPAS") ~none:[]
           ~some:(fun fields -> Fields.names fields "VOLMAPA");
+      pale = Fields.whole mission "TIPOTERRENO" ~usual:0 = 1;
       falls = List.filter_map swap (lists mission "AUTOEXPCASAS");
       knapsacks = List.filter_map knapsack (lists interface "SUBINTERFACES");
       notebook = Option.bind (Script.list mission "MAP") notebook;

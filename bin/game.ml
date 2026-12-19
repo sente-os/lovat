@@ -1243,20 +1243,19 @@ let pointer t ~x ~y =
 
 (* {1 What the guards see} *)
 
-(* RGB565: full and half green, full and half red. *)
-let view_colour ~watching ~near =
-  match (watching, near) with
-  | false, true -> 0x07e0
-  | false, false -> 0x03e0
-  | true, true -> 0xf800
-  | true, false -> 0x7800
+(* RGB565: green near and far, or orange where green would not show. *)
+let view_colour ~pale ~near =
+  match (pale, near) with
+  | false, true -> 0x05ed
+  | false, false -> 0x032b
+  | true, true -> 0xd360
+  | true, false -> 0x6a60
 
 let view t =
   let patches (one : Mission.one) watch =
-    let watching = Watch.watching watch in
     List.map
       (fun ({ outline; near } : Watch.patch) ->
-        { Scene.outline; colour = view_colour ~watching ~near })
+        { Scene.outline; colour = view_colour ~pale:t.mission.pale ~near })
       (Watch.view (World.ground t.world) watch ~at:(Walk.at one.walk)
          ~body:(Walk.angle one.walk))
   in
