@@ -76,6 +76,9 @@ type t = {
   notebook : notebook option;
   briefing : string option;
   tips : string option;
+  volumes : string option;
+  sectors : string option;
+  pictures : string option;
   start : (int * int) option;
 }
 
@@ -87,6 +90,9 @@ let empty =
     notebook = None;
     briefing = None;
     tips = None;
+    volumes = None;
+    sectors = None;
+    pictures = None;
     start = None;
   }
 
@@ -671,6 +677,10 @@ let of_string ~macro text =
       (Option.value (Script.list mission "INTENDENCIAINFO") ~default:[])
       "OBJETIVOS"
   in
+  let file kind =
+    Option.bind (Script.list mission "DATOSFICHEROSMISION") (fun fields ->
+        Script.word fields kind)
+  in
   Ok
     {
       ones = patrols @ things;
@@ -684,9 +694,10 @@ let of_string ~macro text =
       briefing =
         Option.bind (Script.list mission "BRIEFING") (fun fields ->
             Script.word fields "TEXTOS");
-      tips =
-        Option.bind (Script.list mission "DATOSFICHEROSMISION") (fun fields ->
-            Script.word fields "BOXTOOLTIP");
+      tips = file "BOXTOOLTIP";
+      volumes = file "VOLUMENES";
+      sectors = file "SECTORES";
+      pictures = file "WADMAP";
       start =
         Option.map
           (fun (x, y) -> (Float.to_int x, Float.to_int y))

@@ -104,6 +104,9 @@ type t = {
   notebook : notebook option;
   briefing : string option;  (** the file of its words, as [MB00.STR] *)
   tips : string option;  (** that of the named parts of its map *)
+  volumes : string option;  (** the file of its map, if it names one *)
+  sectors : string option;  (** that of its ground *)
+  pictures : string option;  (** that of its map's pictures, less [.WAD] *)
   start : (int * int) option;
       (** where on the map's picture the player looks first *)
 }

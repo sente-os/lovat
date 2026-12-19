@@ -70,15 +70,21 @@ let missing =
   Result.map_error (fun (`No_picture name) ->
       Printf.sprintf "the map's picture %s is missing" name)
 
-let scene archive ~folder ~mission =
+(* Some missions are played on the map of another. *)
+let scene archive ~folder ~number (mission : Mission.t) =
   let* volumes =
-    in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.VOL" mission)
+    in_archive archive
+      ("DATOS/MISIONES/"
+      ^ Option.value mission.volumes
+          ~default:(Printf.sprintf "MAPA%04d.VOL" number))
   in
   let* volumes =
     Result.map_error Volumes.error_to_string (Volumes.of_string volumes)
   in
   let pictures =
-    Printf.sprintf "DATOS/RECURSOS/BMPS/MAP/FASE%04d.WAD" mission
+    Printf.sprintf "DATOS/RECURSOS/BMPS/MAP/%s.WAD"
+      (Option.value mission.pictures
+         ~default:(Printf.sprintf "FASE%04d" number))
   in
   let* bytes =
     match Archive.find archive pictures with
@@ -89,9 +95,12 @@ let scene archive ~folder ~mission =
   let* tiles = wad bytes in
   missing (Scene.make volumes tiles)
 
-let ground archive ~mission =
+let ground archive ~number (mission : Mission.t) =
   let* sectors =
-    in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.SEC" mission)
+    in_archive archive
+      ("DATOS/MISIONES/"
+      ^ Option.value mission.sectors
+          ~default:(Printf.sprintf "MAPA%04d.SEC" number))
   in
   Result.map Ground.of_sectors
     (Result.map_error Formats.Sectors.error_to_string
@@ -140,9 +149,10 @@ let load ~folder ~mission =
   let* archive =
     Result.map_error Archive.error_to_string (Archive.of_string bytes)
   in
-  let* scene = scene archive ~folder ~mission in
-  let* ground = ground archive ~mission in
+  let number = mission in
   let* mission = people archive ~mission in
+  let* scene = scene archive ~folder ~number mission in
+  let* ground = ground archive ~number mission in
   let* desk = Desk.load mission ~file:(in_archive archive) in
   let names =
     List.map (fun (one : Mission.one) -> one.animation) mission.ones
