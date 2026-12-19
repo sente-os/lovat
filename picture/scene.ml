@@ -65,8 +65,7 @@ let change ?(sunk = ([], 0)) t swaps =
     Volumes.lower (Volumes.swap t.volumes swaps) names ~by
   in
   let where = changed t.volumes @ changed volumes in
-  Result.map (of_map volumes t.wad)
-    (Map.draw_changed t.map volumes t.wad ~where)
+  of_map volumes t.wad (Map.draw_changed t.map volumes t.wad ~where)
 
 let volumes (t : t) = t.volumes
 let map t = t.map

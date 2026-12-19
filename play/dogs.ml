@@ -54,7 +54,12 @@ let bark (t : State.t) n (body : State.body) =
 let goes (t : State.t) n at ~speed =
   State.change t n (fun body ->
       let gait = if speed > 2.5 then Mission.Running else Walking in
-      Errands.gone_to t body speed at ~gait)
+      let wades = Ground.afloat t.ground (State.place body) in
+      let speed = if wades then speed /. 2. else speed in
+      let body = Errands.gone_to t body speed at ~gait in
+      (* On the way to the same place it is the walk he had. *)
+      let walk = Walk.at_speed speed body.man.walk in
+      { body with man = { body.man with walk; gait } })
 
 let bitten (t : State.t) n whom (prey : State.body) =
   let t = Harm.hit t whom ~damage:bite Bite in

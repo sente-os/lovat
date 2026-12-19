@@ -1,5 +1,21 @@
 # Changes
 
+## 0.1.2 (2026-12-19)
+
+### Fixed
+
+- The window is named for the game, Commandos: Behind Enemy Lines, not for the
+  engine.
+- Mission 3: the truck comes for the men once the dam is blown.
+- Mission 5: the ship blows up hole by hole, whatever blast begins it, and not
+  all at once.
+- Mission 15: the second patrol that an alarm brings out goes on its round.
+- What is blown up in missions 2, 3, 7, 11 and 17 is shown so. A railway
+  sleeper changes its own piece of the line, and not all of it.
+- A shell bursts at the near side of what is in its way, and no longer harms
+  who is behind it.
+- A dog leaps at one who stands still, and is slower in water.
+
 ## 0.1.1 (2026-12-19)
 
 Two faults of the SDL it is built with, mended.

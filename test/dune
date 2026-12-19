@@ -11,7 +11,13 @@
   test_houses
   test_keep
   test_machines
-  test_pose)
+  test_pose
+  test_ends
+  test_general
+  test_dogs
+  test_rails
+  test_devices
+  test_guns)
  (modules
   test_formats
   test_picture
@@ -24,6 +30,12 @@
   test_machines
   test_pose
   test_films
+  test_ends
+  test_general
+  test_dogs
+  test_rails
+  test_devices
+  test_guns
   test_settings)
  (libraries made arena formats picture play alcotest))
 

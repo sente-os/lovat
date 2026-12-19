@@ -59,7 +59,8 @@ let burst (t : State.t) n (body : State.body)
       else t)
     t.bodies t
 
-(* A shell is there at once, or at the first thing that stands in its way. *)
+(* A shell is there at once, or at the first thing that stands in its way: not
+   what it is aimed at, though the ground rises there. *)
 let shell (t : State.t) n ~from at =
   let angle = State.facing from at and far = State.distance from at in
   let raised (place : Place.t) = { place with z = place.z +. 30. } in
@@ -71,11 +72,16 @@ let shell (t : State.t) n ~from at =
       z = from.z +. (((at : Place.t).z -. from.z) *. part n);
     }
   in
+  let gets_to place =
+    let goes =
+      if Ground.same_part t.ground at place then Ground.reached
+      else Ground.flies
+    in
+    goes t.ground ~from:(raised from) (raised place)
+  in
   let rec first n =
     if n >= steps then at
-    else if
-      Ground.reached t.ground ~from:(raised from) (raised (between (n + 1)))
-    then first (n + 1)
+    else if gets_to (between (n + 1)) then first (n + 1)
     else between n
   in
   Harm.blast t n (first 1) ~by:By_shell ~radius:60. ~damage:100

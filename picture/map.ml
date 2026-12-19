@@ -57,33 +57,39 @@ let furthest_first (a : Volumes.volume) (b : Volumes.volume) =
   | 0 -> Int.compare depth_a depth_b
   | order -> order
 
+(* A script asks for what its ruin shows by its name without the dash, which the
+   archive has with it. *)
+let find wad name =
+  match Formats.Wad.find wad name with
+  | Some sprite -> Some sprite
+  | None -> Formats.Wad.find wad ("-" ^ name)
+
+(* With the names of the pictures it lacks. *)
 let draw_within canvas (map : Volumes.t) wad ~within =
   let tiles =
     List.concat_map
-      (fun (volume : Volumes.volume) -> volume.tiles)
+      (fun (volume : Volumes.volume) ->
+        List.filter (fun (tile : Volumes.tile) -> not tile.hidden) volume.tiles)
       (List.stable_sort furthest_first map.volumes)
   in
-  let rec draw_all = function
-    | [] -> Ok canvas
-    | ({ hidden = true; _ } : Volumes.tile) :: rest -> draw_all rest
-    | (tile : Volumes.tile) :: rest -> (
-        match Formats.Wad.find wad tile.picture with
-        (* The game itself lacks some of those shown once something has gone, as
-           the shadows of mission 17's rockets. *)
-        | None when String.starts_with ~prefix:"-" tile.picture -> draw_all rest
-        | None -> Error (`No_picture tile.picture)
-        | Some sprite ->
-            draw_tile canvas sprite tile ~within;
-            draw_all rest)
-  in
-  draw_all tiles
+  List.filter_map
+    (fun (tile : Volumes.tile) ->
+      match find wad tile.picture with
+      | None -> Some tile.picture
+      | Some sprite ->
+          draw_tile canvas sprite tile ~within;
+          None)
+    tiles
 
 let draw (map : Volumes.t) wad =
-  draw_within
-    (Canvas.create ~width:map.width ~height:map.height)
-    map wad
-    ~within:{ left = 0; top = 0; right = map.width; bottom = map.height }
+  let canvas = Canvas.create ~width:map.width ~height:map.height in
+  let within = { left = 0; top = 0; right = map.width; bottom = map.height } in
+  match draw_within canvas map wad ~within with
+  | [] -> Ok canvas
+  | lacks :: _ -> Error (`No_picture lacks)
 
+(* The game itself lacks some of those shown once something has gone, as one of
+   mission 7's gun and the shadows of mission 17's rockets. *)
 let draw_changed canvas map wad ~where =
   let width = Canvas.width canvas and height = Canvas.height canvas in
   let copy = Canvas.create ~width ~height in
@@ -103,4 +109,5 @@ let draw_changed canvas map wad ~where =
       Canvas.set copy ~x ~y 0
     done
   done;
-  draw_within copy map wad ~within
+  let (_ : string list) = draw_within copy map wad ~within in
+  copy

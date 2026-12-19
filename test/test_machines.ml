@@ -6,12 +6,8 @@ module World = Play.World
 let place = Arena.place
 let one = Arena.one
 let near = Arena.near
-
-let found (t : State.t) n =
-  match State.find t n with
-  | Some body -> body
-  | None -> Alcotest.fail "nobody is there"
-
+let found = Arena.found
+let ticks = Arena.ticks
 let at t n = State.place (found t n)
 
 (* {1 Boats} *)
@@ -89,7 +85,6 @@ let sunk_by_one =
       harm = 0;
     }
 
-let rec ticks n f t = if n = 0 then t else ticks (n - 1) f (f t)
 let struck (body : State.body) = body.fuse || Option.is_some body.burns
 
 let test_torpedo () =

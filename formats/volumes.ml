@@ -179,7 +179,9 @@ let swap t swaps =
     | None, None -> Some { tile with hidden = false }
     | Some { x; y; mirrored }, Some (_, picture) when tile.x = x && tile.y = y
       ->
-        Option.map (fun picture -> { tile with picture; mirrored }) picture
+        Option.map
+          (fun picture -> { tile with picture; mirrored; hidden = false })
+          picture
     | Some _, (Some _ | None) -> Some tile
   in
   let change (volume : volume) =

@@ -5,6 +5,8 @@ let wad =
     [
       Made.runs ~name:"-a.rle" ~data:"\002\002\006" ~width:2 ~height:1
         ~palette:0;
+      Made.runs ~name:"-b.rle" ~data:"\002\002\005" ~width:2 ~height:1
+        ~palette:0;
       Made.runs ~name:"a.rle" ~data:"\002\002\004" ~width:2 ~height:1 ~palette:0;
       Made.runs ~name:"h.rle" ~data:"\xfe\002\002\004" ~width:2 ~height:1
         ~palette:0;
@@ -83,7 +85,7 @@ let test_ruin () =
       in
       match Picture.Scene.make map wad with
       | Error (`No_picture name) -> Alcotest.fail name
-      | Ok scene -> (
+      | Ok scene ->
           let swap =
             {
               Formats.Volumes.volume = "house";
@@ -91,13 +93,47 @@ let test_ruin () =
               only = None;
             }
           in
-          match Picture.Scene.change scene [ swap ] with
-          | Error (`No_picture name) -> Alcotest.fail name
-          | Ok ruin ->
-              Alcotest.(check (list int))
-                "the ruin alone" [ 0; 0; 2; 6; 0; 0; 0; 0 ] (shown ruin);
-              Alcotest.(check (list int))
-                "the house as it was" [ 2; 4; 0; 0; 0; 0; 0; 0 ] (shown scene)))
+          let ruin = Picture.Scene.change scene [ swap ] in
+          Alcotest.(check (list int))
+            "the ruin alone" [ 0; 0; 2; 6; 0; 0; 0; 0 ] (shown ruin);
+          Alcotest.(check (list int))
+            "the house as it was" [ 2; 4; 0; 0; 0; 0; 0; 0 ] (shown scene))
+  | Error _, _ | _, Error _ -> Alcotest.fail "the map was refused"
+
+(* Two hidden pictures of one name, side by side: what the archive calls -B, a
+   script asks for as B, and it is to show in one of the two places alone. And
+   another place, for which a script asks for what no archive has. *)
+let test_one_place () =
+  let tiles =
+    [
+      tile ~picture:"-b.rle" "0,0,2,1,0,0";
+      tile ~picture:"-b.rle" "2,0,2,1,0,0";
+      tile "0,1,2,1,0,0";
+    ]
+  in
+  match
+    (Formats.Volumes.of_string (Made.map tiles), Formats.Wad.of_string wad)
+  with
+  | Ok map, Ok wad -> (
+      match Picture.Scene.make map wad with
+      | Error (`No_picture name) -> Alcotest.fail name
+      | Ok scene ->
+          let shows what expected ~pictures ~only =
+            let swap = { Formats.Volumes.volume = "HOUSE"; pictures; only } in
+            let pixels =
+              Canvas.pixels
+                (Picture.Scene.map (Picture.Scene.change scene [ swap ]))
+            in
+            Alcotest.(check (list int))
+              what expected
+              (List.init (Bigarray.Array1.dim pixels) (fun n -> pixels.{n}))
+          in
+          shows "at its own place" [ 0; 0; 2; 5; 2; 4; 0; 0 ]
+            ~pictures:[ ("-B.RLE", Some "B.RLE") ]
+            ~only:(Some { x = 2; y = 0; mirrored = false });
+          shows "all but what is missing" [ 2; 5; 2; 5; 0; 0; 0; 0 ]
+            ~pictures:[ ("A.RLE", Some "NONE.RLE"); ("-B.RLE", Some "B.RLE") ]
+            ~only:None)
   | Error _, _ | _, Error _ -> Alcotest.fail "the map was refused"
 
 let test_missing () =
@@ -626,6 +662,7 @@ let () =
                [ tile ~picture:"-a.rle" "0,0,2,1,0,0" ]);
           case "part of a picture" test_part;
           case "a ruin" test_ruin;
+          case "a ruin at one place" test_one_place;
           case "a picture missing" test_missing;
         ] );
       ( "scene",

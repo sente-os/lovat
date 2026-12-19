@@ -115,9 +115,63 @@ let test_blown_up () =
     (List.map (fun (swap : Volumes.swap) -> swap.volume) (World.ruins shot));
   Alcotest.(check bool) "and whoever was in it dies" false (Arena.alive shot 1)
 
+(* Four sleepers' pictures along a line, and the two that are blown up. *)
+let test_sleepers () =
+  let tile x =
+    {
+      Volumes.x;
+      y = 100;
+      width = 50;
+      height = 100;
+      from_x = 0;
+      from_y = 0;
+      picture = "Viatren.bmp";
+      hidden = false;
+      mirrored = x = 150;
+      flipped = false;
+      light = false;
+    }
+  in
+  let line =
+    { (volume "BASE1") with tiles = List.map tile [ 0; 50; 100; 150 ] }
+  in
+  let sleeper ?(volume = "Base1") x =
+    let at = Formats.Place.on_ground (x, 150) in
+    Arena.device
+      (Hollow
+         {
+           sends = None;
+           change =
+             Some
+               {
+                 (swap volume) with
+                 pictures = [ ("VIATREN.BMP", Some "VIAEXPL.BMP") ];
+               };
+         })
+      at.x at.y
+  in
+  let only ones =
+    List.map
+      (fun (one : Mission.one) ->
+        match one.role with
+        | Device { does = Hollow { change = Some { only; _ }; _ }; _ } ->
+            Option.map
+              (fun ({ x; y; mirrored } : Volumes.one_tile) -> (x, y, mirrored))
+              only
+        | Device _ | Station _ | Commando | Soldier _ | Barrel | Vehicle _
+        | House _ | Decoy | Thing _ | Dog _ | Wagon _ | Scenery ->
+            None)
+      (Play.Sleepers.add (map [ line ]) { Mission.empty with ones }).ones
+  in
+  Alcotest.(check (list (option (triple int int bool))))
+    "each has the picture it is in the middle of"
+    [ Some (50, 100, false); Some (150, 100, true); None ]
+    (only [ sleeper 70; sleeper 180; sleeper ~volume:"NONE" 70 ])
+
 let () =
   let case name test = Alcotest.test_case name `Quick test in
   Alcotest.run "houses"
     [
       ("a house", [ case "its name" test_names; case "blown up" test_blown_up ]);
+      ("a sleeper", [ case "its picture" test_sleepers ]);
     ]
