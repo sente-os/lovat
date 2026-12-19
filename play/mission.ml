@@ -40,12 +40,28 @@ let ours one =
   | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery -> false
 
 type item = { kind : string; at_hand : bool }
+type notebook = { picture : string; scale : float; x : float; y : float }
 
 type t = {
   ones : one list;
   objectives : string list;
   knapsacks : (string * item list) list;
+  notebook : notebook option;
+  briefing : string option;
+  tips : string option;
+  start : (int * int) option;
 }
+
+let empty =
+  {
+    ones = [];
+    objectives = [];
+    knapsacks = [];
+    notebook = None;
+    briefing = None;
+    tips = None;
+    start = None;
+  }
 
 type error =
   | Bad_script of { file : string; error : Script.error }
@@ -479,6 +495,21 @@ let knapsack = function
       Some (name fields, List.filter_map item (lists fields "ITEMS"))
   | _ -> None
 
+let pair items name =
+  match Script.list items name with
+  | Some [ Word x; Word y ] -> (
+      match (float_of_string_opt x, float_of_string_opt y) with
+      | Some x, Some y -> Some (x, y)
+      | Some _, None | None, _ -> None)
+  | _ -> None
+
+let notebook fields =
+  match
+    (Script.word fields "BITMAP", Script.number fields "SCALE", pair fields "XY")
+  with
+  | Some picture, Some scale, Some (x, y) -> Some { picture; scale; x; y }
+  | _ -> None
+
 let of_string ~macro text =
   let* items = script ~file:"the mission" text in
   let* mission =
@@ -509,4 +540,15 @@ let of_string ~macro text =
             Option.map String.uppercase_ascii (Script.word fields "OBJETIVO"))
           targets;
       knapsacks = List.filter_map knapsack (lists interface "SUBINTERFACES");
+      notebook = Option.bind (Script.list mission "MAP") notebook;
+      briefing =
+        Option.bind (Script.list mission "BRIEFING") (fun fields ->
+            Script.word fields "TEXTOS");
+      tips =
+        Option.bind (Script.list mission "DATOSFICHEROSMISION") (fun fields ->
+            Script.word fields "BOXTOOLTIP");
+      start =
+        Option.map
+          (fun (x, y) -> (Float.to_int x, Float.to_int y))
+          (pair mission "XY");
     }

@@ -68,6 +68,10 @@ let test_nowhere () =
 
 let mission =
   {|.FASE0000 [
+  .DATOSFICHEROSMISION [ .BOXTOOLTIP TOY.TIP ]
+  .BRIEFING [ .TEXTOS TOY.STR ]
+  .MAP [ .SCALE 0.5 .XY [ 5 6.5 ] .BITMAP TOY.RLE ]
+  .XY [ 30 40 ]
   .PATRULLAS [ [
     .NSOLDIERS 2 .XYZ [ 100 0 0 ] .ANGULO 0
     .RUTADEF [ [ .TIPORUTA LOOP .VEL [ ]
@@ -119,7 +123,22 @@ let macro = function
 let test_mission () =
   match Play.Mission.of_string ~macro mission with
   | Error error -> Alcotest.fail (Play.Mission.error_to_string error)
-  | Ok { ones; knapsacks; objectives = _ } ->
+  | Ok { ones; knapsacks; objectives = _; notebook; briefing; tips; start } ->
+      Alcotest.(check (option (pair string (list (float 0.)))))
+        "its notebook"
+        (Some ("TOY.RLE", [ 0.5; 5.; 6.5 ]))
+        (Option.map
+           (fun ({ picture; scale; x; y } : Play.Mission.notebook) ->
+             (picture, [ scale; x; y ]))
+           notebook);
+      Alcotest.(check (list (option string)))
+        "its words"
+        [ Some "TOY.STR"; Some "TOY.TIP" ]
+        [ briefing; tips ];
+      Alcotest.(check (option (pair int int)))
+        "where it begins"
+        (Some (30, 40))
+        start;
       Alcotest.(check (list (pair string (list (pair string bool)))))
         "what the men carry"
         [ ("COMANDO", [ ("IT_PISTOLA", true); ("IT_SWITCH", false) ]) ]

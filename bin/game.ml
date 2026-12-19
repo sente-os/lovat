@@ -99,7 +99,7 @@ let people archive ~mission =
   if packed script then (
     prerr_endline
       "commandos: the demo's missions are packed: the map is shown empty";
-    Ok { Mission.ones = []; objectives = []; knapsacks = [] })
+    Ok Mission.empty)
   else
     let macro name =
       Archive.find archive (Printf.sprintf "DATOS/MISIONES/%s.MAC" name)

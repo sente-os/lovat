@@ -21,6 +21,11 @@ let make ~width ~height ~palette ~colours ~cover =
   then Ok { width; height; palette; colours; cover }
   else Error `Sizes_differ
 
+let recoloured t palette =
+  if Array.length palette <> 256 then
+    invalid_arg "Sprite.recoloured: not 256 colours";
+  { t with palette }
+
 let pixel t ~x ~y =
   if x < 0 || x >= t.width || y < 0 || y >= t.height then
     invalid_arg "Sprite.pixel: outside the picture";

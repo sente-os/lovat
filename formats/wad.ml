@@ -1,6 +1,6 @@
 module Pictures = Map.Make (String)
 
-type t = Sprite.t Pictures.t
+type t = { pictures : Sprite.t Pictures.t; palettes : int array Pictures.t }
 
 type error =
   | Damaged of Input.error
@@ -16,41 +16,19 @@ let ( let* ) = Result.bind
 let damaged result = Result.map_error (fun error -> Damaged error) result
 
 (* 400 bytes of no known use, a count of palettes, the palettes, a count of
-   pictures, the pictures. A palette is 256 colours and 13 bytes more. *)
+   pictures, the pictures. A palette is 256 colours and its name. *)
 let palettes_at = 400
-let palette_length = 525
+let colours_length = 512
+let palette_name_length = 13
+let palette_length = colours_length + palette_name_length
 let header_length = 64
 
 let palette s at =
-  let* bytes = damaged (Input.piece s ~at ~length:512) in
-  Ok (Array.init 256 (fun i -> String.get_uint16_le bytes (2 * i)))
-
-(* Runs of pixels: 255 and a count are clear; 254, a count and that many
-   colours are half shown; any other count and its colours are whole. *)
-let runs data ~pixels =
-  let colours = Bytes.make pixels '\000' in
-  let cover = Bytes.make pixels '\000' in
-  let length = String.length data in
-  let rec run ~from ~at =
-    if from = length then if at = pixels then Some (colours, cover) else None
-    else
-      match Char.code data.[from] with
-      | 255 when from + 1 < length ->
-          run ~from:(from + 2) ~at:(at + Char.code data.[from + 1])
-      | 254 when from + 1 < length ->
-          coloured ~from:(from + 2) ~at
-            ~count:(Char.code data.[from + 1])
-            '\001'
-      | 254 | 255 -> None
-      | count -> coloured ~from:(from + 1) ~at ~count '\002'
-  and coloured ~from ~at ~count shown =
-    if from + count > length || at + count > pixels then None
-    else (
-      Bytes.blit_string data from colours at count;
-      Bytes.fill cover at count shown;
-      run ~from:(from + count) ~at:(at + count))
+  let* bytes = damaged (Input.piece s ~at ~length:colours_length) in
+  let* name =
+    damaged (Input.name s ~at:(at + colours_length) ~length:palette_name_length)
   in
-  run ~from:0 ~at:0
+  Ok (name, Array.init 256 (fun i -> String.get_uint16_le bytes (2 * i)))
 
 (* A plain picture's rows each end with their first two pixels again, and the
    whole with one byte more. *)
@@ -83,7 +61,7 @@ let picture s ~palettes at =
     | ".RLE" ->
         (* A table of where each row begins comes first: 16 bytes, then 4 a
            row. The runs say the same. *)
-        Ok (runs data ~pixels:(width * height), after + 16 + (4 * height))
+        Ok (Runs.read data ~pixels:(width * height), after + 16 + (4 * height))
     | ".BMP" -> Ok (rows data ~width ~height, after)
     | _ -> Error (Unknown_picture name)
   in
@@ -107,7 +85,8 @@ let of_string s =
       let* next = palette s (first + (i * palette_length)) in
       palettes_from (next :: read) (i + 1)
   in
-  let* palettes = palettes_from [] 0 in
+  let* named = palettes_from [] 0 in
+  let palettes = Array.map snd named in
   let pictures_at = first + (palette_count * palette_length) in
   let* count = damaged (Input.u32 s pictures_at) in
   let rec pictures read left at =
@@ -116,7 +95,16 @@ let of_string s =
       let* name, sprite, next = picture s ~palettes at in
       pictures (Pictures.add name sprite read) (left - 1) next
   in
-  pictures Pictures.empty count (pictures_at + 4)
+  let* pictures = pictures Pictures.empty count (pictures_at + 4) in
+  Ok { pictures; palettes = Pictures.of_seq (Array.to_seq named) }
 
-let find t name = Pictures.find_opt (String.uppercase_ascii name) t
-let names t = List.map fst (Pictures.bindings t)
+let find t name = Pictures.find_opt (String.uppercase_ascii name) t.pictures
+
+let find_as t name ~palette =
+  match
+    (find t name, Pictures.find_opt (String.uppercase_ascii palette) t.palettes)
+  with
+  | Some sprite, Some palette -> Some (Sprite.recoloured sprite palette)
+  | Some _, None | None, _ -> None
+
+let names t = List.map fst (Pictures.bindings t.pictures)

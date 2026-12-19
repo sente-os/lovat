@@ -225,6 +225,106 @@ let test_bad_animation () =
   | Error (Bad_line { line; _ }) -> Alcotest.(check int) "the line" 1 line
   | Ok _ -> Alcotest.fail "a picture outside a sequence was taken"
 
+(* Red above green, and beside each the other. *)
+let bitmap what bytes () =
+  match Formats.Bitmap.of_string bytes with
+  | Error error -> Alcotest.fail (Formats.Bitmap.error_to_string error)
+  | Ok sprite ->
+      let red = 0xf800 and green = 0x07e0 in
+      List.iter
+        (fun (x, y, colour) ->
+          Alcotest.check pixel
+            (Printf.sprintf "%s, at %d, %d" what x y)
+            (Sprite.Whole colour)
+            (Sprite.pixel sprite ~x ~y))
+        [ (0, 0, red); (1, 0, green); (0, 1, green); (1, 1, red) ]
+
+let plain_bitmap =
+  Made.bitmap ~packing:0 ~width:2 ~height:2 "\001\000xx\000\001xx"
+
+let packed_bitmap =
+  Made.bitmap ~packing:1 ~width:2 ~height:2
+    "\001\001\001\000\000\000\001\000\001\001\000\001"
+
+(* Three written out, one skipped, and a run of two. *)
+let test_written_out () =
+  let bytes =
+    Made.bitmap ~packing:1 ~width:6 ~height:1
+      "\000\003\001\000\001x\000\002\001\000\002\001\000\001"
+  in
+  match Formats.Bitmap.of_string bytes with
+  | Error error -> Alcotest.fail (Formats.Bitmap.error_to_string error)
+  | Ok sprite ->
+      let red = Sprite.Whole 0xf800 and green = Sprite.Whole 0x07e0 in
+      Alcotest.(check (list pixel))
+        "each"
+        [ green; red; green; red; green; green ]
+        (List.init 6 (fun x -> Sprite.pixel sprite ~x ~y:0))
+
+let run_bitmap =
+  Made.bitmap ~packing:4 ~width:2 ~height:2 "\002\000\001\002\001\000"
+
+let bad_bitmap what bytes () =
+  match Formats.Bitmap.of_string bytes with
+  | Error (Damaged _ | Bad_pixels | Unknown_kind) -> ()
+  | Ok _ -> Alcotest.fail (what ^ " was taken")
+
+let test_font () =
+  match Formats.Font.of_string Made.font with
+  | Error error -> Alcotest.fail (Formats.Font.error_to_string error)
+  | Ok font -> (
+      let letter = Formats.Font.letter font in
+      Alcotest.(check bool)
+        "a letter it has not" true
+        (Option.is_none (letter 'B'));
+      (match letter ' ' with
+      | None -> Alcotest.fail "no space"
+      | Some space ->
+          Alcotest.(check int) "a space's advance" 7 space.advance;
+          Alcotest.(check (option int)) "draws nothing" None (space.solid 0 0));
+      match letter 'A' with
+      | None -> Alcotest.fail "no A"
+      | Some a ->
+          Alcotest.(check (list int))
+            "its numbers" [ 2; 1; 1; 3; 3 ]
+            [ a.width; a.height; a.left; a.down; a.advance ];
+          Alcotest.(check (list (option int)))
+            "its ink" [ Some 7; None; None ]
+            [ a.solid 0 0; a.solid 1 0; a.solid 2 0 ])
+
+let test_texts () =
+  let texts =
+    Formats.Texts.of_string
+      "PLAC Somewhere \r\n0000 - A line# a remark\n\n0001\nno\nPLAC Else\n"
+  in
+  Alcotest.(check (list (option string)))
+    "each"
+    [ Some "Somewhere"; Some "- A line"; Some ""; None ]
+    (List.map (Formats.Texts.find texts) [ "PLAC"; "0000"; "0001"; "0002" ])
+
+let test_tips () =
+  let tips = Formats.Tips.of_string "1 2  3 4 KEY0\r\nnone\n5 6 7 x KEY1\n" in
+  Alcotest.(check (list (pair string (list int))))
+    "the one that is"
+    [ ("KEY0", [ 1; 2; 3; 4 ]) ]
+    (List.map
+       (fun ({ x; y; width; height; key } : Formats.Tips.tip) ->
+         (key, [ x; y; width; height ]))
+       tips)
+
+let test_recoloured () =
+  match Wad.of_string (Made.wad [ runs ]) with
+  | Error error -> Alcotest.fail (Wad.error_to_string error)
+  | Ok wad -> (
+      Alcotest.(check bool)
+        "a palette it has not" true
+        (Option.is_none (Wad.find_as wad "a.rle" ~palette:"none"));
+      match Wad.find_as wad "a.rle" ~palette:"pressed.pal" with
+      | None -> Alcotest.fail "not found"
+      | Some sprite ->
+          Alcotest.check pixel "its colours" (Sprite.Whole 7)
+            (Sprite.pixel sprite ~x:1 ~y:0))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "formats"
@@ -241,6 +341,7 @@ let () =
         [
           case "runs" test_runs;
           case "rows" test_rows;
+          case "in another palette" test_recoloured;
           case "cut short"
             (test_cut (Made.wad [ runs ]) (fun s ->
                  Result.is_ok (Wad.of_string s)));
@@ -256,6 +357,42 @@ let () =
             (refused "refused"
                (Made.runs ~name:"a.rle" ~data:"\xff\x04" ~width:2 ~height:2
                   ~palette:1));
+        ] );
+      ( "bitmaps",
+        [
+          case "plain" (bitmap "plain" plain_bitmap);
+          case "in Windows' runs" (bitmap "packed" packed_bitmap);
+          case "written out" test_written_out;
+          case "in the original's runs" (bitmap "runs" run_bitmap);
+          case "cut short"
+            (test_cut plain_bitmap (fun s ->
+                 Result.is_ok (Formats.Bitmap.of_string s)));
+          case "cut short, in Windows' runs"
+            (test_cut packed_bitmap (fun s ->
+                 Result.is_ok (Formats.Bitmap.of_string s)));
+          case "too wide a run"
+            (bad_bitmap "a run past the row"
+               (Made.bitmap ~packing:1 ~width:2 ~height:1 "\003\001\000\001"));
+          case "too many rows"
+            (bad_bitmap "a row past the last"
+               (Made.bitmap ~packing:1 ~width:2 ~height:1
+                  "\000\000\001\001\000\001"));
+          case "of another kind"
+            (bad_bitmap "packing 3"
+               (Made.bitmap ~packing:3 ~width:2 ~height:1 "xxxx"));
+        ] );
+      ( "words",
+        [
+          case "letters" test_font;
+          case "damaged letters" (fun () ->
+              match
+                Formats.Font.of_string
+                  (Made.u16 16 ^ String.make 24 '\255' ^ "x")
+              with
+              | Error (Bad_letter _) -> ()
+              | Error (Damaged _) | Ok _ -> Alcotest.fail "taken");
+          case "texts" test_texts;
+          case "parts of a map" test_tips;
         ] );
       ( "map",
         [

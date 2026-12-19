@@ -53,13 +53,28 @@ type item = {
       (** to be used now, not only once another has been, as a decoy's switch *)
 }
 
+type notebook = {
+  picture : string;  (** its file, as [LIBR0000.RLE] *)
+  scale : float;  (** how large the map is on it *)
+  x : float;  (** where the map's top left corner is on it *)
+  y : float;
+}
+
 type t = {
   ones : one list;
   objectives : string list;  (** the names of what is to be blown up *)
   knapsacks : (string * item list) list;
       (** what each of the player's men carries, by his name, in the order he is
           shown in *)
+  notebook : notebook option;
+  briefing : string option;  (** the file of its words, as [MB00.STR] *)
+  tips : string option;  (** that of the named parts of its map *)
+  start : (int * int) option;
+      (** where on the map's picture the player looks first *)
 }
+
+val empty : t
+(** Nobody, and nothing to do. *)
 
 type error =
   | Bad_script of { file : string; error : Formats.Script.error }

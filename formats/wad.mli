@@ -16,4 +16,8 @@ val of_string : string -> (t, error) result
 val find : t -> string -> Sprite.t option
 (** [find t name] is the picture of that name, as [PISO0000.RLE]. *)
 
+val find_as : t -> string -> palette:string -> Sprite.t option
+(** [find_as t name ~palette] is that picture in the colours of the palette of
+    that name, as [P_PISTOL.PAL]: the original shows a pressed button so. *)
+
 val names : t -> string list

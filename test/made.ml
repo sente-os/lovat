@@ -36,12 +36,12 @@ let runs ~name ~data ~width ~height ~palette =
 let rows ~name ~data ~width ~height ~palette =
   header ~name ~data ~width ~height ^ data ^ u32 palette
 
-(* One palette, whose colour n is n. *)
+(* One palette, PRESSED.PAL, whose colour n is n. *)
 let wad pictures =
   let colours =
     String.init 512 (fun i -> if i mod 2 = 0 then Char.chr (i / 2) else '\000')
   in
-  String.make 400 '\000' ^ u32 1 ^ colours ^ String.make 13 '\000'
+  String.make 400 '\000' ^ u32 1 ^ colours ^ field "Pressed.pal" 13
   ^ u32 (List.length pictures)
   ^ String.concat "" pictures
 
@@ -64,3 +64,29 @@ let sectors ?(side = 100) squares =
     (("20" :: List.init 20 point)
     @ (string_of_int (List.length squares) :: List.mapi square squares)
     @ [ "0"; "1"; "1 ZONE"; "0 3" ])
+
+let u16 n = String.sub (u32 n) 0 2
+
+(* A bitmap with two colours, red and green, and the pixels as they are packed
+   in the file. *)
+let bitmap ~packing ~width ~height pixels =
+  let colours = "\000\000\255\000" ^ "\000\255\000\000" in
+  let pixels_at = 14 + 40 + String.length colours in
+  "BM"
+  ^ u32 (pixels_at + String.length pixels)
+  ^ u32 0 ^ u32 pixels_at ^ u32 40 ^ u32 width ^ u32 height ^ u16 1 ^ u16 8
+  ^ u32 packing
+  ^ u32 (String.length pixels)
+  ^ u32 0 ^ u32 0 ^ u32 2 ^ u32 0 ^ colours ^ pixels
+
+(* An A two wide and one high, half ink and then nothing, which is drawn one
+   to the right and three down; and a space that leads seven on. *)
+let font =
+  let letter ~width ~before ~after ~down code pixels =
+    u32 width ^ u32 1 ^ u32 before ^ u32 after ^ u32 down
+    ^ u32 (0xcccc00 + Char.code code)
+    ^ pixels
+  in
+  u16 16
+  ^ letter ~width:2 ~before:(-1) ~after:0 ~down:3 'A' "\007\128"
+  ^ letter ~width:1 ~before:(-3) ~after:(-3) ~down:12 ' ' "\000"

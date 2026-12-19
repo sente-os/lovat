@@ -26,3 +26,7 @@ val make :
     [palette], of 256 colours, and ['\000'] for clear, ['\001'] for half,
     anything else for whole. The picture keeps both: they are not changed after.
 *)
+
+val recoloured : t -> int array -> t
+(** The same picture with another palette.
+    @raise Invalid_argument where that is not of 256 colours. *)
