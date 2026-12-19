@@ -2,7 +2,7 @@ module Place = Formats.Place
 module People = Map.Make (Int)
 
 type move = { name : string; since : float; lasts : float; again : bool }
-type errand = Stab | Lift | Board | Heal
+type errand = Stab | Lift | Board | Heal | Enter
 
 (* What one hides in: for how many ticks, and whether it has worked yet. *)
 type cover = { under : [ `Snow | `Water ]; since : int; hidden : bool }
@@ -12,6 +12,11 @@ type blast = { at : Place.t; since : float }
 (* What soldiers hear. *)
 type noise = { place : Place.t; radius : float; by : int; decoy : bool }
 type climb = { foot : Place.t; top : Place.t; up : bool; gone : float }
+
+(* Where one is who has gone into a house, and what he is to do outside: those
+   told in the same tick go together. *)
+type order_out = { places : Place.t list; run : bool; told : int }
+type stay = { house : int; spent : int; out : order_out option }
 
 (* Bullets still to come of a burst, across where he aims. *)
 type burst = {
@@ -54,6 +59,10 @@ type body = {
   uses : int;  (** left of his first-aid kit *)
   cover : cover option;
   sounds : bool;  (** a decoy that is turned on *)
+  indoors : stay option;
+  follows : int option;  (** the house he saw someone go into *)
+  door : int;  (** a house's: how far it is open, of {!door_open} *)
+  unused : int;  (** for how many ticks nobody has gone through it *)
 }
 
 type outcome = Won | Lost
@@ -81,6 +90,7 @@ type person = {
   load : Mission.role option;
   aims_at : int option;
   aboard : bool;
+  indoors : bool;
   things : string list;
 }
 
@@ -95,7 +105,7 @@ let soldiers_life = 100
 
 let life_of (man : Mission.one) =
   match man.role with
-  | Soldier _ | Station _ | Boat _ | Decoy | Scenery -> soldiers_life
+  | Soldier _ | Station _ | Boat _ | House _ | Decoy | Scenery -> soldiers_life
   | Barrel -> 1
   | Commando -> (
       match man.name with
@@ -107,22 +117,25 @@ let life_of (man : Mission.one) =
 let is_soldier body =
   match body.man.role with
   | Mission.Soldier _ -> true
-  | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery -> false
+  | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery -> false
 
 let is_barrel body =
   match body.man.role with
   | Mission.Barrel -> true
-  | Commando | Soldier _ | Station _ | Boat _ | Decoy | Scenery -> false
+  | Commando | Soldier _ | Station _ | Boat _ | House _ | Decoy | Scenery ->
+      false
 
 let is_decoy body =
   match body.man.role with
   | Mission.Decoy -> true
-  | Commando | Soldier _ | Barrel | Station _ | Boat _ | Scenery -> false
+  | Commando | Soldier _ | Barrel | Station _ | Boat _ | House _ | Scenery ->
+      false
 
 let is_ours body = Mission.ours body.man
 let place body = Walk.at body.man.walk
 let acts body = not (body.dead || body.gone)
 let there body = not (body.gone || body.carried)
+let outside (body : body) = there body && Option.is_none body.indoors
 
 let lying body =
   Option.is_some body.cover
@@ -144,7 +157,8 @@ let body_of ?(things = []) (man : Mission.one) =
       (match man.role with
       | Soldier { temper; leaves; weapon = _; patrol = _ } ->
           Some (Mind.make temper ~leaves)
-      | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery -> None);
+      | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery ->
+          None);
     round = None;
     bound = None;
     blocked = false;
@@ -169,6 +183,10 @@ let body_of ?(things = []) (man : Mission.one) =
     uses = 6;
     cover = None;
     sounds = false;
+    indoors = None;
+    follows = None;
+    door = 0;
+    unused = 0;
   }
 
 let make ground ~objectives ?(knapsacks = []) ones =
@@ -265,11 +283,12 @@ let drop t n =
 (* How one is hurt. What a barrel stands, by it. *)
 type harm = Bullet | Blade | Harpoon | Blast
 
-let hit t n ~damage harm =
+let hit ?(indoors = false) t n ~damage harm =
   match find t n with
-  | Some body when there body && not body.dead -> (
+  | Some body when (outside body || (there body && indoors)) && not body.dead
+    -> (
       match body.man.role with
-      | Boat _ | Decoy | Scenery -> t
+      | Boat _ | House _ | Decoy | Scenery -> t
       | Station _ -> (
           match (harm, body.burns) with
           | Blast, None ->
@@ -330,7 +349,7 @@ let tall body =
   match body.man.role with
   | Mission.Barrel -> 20.
   | (Commando | Soldier _) when body.dead || lying body -> 5.
-  | Commando | Soldier _ | Station _ | Boat _ | Decoy | Scenery -> 40.
+  | Commando | Soldier _ | Station _ | Boat _ | House _ | Decoy | Scenery -> 40.
 
 (* From a blast, which begins 40 up, to the top of one's nearest side. *)
 let reached t at body =
@@ -350,19 +369,44 @@ let blast t n at ~radius ~damage =
   People.fold
     (fun other body t ->
       if
-        other <> n && there body
+        other <> n && outside body
         && distance at (place body) <= radius +. wide
         && reached t at body
       then hit t other ~damage Blast
       else t)
     t.bodies t
 
+let within t house =
+  List.filter_map
+    (fun (n, (body : body)) ->
+      match body.indoors with
+      | Some stay when Int.equal stay.house house && acts body -> Some (n, body)
+      | Some _ | None -> None)
+    (People.bindings t.bodies)
+
+(* A house goes with the building it is the door of, and with all in it. *)
+let bring_down t ~building =
+  People.fold
+    (fun house body t ->
+      match body.man.role with
+      | Mission.House { building = Some its; _ } when String.equal its building
+        ->
+          List.fold_left
+            (fun t (n, _) -> hit t n ~indoors:true ~damage:20000 Blast)
+            (change t house (fun body -> { body with gone = true }))
+            (within t house)
+      | House _ | Commando | Soldier _ | Barrel | Station _ | Boat _ | Decoy
+      | Scenery ->
+          t)
+    t.bodies t
+
 let explode t n body =
   let at = place body in
   let t = change t n (fun body -> { body with fuse = false }) in
   match body.man.role with
-  | Mission.Station { radius; damage; _ } -> blast t n at ~radius ~damage
-  | Barrel | Commando | Soldier _ | Boat _ | Decoy | Scenery ->
+  | Mission.Station { radius; damage; _ } ->
+      blast (bring_down t ~building:body.man.name) n at ~radius ~damage
+  | Barrel | Commando | Soldier _ | Boat _ | House _ | Decoy | Scenery ->
       blast
         (change t n (fun body -> { body with gone = true }))
         n at ~radius:100. ~damage:20000
@@ -411,7 +455,8 @@ let ours t n =
   match find t n with
   | Some body
     when is_ours body && acts body && Option.is_none body.climbs
-         && Option.is_none body.cover ->
+         && Option.is_none body.cover
+         && Option.is_none body.indoors ->
       Some body
   | Some _ | None -> None
 
@@ -590,7 +635,76 @@ let dives t n =
 let dive_to t n at =
   change t n (fun body -> { body with bound = Some at; errand = None })
 
+(* {2 In a house} *)
+
+let door_open = 6
+let room_for = 20
+
+(* Where one stands to go in, and comes out: in the doorway, or beside it where
+   nobody can stand in it. *)
+let doorsteps t house =
+  let at = place house in
+  List.filter_map
+    (fun spot -> Ground.stands t.ground spot ~step:35.)
+    (at
+    :: List.init 24 (fun n ->
+        towards at ~angle:(15. *. float_of_int n) ~far:(2. *. wide)))
+
+let order_out t numbers ~run places =
+  List.fold_left
+    (fun t n ->
+      change t n (fun body ->
+          match body.indoors with
+          | Some stay when not (List.is_empty places) ->
+              let out = Some { places; run; told = t.clock } in
+              { body with indoors = Some { stay with out } }
+          | Some _ | None -> body))
+    t numbers
+
+let go_in t n ~house =
+  match find t house with
+  | Some its when List.length (within t house) < room_for ->
+      change t n (fun body ->
+          let angle = facing (place body) (place its) in
+          {
+            body with
+            man =
+              {
+                (Order.stand_up body.man) with
+                walk = Walk.standing (place its) ~angle;
+              };
+            errand = None;
+            legs = [];
+            bound = None;
+            indoors = Some { house; spent = 0; out = None };
+          })
+  | Some _ | None -> change t n (fun body -> { body with errand = None })
+
+(* On the step from which he can get where he is to go. *)
+let come_outside t n house ~places =
+  let steps = doorsteps t house in
+  let leads step =
+    List.exists
+      (fun goal -> Option.is_some (Ground.way t.ground ~from:step goal))
+      places
+  in
+  let step =
+    match (List.find_opt leads steps, steps) with
+    | Some step, _ | None, step :: _ -> step
+    | None, [] -> place house
+  in
+  change t n (fun body ->
+      let angle = Walk.angle body.man.walk +. 180. in
+      {
+        body with
+        man = { body.man with walk = Walk.standing step ~angle };
+        before = step;
+        indoors = None;
+        follows = None;
+      })
+
 let go t numbers ~run ?water places =
+  let t = order_out t numbers ~run places in
   let t =
     match water with
     | Some at ->
@@ -724,7 +838,8 @@ let float_on t n (body : body) =
   | _, Some _, None -> (
       match body.man.role with
       | Boat _ -> change t n (fun body -> { body with bound = None })
-      | Commando | Soldier _ | Barrel | Station _ | Decoy | Scenery -> t)
+      | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Scenery ->
+          t)
   | _, _, _ -> t
 
 (* Whoever is in it goes where it goes. *)
@@ -969,6 +1084,21 @@ let heal t n ~whom =
       if body.uses > 0 then body
       else { (swap_things body ~out:first_aid ~into:[]) with held = None })
 
+let enter t n ~house ~run =
+  match (ours t n, find t house) with
+  | ( Some { rides = None; carries = None; _ },
+      Some ({ man = { role = House { hides = true; _ }; _ }; _ } as its) )
+    when there its ->
+      change t n (fun body ->
+          {
+            body with
+            legs = [];
+            errand = Some (Enter, house, run);
+            bound = None;
+          })
+  | Some { rides = None; carries = Some _; _ }, Some _ -> refuse t n
+  | _, _ -> t
+
 let use t n ~on ~run =
   match (ours t n, find t on) with
   | Some ({ held = Some tool; _ } as body), Some target when not (busy body)
@@ -1030,22 +1160,24 @@ let on_errand t n body =
             | Stab -> acts target
             | Lift -> can_lift body target
             | Heal -> wounded target
-            | Board -> there target
+            | Board | Enter -> there target
           in
           let reached =
             match (errand, target.man.role) with
             | Board, Boat { radius; _ } ->
                 distance from at <= radius +. wide +. 2.
+            | Enter, _ -> distance from at <= touching
             | (Stab | Lift | Board | Heal), _ ->
                 distance from at <= touching && Float.abs (from.z -. at.z) < 1.
           in
           (* A boat may lie where he can't walk. *)
+          let nearest (a : Place.t) b =
+            Float.compare (distance from a) (distance from b)
+          in
           let goals =
             match target.man.role with
+            | House _ -> List.sort nearest (doorsteps t target)
             | Boat { radius; _ } ->
-                let nearest (a : Place.t) b =
-                  Float.compare (distance from a) (distance from b)
-                in
                 List.sort nearest
                   (List.filter_map
                      (fun n ->
@@ -1061,8 +1193,13 @@ let on_errand t n body =
             { body with errand = None; man = Order.stand_up body.man }
           in
           match (wanted, errand) with
-          | false, (Stab | Lift | Board | Heal) ->
+          | false, (Stab | Lift | Board | Heal | Enter) ->
               change t n (fun body -> { (still body) with errand = None })
+          (* He waits there until the door is open. *)
+          | true, Enter when reached ->
+              if Walk.moving body.man.walk then
+                change t n (standing ~angle:(facing from at))
+              else t
           | true, Board when reached -> board t n ~boat:whom
           | true, Stab when reached ->
               change (cue t "CUCHI" from) n (fun body ->
@@ -1088,7 +1225,7 @@ let on_errand t n body =
                     if is_barrel target then play "COGEBARRIL" 3. body else body)
               in
               change t whom (fun body -> { body with carried = true })
-          | true, (Stab | Lift | Board | Heal) ->
+          | true, (Stab | Lift | Board | Heal | Enter) ->
               (* The way again, whenever he has gone from where it ends. *)
               let stale =
                 match body.bound with
@@ -1118,10 +1255,10 @@ let dive_on t n body =
                 | Boat { radius; _ }
                   when distance from (place boat) <= radius +. wide +. 2. ->
                     Some number
-                | Boat _ | Commando | Soldier _ | Barrel | Station _ | Decoy
-                | Scenery ->
+                | Boat _ | Commando | Soldier _ | Barrel | Station _ | House _
+                | Decoy | Scenery ->
                     None)
-        | Some ((Stab | Lift | Heal), _, _) | None -> None
+        | Some ((Stab | Lift | Heal | Enter), _, _) | None -> None
       in
       match boat with
       | Some boat ->
@@ -1264,7 +1401,7 @@ let burst t n body ({ aim; shots; left; arc; every = _ } as rest) =
   People.fold
     (fun other body t ->
       if
-        there body && acts body
+        outside body && acts body
         && (is_ours body || is_barrel body)
         && distance lands (place body) <= wide +. 5.
         && Ground.clear t.ground ~from (place body)
@@ -1299,7 +1436,7 @@ let act n t (act : Mind.act) =
 let patrol body =
   match body.man.role with
   | Mission.Soldier { patrol; _ } -> patrol
-  | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery -> None
+  | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery -> None
 
 let mates body other =
   match (patrol body, patrol other) with
@@ -1317,7 +1454,7 @@ let seen_by t body =
       List.filter_map
         (fun (n, other) ->
           if
-            is_ours other && acts other
+            is_ours other && acts other && outside other
             && (not (hidden other))
             && Watch.sees t.ground watch ~at ~body:facing
                  { at = place other; lying = lying other }
@@ -1389,10 +1526,23 @@ let all_calm t body =
       || Option.fold other.mind ~none:true ~some:Mind.calm)
     t.bodies
 
+(* Where he waits for the door of the house he saw one go into. *)
+let at_door t body house =
+  match find t house with
+  | Some its -> there its && distance (place body) (place its) <= 30.
+  | None -> false
+
 let think noises sights t n =
+  let own = Option.value (People.find_opt n sights) ~default:[] in
   match find t n with
+  | Some { indoors = Some _; _ } -> t
+  | Some { follows = Some house; hurt = false; _ } as found
+    when List.is_empty own
+         && Option.fold found ~none:false ~some:(fun body ->
+             at_door t body house) ->
+      change t n (fun body ->
+          if Walk.moving body.man.walk then still body else body)
   | Some ({ mind = Some mind; _ } as body) when acts body ->
-      let own = Option.value (People.find_opt n sights) ~default:[] in
       let seen = shared sights t body own in
       let at = place body in
       let heard = heard noises n at in
@@ -1427,6 +1577,10 @@ let think noises sights t n =
               body with
               mind = Some mind;
               hurt = false;
+              (* Whom he sees draws him more than where one went. *)
+              follows =
+                (if List.is_empty own && not (Mind.calm mind) then body.follows
+                 else None);
               man = { body.man with watch = looked };
             })
       in
@@ -1450,6 +1604,137 @@ let resume t n body =
 (* {1 Time} *)
 
 let each f t = People.fold (fun n _ t -> f t n) t.bodies t
+
+(* Those who saw him go in, of the soldiers who leave their rounds. *)
+let saw_enter sights t n ~house =
+  let saw other =
+    List.exists
+      (fun (seen : Mind.seen) -> Int.equal seen.who n)
+      (Option.value (People.find_opt other sights) ~default:[])
+  in
+  {
+    t with
+    bodies =
+      People.mapi
+        (fun other body ->
+          match body.man.role with
+          | Mission.Soldier { leaves = true; _ } when acts body && saw other ->
+              { body with follows = Some house }
+          | Soldier _ | Commando | Barrel | Station _ | Boat _ | House _ | Decoy
+          | Scenery ->
+              body)
+        t.bodies;
+  }
+
+(* Who is at the door to go in, and who to come out. *)
+let at_the_door t house =
+  let its (body : body) =
+    match (body.indoors, body.errand) with
+    | Some { house = where; out = Some out; _ }, _ when Int.equal where house ->
+        Some (`Out out)
+    | None, Some (Enter, where, _) when Int.equal where house && not (busy body)
+      -> (
+        match find t house with
+        | Some door when distance (place body) (place door) <= touching ->
+            Some `In
+        | Some _ | None -> None)
+    | None, _
+      when Option.equal Int.equal body.follows (Some house)
+           && at_door t body house ->
+        Some `In
+    | (Some _ | None), _ -> None
+  in
+  List.filter_map
+    (fun (n, body) ->
+      if acts body then Option.map (fun way -> (n, way)) (its body) else None)
+    (People.bindings t.bodies)
+
+(* Those who were told to go together do, as each has a spot of his own. *)
+let rec let_out t house = function
+  | [] -> t
+  | (_, first) :: _ as all ->
+      let together, others =
+        List.partition (fun (_, out) -> Int.equal out.told first.told) all
+      in
+      let numbers = List.map fst together in
+      let t =
+        List.fold_left
+          (fun t n -> come_outside t n house ~places:first.places)
+          t numbers
+      in
+      let t =
+        if List.is_empty first.places then t
+        else walk t numbers ~run:first.run first.places
+      in
+      let_out t house others
+
+(* It opens while somebody is at it, and once it is open they go through. It
+   stays so for 5 ticks after the last of them. *)
+let open_and_shut sights t number =
+  match find t number with
+  | Some ({ man = { role = House _; _ }; _ } as house) when there house -> (
+      match at_the_door t number with
+      | [] when house.unused >= 5 ->
+          change t number (fun body ->
+              { body with door = Int.max 0 (body.door - 1) })
+      | [] ->
+          change t number (fun body -> { body with unused = body.unused + 1 })
+      | _ :: _ when house.door < door_open ->
+          change t number (fun body ->
+              { body with door = body.door + 1; unused = 0 })
+      | waiting ->
+          let t = change t number (fun body -> { body with unused = 0 }) in
+          let outs =
+            List.filter_map
+              (fun (n, way) ->
+                match way with `Out out -> Some (n, out) | `In -> None)
+              waiting
+          in
+          List.fold_left
+            (fun t (n, way) ->
+              match way with
+              | `Out _ -> t
+              | `In ->
+                  go_in (saw_enter sights t n ~house:number) n ~house:number)
+            (let_out t house outs) waiting)
+  | Some _ | None -> t
+
+(* How long a soldier looks for someone in there is not known. *)
+let searches_for = 20
+
+(* A soldier in a house shoots the player's men there, and comes out once there
+   are none. *)
+let indoors_on t _ (body : body) =
+  match body.indoors with
+  | None -> t
+  | Some stay when is_soldier body ->
+      let found =
+        List.filter (fun (_, other) -> is_ours other) (within t stay.house)
+      in
+      if List.is_empty found then t
+      else if t.clock mod 5 = 0 then
+        List.fold_left
+          (fun t (n, _) -> hit t n ~indoors:true ~damage:30 Bullet)
+          (cue t "FUSIL" (place body))
+          found
+      else t
+  | Some _ -> t
+
+let stay_on t n (body : body) =
+  match body.indoors with
+  | None -> t
+  | Some stay ->
+      let alone =
+        not
+          (List.exists (fun (_, other) -> is_ours other) (within t stay.house))
+      in
+      let out =
+        if is_soldier body && alone && stay.spent >= searches_for then
+          Some { places = []; run = false; told = t.clock }
+        else stay.out
+      in
+      change t n (fun body ->
+          { body with indoors = Some { stay with spent = stay.spent + 1; out } })
 
 let with_acting f t n =
   match find t n with
@@ -1493,7 +1778,9 @@ let burn t n body =
   | Mission.Station { lasts; _ }, Some burnt ->
       change t n (fun body ->
           { body with burns = Some (burnt + 1); gone = burnt + 1 >= lasts })
-  | (Station _ | Commando | Soldier _ | Barrel | Boat _ | Decoy | Scenery), _ ->
+  | ( ( Station _ | Commando | Soldier _ | Barrel | Boat _ | House _ | Decoy
+      | Scenery ),
+      _ ) ->
       t
 
 (* Once it is over it stays as it ended. *)
@@ -1519,7 +1806,8 @@ let ruins t =
     (fun _ body ruins ->
       match (body.man.role, body.burns) with
       | Mission.Station { ruin; _ }, Some burnt when burnt >= 4 -> ruin @ ruins
-      | ( (Station _ | Commando | Soldier _ | Barrel | Boat _ | Decoy | Scenery),
+      | ( ( Station _ | Commando | Soldier _ | Barrel | Boat _ | House _ | Decoy
+          | Scenery ),
           _ ) ->
           ruins)
     t.bodies []
@@ -1527,7 +1815,8 @@ let ruins t =
 let mans_nest body =
   match body.man.role with
   | Mission.Soldier { weapon = Nest; _ } -> acts body
-  | Soldier _ | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery ->
+  | Soldier _ | Commando | Barrel | Station _ | Boat _ | House _ | Decoy
+  | Scenery ->
       false
 
 (* The gun of a nest, which points where its gunner does. *)
@@ -1598,6 +1887,9 @@ let tick t =
            else on_errand t n body))
       t
   in
+  let t = each (open_and_shut sights) t in
+  let t = each (with_acting indoors_on) t in
+  let t = each (with_acting stay_on) t in
   let t = turn_guns t in
   let t = each (with_acting sound_on) t in
   let t = each (with_acting dive_on) t in
@@ -1665,6 +1957,7 @@ let people t =
             alive = not body.dead;
             aims_at = Option.bind body.mind Mind.aiming_at;
             aboard = Option.is_some body.rides;
+            indoors = Option.is_some body.indoors;
             things = body.things;
             move = body.doing;
             tool = body.held;

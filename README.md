@@ -30,6 +30,7 @@ names every key; those for several views and saving do nothing yet.
 | use it | click who or what it is for; double-click to run there |
 | put it away, put down what he carries, come out of hiding | click with the right button |
 | climb a wall, with the Green Beret | click on top of it |
+| hide in a house | click its door; then click outside to come out. One who was seen going in is followed |
 | get into the dinghy | click it; the Marine rows |
 | move the knapsack to the other side | Tab |
 | pause | P |

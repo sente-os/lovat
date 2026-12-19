@@ -169,8 +169,8 @@ let test_mission () =
            (fun (one : Play.Mission.one) ->
              match one.role with
              | Soldier { weapon = Nest; _ } -> Some one.animation
-             | Soldier _ | Commando | Barrel | Station _ | Boat _ | Decoy
-             | Scenery ->
+             | Soldier _ | Commando | Barrel | Station _ | Boat _ | House _
+             | Decoy | Scenery ->
                  None)
            ones);
       let after ticks =
@@ -191,6 +191,40 @@ let test_mission () =
         "the way they face"
         [ 0.; 0.; 135.; 30.; 45.; 45. ]
         (List.map (fun (one : Play.Mission.one) -> Walk.angle one.walk) ones)
+
+(* As the original's houses are: what is the same of all in a macro. *)
+let test_houses () =
+  let script =
+    {|.FASE0000 [ .PATRULLAS [ ] .ELEMENTOS [
+    [ .CLASS MACRO .MACRO HOUSE .TOKEN A .XYZ [ 1 2 3 ]
+      .Logic [ acCasaLogica [ .TOKENCASA Barn ] ]
+      .BOXSELECCIONREL [ -1 -2 30 40 ] ]
+    [ .CLASS MACRO .MACRO HOUSE .TOKEN B .XYZ [ 1 2 3 ] .Men 4 ] ] ]|}
+  in
+  let macro _ =
+    Some
+      {|.VARIABLES [ ALogic CMen.0 ] .BOXSELECCIONREL [ -5 -6 7 8 ]
+.ACCIONES [ [ acCasa [ .CARCEL 0 .NUMREGENSOLDIERS $Men ] ] [ $Logic ] ]|}
+  in
+  match Play.Mission.of_string ~macro script with
+  | Error error -> Alcotest.fail (Play.Mission.error_to_string error)
+  | Ok { ones; _ } ->
+      let box = Alcotest.(pair (pair int int) (pair int int)) in
+      Alcotest.(check (list (triple bool (option string) box)))
+        "a place to hide in, and a barracks"
+        [
+          (true, Some "BARN", ((-1, -2), (30, 40)));
+          (false, None, ((-5, -6), (7, 8)));
+        ]
+        (List.filter_map
+           (fun (one : Play.Mission.one) ->
+             match one.role with
+             | House { hides; building; box = left, top, width, height } ->
+                 Some (hides, building, ((left, top), (width, height)))
+             | Soldier _ | Commando | Barrel | Station _ | Boat _ | Decoy
+             | Scenery ->
+                 None)
+           ones)
 
 let ground squares =
   match Formats.Sectors.of_string (Made.sectors squares) with
@@ -619,6 +653,7 @@ let () =
       ( "missions",
         [
           case "who is where" test_mission;
+          case "its houses" test_houses;
           case "where it says nothing" test_plain;
           case "damaged" test_bad_mission;
         ] );

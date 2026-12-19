@@ -276,15 +276,17 @@ let drawn t name ~at ~angle ~beneath choose =
     }
 
 let figure t (person : World.person) =
-  let beneath =
-    match person.one.role with
-    | Boat _ -> true
-    | Commando | Soldier _ -> not person.alive
-    | Barrel | Station _ | Decoy | Scenery -> false
-  in
-  drawn t person.one.animation ~at:(place person)
-    ~angle:(Walk.angle person.one.walk) ~beneath (fun animation ->
-      Play.Pose.of_person animation person)
+  if person.indoors then None
+  else
+    let beneath =
+      match person.one.role with
+      | Boat _ -> true
+      | Commando | Soldier _ -> not person.alive
+      | Barrel | Station _ | House _ | Decoy | Scenery -> false
+    in
+    drawn t person.one.animation ~at:(place person)
+      ~angle:(Walk.angle person.one.walk) ~beneath (fun animation ->
+        Play.Pose.of_person animation person)
 
 let blast t (blast : World.blast) =
   drawn t blast_look ~at:blast.at ~angle:0. ~beneath:false (fun animation ->
@@ -401,7 +403,8 @@ let soldiers t =
       &&
       match person.one.role with
       | Soldier _ -> true
-      | Commando | Barrel | Station _ | Boat _ | Decoy | Scenery -> false)
+      | Commando | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery ->
+          false)
     (World.people t.world)
 
 let panel t ~notebook ~seen ~width ~height ~side =
@@ -520,11 +523,27 @@ let show_view t ~x ~y =
   in
   { t with shown }
 
+(* The house whose door is there, and whether one can hide in it. *)
+let house_at t ~x ~y =
+  List.find_map
+    (fun (person : World.person) ->
+      match person.one.role with
+      | House { hides; box = left, top, width, height; _ } ->
+          let at_x, at_y = Formats.Place.on_map (place person) in
+          let across = x - at_x - left and down = y - at_y - top in
+          if across >= 0 && across < width && down >= 0 && down < height then
+            Some (person.number, hides)
+          else None
+      | Commando | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery ->
+          None)
+    (World.people t.world)
+
 type aim =
   | Man of int  (** of the player's, to be led *)
   | Target of { number : int; reached : bool }
       (** for what is in hand; a gun may not reach it *)
   | Boat_at of int
+  | House_at of int
   | Ground_there
   | Nothing
 
@@ -537,7 +556,9 @@ let is_for kind (person : World.person) =
   | "IT_BOTIQUIN", Commando -> person.alive && person.health < 1.
   | ("IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON"), (Soldier _ | Barrel) ->
       person.alive
-  | _, (Commando | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery) ->
+  | ( _,
+      ( Commando | Soldier _ | Barrel | Station _ | Boat _ | House _ | Decoy
+      | Scenery ) ) ->
       false
 
 let is_gun = function
@@ -585,10 +606,21 @@ let aim t ~x ~y =
         (first (fun person ->
              match person.one.role with
              | Boat _ -> true
-             | Commando | Soldier _ | Barrel | Station _ | Decoy | Scenery ->
+             | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+             | Scenery ->
                  false))
   in
-  let found = target |> otherwise man |> otherwise boat in
+  (* Whoever is in one already is to come out, wherever the click is. *)
+  let house () =
+    if
+      List.is_empty men
+      || List.exists (fun (person : World.person) -> person.indoors) men
+    then None
+    else
+      Option.bind (house_at t ~x ~y) (fun (number, hides) ->
+          if hides then Some (House_at number) else None)
+  in
+  let found = target |> otherwise man |> otherwise boat |> otherwise house in
   match found with
   | Some aim -> aim
   | None ->
@@ -624,6 +656,8 @@ let act t ~x ~y ~double ~too =
       order (fun world n -> World.use world n ~on:number ~run:double) t
   | Boat_at boat ->
       order (fun world n -> World.embark world n ~boat ~run:double) t
+  | House_at house ->
+      order (fun world n -> World.enter world n ~house ~run:double) t
   | Nothing -> t
   | Ground_there ->
       let ground = World.ground t.world in
@@ -668,14 +702,18 @@ let name_of t (person : World.person) =
     | Boat _, _ -> Some "0ZOD"
     | Decoy, _ -> Some "0SEN"
     | Scenery, "CAMION" -> Some "0CAM"
-    | (Scenery | Station _), _ -> None
+    | (Scenery | Station _ | House _), _ -> None
   in
   Option.bind key (Desk.text t.desk)
 
 let name_at t ~x ~y =
   match List.find_map (name_of t) (under t (World.people t.world) ~x ~y) with
   | Some name -> Some name
-  | None -> Desk.place_name t.desk ~x ~y
+  | None -> (
+      match (Desk.place_name t.desk ~x ~y, house_at t ~x ~y) with
+      | Some name, _ -> Some name
+      | None, Some _ -> Desk.text t.desk "0CAS"
+      | None, None -> None)
 
 let name_on_panel t = function
   | Picture.Panel.Face number ->
@@ -726,16 +764,18 @@ let aiming t ~x ~y =
         Some "C_MIRA2.RLE"
     | Some kind, Target { reached = false; _ } when is_gun kind ->
         Some "C_NMIRA2.RLE"
-    | Some kind, (Nothing | Boat_at _ | Ground_there | Target _)
+    | Some kind, (Nothing | Boat_at _ | House_at _ | Ground_there | Target _)
       when is_gun kind ->
         Some "C_MIRA1.RLE"
     | Some "IT_CUCHILLO", Target _ -> Some "C_FACA.RLE"
-    | Some "IT_CUCHILLO", (Nothing | Boat_at _ | Ground_there) ->
+    | Some "IT_CUCHILLO", (Nothing | Boat_at _ | House_at _ | Ground_there) ->
         Some "C_NFACA.RLE"
     | Some "IT_BOTIQUIN", _ -> Some "C_MEDIC.RLE"
     | Some "IT_MANO", Target _ -> Some "C_MANO1.RLE"
-    | Some "IT_MANO", (Nothing | Boat_at _ | Ground_there) -> Some "C_NMANO.RLE"
-    | Some _, (Nothing | Boat_at _ | Ground_there | Target _) -> None
+    | Some "IT_MANO", (Nothing | Boat_at _ | House_at _ | Ground_there) ->
+        Some "C_NMANO.RLE"
+    | Some _, (Nothing | Boat_at _ | House_at _ | Ground_there | Target _) ->
+        None
   in
   match Option.bind picture (named t ~middle:true) with
   | Some pointer -> Some pointer
@@ -744,7 +784,7 @@ let aiming t ~x ~y =
         List.exists (fun (person : World.person) -> person.aboard) (led t)
       in
       match aim t ~x ~y with
-      | Boat_at _ -> named t ~middle:true "C_USAR1.RLE"
+      | Boat_at _ | House_at _ -> named t ~middle:true "C_USAR1.RLE"
       | Ground_there ->
           named t ~middle:false
             (if aboard then "C_AGUA.RLE" else "C_TIERRA.RLE")
@@ -788,6 +828,10 @@ let view t =
 
 let draw t canvas ~x ~y =
   Scene.draw t.scene canvas ~x ~y ~patches:(view t)
-    ~rings:(List.map place (led t))
+    ~rings:
+      (List.map place
+         (List.filter
+            (fun (person : World.person) -> not person.indoors)
+            (led t)))
     (List.filter_map (figure t) (World.people t.world)
     @ List.filter_map (blast t) (World.blasts t.world))

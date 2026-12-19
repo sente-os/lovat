@@ -35,6 +35,7 @@ type person = {
   load : Mission.role option;  (** what he carries *)
   aims_at : int option;  (** whom a soldier holds at gunpoint *)
   aboard : bool;  (** he sits in a boat *)
+  indoors : bool;  (** he is in a house, where nobody sees him *)
   things : string list;  (** what he has at hand, as a knapsack names it *)
 }
 
@@ -66,10 +67,15 @@ val go :
 (** As {!Order.go_together}, and the green beret over walls where there is no
     other way. Those in a boat that lies still get out, where there is a way on
     from its side; else the one who rows takes it to [water], or towards the
-    first of the places. *)
+    first of the places. Those in a house come out first. *)
 
 val embark : t -> int -> boat:int -> run:bool -> t
 (** He goes to the boat and gets in, if there is room. *)
+
+val enter : t -> int -> house:int -> run:bool -> t
+(** He goes to the house's door, waits until it is open and hides there, if it
+    is one to hide in and he carries nothing. A soldier who saw him, and who
+    leaves his round, goes in after him. *)
 
 val lie_down : t -> int -> t
 val stand_up : t -> int -> t

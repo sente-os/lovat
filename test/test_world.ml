@@ -304,6 +304,112 @@ let test_boat () =
     (List.map (aboard out) [ 0; 1 ]);
   Alcotest.(check bool) "and walk on" true ((at out 0).x > 330.)
 
+(* Its door at 250, 150. *)
+let house ?(hides = true) ?building () =
+  one (House { hides; building; box = (-15, -55, 31, 50) }) 250. 150.
+
+let indoors world number =
+  match person world number with
+  | Some { indoors; _ } -> indoors
+  | None -> false
+
+let enter ?(who = 0) world = World.enter world who ~house:1 ~run:false
+
+let test_house () =
+  let began = world [ green_beret 50. 150.; house (); marine 50. 50. ] in
+  (* 178 to walk at 2.5 a tick, and the door opens in 6. *)
+  let sent = enter began in
+  let inside ticks = indoors (World.after ticks sent) 0 in
+  Alcotest.(check (list bool))
+    "once he is there and it is open" [ false; false; true ]
+    (List.map inside [ 60.; 75.; 90. ]);
+  let hidden = World.after 200. sent in
+  let dropped = World.after 10. (World.take hidden 0 (Some "IT_PISTOLA")) in
+  Alcotest.(check bool)
+    "he takes nothing in hand there" true
+    (match person dropped 0 with
+    | Some { tool = None; _ } -> true
+    | Some { tool = Some _; _ } | None -> false);
+  let told = World.go hidden [ 0 ] ~run:false [ place 250. 50. ] in
+  Alcotest.(check (list bool))
+    "out once it is open again" [ true; false ]
+    (List.map (fun ticks -> indoors (World.after ticks told) 0) [ 3.; 10. ]);
+  let gone = at (World.after 100. told) 0 in
+  Alcotest.(check (list near)) "and on" [ 250.; 50. ] [ gone.x; gone.y ];
+  let both =
+    World.after 200.
+      (World.go
+         (World.after 200. (enter ~who:2 hidden))
+         [ 0; 2 ] ~run:false
+         [ place 250. 50. ])
+  in
+  Alcotest.(check (list bool))
+    "two come out together" [ false; false ]
+    (List.map (indoors both) [ 0; 2 ]);
+  Alcotest.(check bool)
+    "each to a spot of his own" true
+    (Float.hypot
+       ((at both 0).x -. (at both 2).x)
+       ((at both 0).y -. (at both 2).y)
+    > 10.);
+  Alcotest.(check bool)
+    "no barracks hides him" false
+    (indoors
+       (World.after 200.
+          (enter (world [ green_beret 50. 150.; house ~hides:false () ])))
+       0)
+
+(* Nobody sees him in there, nor does a blast reach him: but he goes with the
+   building. *)
+let test_house_shelters () =
+  let within ones =
+    World.after 100. (enter (world (green_beret 230. 150. :: ones)))
+  in
+  let seen = within [ house (); soldier ~angle:0. 150. 250. ] in
+  let turned = World.after 600. seen in
+  Alcotest.check near "not seen" 1. (health turned 0);
+  let shot x =
+    let before = within [ house (); barrel x 150.; marine 50. 150. ] in
+    let held = World.after 10. (World.take before 3 (Some "IT_PISTOLA")) in
+    World.after 10. (World.use held 3 ~on:2 ~run:false)
+  in
+  Alcotest.(check bool)
+    "the barrel is gone" true
+    (Option.is_none (person (shot 200.) 2));
+  Alcotest.check near "a blast does nothing to him" 1. (health (shot 200.) 0);
+  let building = { (station 390. 150.) with name = "CASA01A" } in
+  let began =
+    within
+      [
+        house ~building:"CASA01A" ();
+        building;
+        barrel 350. 150.;
+        marine 50. 150.;
+      ]
+  in
+  let held = World.after 10. (World.take began 4 (Some "IT_PISTOLA")) in
+  let down = World.after 20. (World.use held 4 ~on:3 ~run:false) in
+  Alcotest.(check bool) "dead with it" false (alive down 0);
+  Alcotest.(check bool) "and it is gone" true (Option.is_none (person down 1))
+
+(* One who saw him go in goes in after him. *)
+let test_house_searched () =
+  let watched =
+    enter
+      (world [ green_beret 230. 150.; house (); soldier ~angle:180. 390. 150. ])
+  in
+  let after ticks = World.after ticks watched in
+  Alcotest.(check bool) "he goes in" true (indoors (after 12.) 0);
+  Alcotest.(check bool) "and the soldier too" true (indoors (after 70.) 2);
+  Alcotest.(check bool) "who shoots him" false (alive (after 400.) 0);
+  let left =
+    World.after 100.
+      (World.go (World.after 30. watched) [ 0 ] ~run:true [ place 50. 50. ])
+  in
+  Alcotest.(check bool)
+    "nobody stays in an empty one" false
+    (indoors (World.after 1000. left) 2)
+
 (* A ridge right across, 70 high, that can be climbed. *)
 let ridge =
   ground
@@ -554,6 +660,9 @@ let () =
           case "stab" test_knife;
           case "carry" test_load;
           case "cross water" test_boat;
+          case "hide in a house" test_house;
+          case "safe in it" test_house_shelters;
+          case "followed into it" test_house_searched;
           case "climb" test_climb;
         ] );
       ( "soldiers",

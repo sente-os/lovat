@@ -21,6 +21,11 @@ type role =
       ruin : Formats.Volumes.swap list;
     }
   | Boat of { speed : float; radius : float; seats : seat list }
+  | House of {
+      hides : bool;
+      building : string option;
+      box : int * int * int * int;
+    }
   | Decoy
   | Scenery
 
@@ -37,7 +42,7 @@ type one = {
 let ours one =
   match one.role with
   | Commando -> true
-  | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery -> false
+  | Soldier _ | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery -> false
 
 type item = { kind : string; at_hand : bool }
 type notebook = { picture : string; scale : float; x : float; y : float }
@@ -213,6 +218,26 @@ let boat items =
                })
       | Some _ | None -> None)
 
+let house items fields =
+  let number name = Option.value (Script.number fields name) ~default:0. in
+  let box =
+    List.filter_map
+      (function Script.Word word -> int_of_string_opt word | List _ -> None)
+      (Option.value (Script.list items "BOXSELECCIONREL") ~default:[])
+  in
+  House
+    {
+      hides = number "CARCEL" <= 0. && number "NUMREGENSOLDIERS" <= 0.;
+      building =
+        Option.map String.uppercase_ascii
+          (Option.bind (action items "ACCASALOGICA") (fun fields ->
+               Script.word fields "TOKENCASA"));
+      box =
+        (match box with
+        | [ left; top; width; height ] -> (left, top, width, height)
+        | _ -> (-15, -55, 31, 50));
+    }
+
 (* The four ways a lone soldier behaves: [2], he goes to see what he heard. *)
 let role items =
   let soldier =
@@ -256,7 +281,10 @@ let role items =
       match (action items "ACBARRILEXPL", action items "ACEXPLOTACASA") with
       | Some _, _ -> Barrel
       | None, Some fields -> station fields
-      | None, None -> Option.value (boat items) ~default:Scenery)
+      | None, None -> (
+          match action items "ACCASA" with
+          | Some fields -> house items fields
+          | None -> Option.value (boat items) ~default:Scenery))
 
 let eyes ~sight ~about =
   let usual = Watch.usual in
@@ -307,7 +335,7 @@ let thing items ~at =
     let watch =
       match role with
       | Commando -> None
-      | Soldier _ | Barrel | Station _ | Boat _ | Decoy | Scenery ->
+      | Soldier _ | Barrel | Station _ | Boat _ | House _ | Decoy | Scenery ->
           watch items ~name:(name_of items ~at)
     in
     {
@@ -323,7 +351,7 @@ let thing items ~at =
   match (animation, role) with
   | Some animation, _ -> Some (one animation)
   (* The map shows it. *)
-  | None, Station _ -> Some (one "")
+  | None, (Station _ | House _) -> Some (one "")
   | None, (Commando | Soldier _ | Barrel | Boat _ | Decoy | Scenery) -> None
 
 (* [$Angulo] in a macro is the [.Angulo] of the thing that uses it, or what the

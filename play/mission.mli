@@ -30,6 +30,15 @@ type role =
       radius : float;
       seats : seat list;  (** the first is the one who rows it *)
     }
+  | House of {
+      hides : bool;
+          (** the player's men can hide in it, as in no barracks or prison *)
+      building : string option;
+          (** the thing it is the door of: with that, it blows up *)
+      box : int * int * int * int;
+          (** where a click is on it, on the map's picture: left and top, from
+              its own place, width and height *)
+    }  (** known by its door, which the map shows *)
   | Decoy  (** the player's, which draws soldiers by its sound *)
   | Scenery
 

@@ -323,6 +323,29 @@ held, and star shows it at its own size again.
   of digits too, as many keyboards have no pad.
 - How fast the view scrolls at another size is a guess: as fast on the screen.
 
+## Houses
+
+- A thing made of the macro `CASA` is a house's door, at the place where men go
+  in and come out. The map shows the house itself.
+- It is a prison where its `CARCEL` is 1, a barracks where its
+  `NUMREGENSOLDIERS` is over 0, and else a place to hide in. The player's men
+  can go into the last alone, 20 of them at most, and nobody who carries
+  something.
+- `BOXSELECCIONREL` is where a click is on it, from its place on the map's
+  picture: left, top, width and height. -15, -55, 31 and 50 where it isn't
+  given.
+- The door opens in 6 ticks once someone is at it, stays open for 5 after the
+  last has gone through, and shuts in 6.
+- Inside, one isn't seen and nothing hits him; he can't shoot, and can stay
+  as long as he likes. With him chosen, any click on the ground is an order to
+  come out and go there.
+- A soldier who leaves his round, and who saw one of the player's men go in,
+  goes in after him. With a soldier in the house, each of the men there is shot
+  for 30 in every fifth tick. He comes out once there are none, and looks to
+  all four sides. That he stays for a second at least is a guess.
+- `TOKENCASA` names the building the door is of. When that blows up, whoever is
+  inside dies, and the house is gone.
+
 ## How far it is checked
 
 The missions' own starts are a test of the rules on seeing, since a mission
@@ -334,9 +357,13 @@ prisoner is among them, and patrols that should still be indoors may be.
 
 ## Not in the engine yet
 
-Of the first mission: hiding in its three houses, the truck, footprints in the
+Of the first mission: the truck, footprints in the
 snow, folding the dinghy, the flames and the crater of an explosion, and what
 the men answer.
+
+Of houses: the soldiers who come out of a barracks, prisons, the door's own
+picture where a map has one, and the photograph in the knapsack that brings a
+man out.
 
 Of the screen: several views at once (F2 to F7), the red mark that
 Shift-click leaves on the ground and whoever sees it is shown by, a face that
