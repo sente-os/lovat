@@ -16,6 +16,7 @@ type sector = {
   blind : bool;
       (** whether it stops every look, however low the file says it is: a rock
           or a cliff *)
+  climbed : bool;  (** whether a climber gets up and down its sides *)
 }
 
 type t = { points : (float * float) array; sectors : sector array }

@@ -33,12 +33,17 @@ type block = {
   rise : float * float * float;
   edges : edge list;
   blind : bool;
+  water : bool;  (** that a boat can be on *)
 }
+
+(* The middle of a side one climbs: where he stands under it and on top. *)
+type wall = { foot : Place.t; top : Place.t }
 
 type t = {
   blocks : block array;  (** every sector *)
   sectors : sector option array;  (** [None] where one cannot stand *)
   bends : bend array;
+  walls : wall list;
 }
 
 (* A guess: in the original's missions, sectors side by side differ by at most
@@ -263,9 +268,69 @@ let blocks ({ points; sectors } : Sectors.t) =
       rise = sector.slope;
       edges = List.map edge (sides sector);
       blind = sector.blind;
+      water =
+        (sector.walkable
+        &&
+        match sector.surface with
+        | Shallow | Deep -> true
+        | Bare | Snow -> false);
     }
   in
   Array.mapi block sectors
+
+(* How far from the wall he is when he begins. *)
+let from_wall = 5.
+
+(* A lower wall than this is a step. *)
+let least_wall = 8.
+
+let walls ({ points; sectors } : Sectors.t) =
+  let sides_of n = List.map (fun side -> (side, n)) (sides sectors.(n)) in
+  let all = List.concat (List.init (Array.length sectors) sides_of) in
+  let same (a, b) (c, d) = (a = c && b = d) || (a = d && b = c) in
+  let wall n (a, b) other =
+    let (ax, ay), (bx, by) = (points.(a), points.(b)) in
+    let x = (ax +. bx) /. 2. and y = (ay +. by) /. 2. in
+    let stand n =
+      let sector = sectors.(n) in
+      let inside =
+        middle
+          (Array.map
+             (fun corner ->
+               let x, y = points.(corner) in
+               { Place.x; y; z = 0. })
+             sector.corners)
+      in
+      (* Straight away from the wall, to the side the sector is on. *)
+      let along = Float.max 0.001 (Float.hypot (bx -. ax) (by -. ay)) in
+      let dx = (by -. ay) /. along and dy = (ax -. bx) /. along in
+      let way =
+        if ((inside.x -. x) *. dx) +. ((inside.y -. y) *. dy) > 0. then
+          from_wall
+        else -.from_wall
+      in
+      on sector.slope ~x:(x +. (way *. dx)) ~y:(y +. (way *. dy))
+    in
+    let one = stand n and two = stand other in
+    if Float.abs (one.z -. two.z) <= least_wall then None
+    else if one.z < two.z then Some { foot = one; top = two }
+    else Some { foot = two; top = one }
+  in
+  List.concat
+    (List.mapi
+       (fun n (sector : Sectors.sector) ->
+         if sector.climbed && can_stand sector then
+           List.filter_map
+             (fun (side, other) ->
+               if
+                 other <> n
+                 && can_stand sectors.(other)
+                 && List.exists (same side) (sides sector)
+               then wall n side other
+               else None)
+             all
+         else [])
+       (Array.to_list sectors))
 
 let of_sectors (ground : Sectors.t) =
   let over = neighbours ground in
@@ -302,6 +367,7 @@ let of_sectors (ground : Sectors.t) =
     blocks = blocks ground;
     sectors;
     bends = Array.of_list (List.mapi bend corners);
+    walls = walls ground;
   }
 
 (* A look's way through one sector, as distances along it. Below [horizon], as
@@ -310,7 +376,7 @@ type leg = { through : block; enters : float; leaves : float; horizon : float }
 
 (* The legs of a look from [from], the first last, and whether it got as far as
    [far] before the map's edge or a rock. *)
-let legs t ~within ~(from : Place.t) ~dx ~dy ~far =
+let legs ?(through_rocks = false) t ~within ~(from : Place.t) ~dx ~dy ~far =
   let ground_at block along =
     height block.rise ~x:(from.x +. (along *. dx)) ~y:(from.y +. (along *. dy))
   in
@@ -335,7 +401,7 @@ let legs t ~within ~(from : Place.t) ~dx ~dy ~far =
         let leaves = Float.max enters along in
         let legs = { through = block; enters; leaves; horizon } :: legs in
         match Option.map (fun beyond -> t.blocks.(beyond)) edge.beyond with
-        | Some next when left > 0 && not next.blind ->
+        | Some next when left > 0 && (through_rocks || not next.blind) ->
             let top =
               Float.max (ground_at block leaves) (ground_at next leaves)
             in
@@ -366,6 +432,19 @@ let clear t ~from (goal : Place.t) =
         match legs t ~within ~from ~dx ~dy ~far with
         | last :: _, true -> (goal.z -. from.z) /. far >= last.horizon
         | _, (true | false) -> false)
+
+let reached t ~from (goal : Place.t) =
+  let far = between from goal in
+  if far < 1. then true
+  else
+    let dx = (goal.x -. from.x) /. far and dy = (goal.y -. from.y) /. far in
+    match block_of t from with
+    | None -> false
+    | Some within -> (
+        match legs ~through_rocks:true t ~within ~from ~dx ~dy ~far with
+        | _, false | [], true -> false
+        | [ _ ], true -> true
+        | _ :: before :: _, true -> (goal.z -. from.z) /. far >= before.horizon)
 
 let seen_along t ~within ~(from : Place.t) ~angle ~far ~tall =
   let turn = angle *. Float.pi /. 180. in
@@ -405,25 +484,45 @@ let standing t =
        (fun n sector -> Option.map (fun sector -> (n, sector)) sector)
        (Array.to_list t.sectors))
 
-let shown_at t ~x ~y =
-  let sine, cosine =
-    let down = 40. *. Float.pi /. 180. in
-    (sin down, cos down)
-  in
+(* The one place of a slope that the map's picture shows there, if any. *)
+let drawn_at (a, b, c) ~x ~y =
+  let down = 40. *. Float.pi /. 180. in
   let x = float_of_int x and y = float_of_int y in
+  let steep = sin down -. (b *. cos down) in
+  if Float.abs steep < 0.001 then None
+  else
+    let y = (y +. (cos down *. ((a *. x) +. c))) /. steep in
+    Some (on (a, b, c) ~x ~y)
+
+let shown_at t ~x ~y =
   let shown (_, sector) =
-    let a, b, c = sector.slope in
-    (* The one place of its slope that is drawn there. *)
-    let steep = sine -. (b *. cosine) in
-    if Float.abs steep < 0.001 then None
-    else
-      let y = (y +. (cosine *. ((a *. x) +. c))) /. steep in
-      let place = on sector.slope ~x ~y in
-      if holds sector.corners place then Some place else None
+    Option.bind (drawn_at sector.slope ~x ~y) (fun place ->
+        if holds sector.corners place then Some place else None)
   in
   List.sort
     (fun (a : Place.t) (b : Place.t) -> Float.compare b.z a.z)
     (List.filter_map shown (standing t))
+
+let water_at t ~x ~y =
+  Array.find_map
+    (fun block ->
+      if not block.water then None
+      else
+        Option.bind (drawn_at block.rise ~x ~y) (fun place ->
+            if holds block.shape place then Some place else None))
+    t.blocks
+
+let afloat t place =
+  Array.exists (fun block -> block.water && holds block.shape place) t.blocks
+
+let stands t (place : Place.t) ~step =
+  List.find_map
+    (fun (_, sector) ->
+      let on_it = on sector.slope ~x:place.x ~y:place.y in
+      if Float.abs (on_it.z -. place.z) <= step && holds sector.corners on_it
+      then Some on_it
+      else None)
+    (standing t)
 
 let sector_of t place =
   Option.map fst
@@ -521,3 +620,33 @@ let way t ~from goal =
               | _ :: _ | [] -> place :: way)
             way [])
         through
+
+type stage =
+  | On_foot of Place.t list
+  | Climb of { foot : Place.t; top : Place.t; up : bool }
+
+let way_over t ~from goal =
+  (* The nearest first; a wall once climbed is not climbed again. *)
+  let rec over from walls =
+    match way t ~from goal with
+    | Some way -> Some [ On_foot way ]
+    | None ->
+        let nearest a b =
+          Float.compare (between from a.foot) (between from b.foot)
+        in
+        List.find_map
+          (fun ({ foot; top } as wall) ->
+            let others = List.filter (fun other -> other != wall) walls in
+            let climb ~up start landing =
+              Option.bind (way t ~from start) (fun there ->
+                  Option.map
+                    (fun later ->
+                      On_foot there :: Climb { foot; top; up } :: later)
+                    (over landing others))
+            in
+            match climb ~up:true foot top with
+            | Some legs -> Some legs
+            | None -> climb ~up:false top foot)
+          (List.sort nearest walls)
+  in
+  over from t.walls

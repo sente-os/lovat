@@ -6,6 +6,7 @@ type sector = {
   surface : surface;
   walkable : bool;
   blind : bool;
+  climbed : bool;
 }
 
 type t = { points : (float * float) array; sectors : sector array }
@@ -76,6 +77,7 @@ let sector ~points n words =
             surface;
             walkable = walkable flags;
             blind = blind flags;
+            climbed = flags land 64 <> 0;
           },
           words )
   | Some _ | None -> Error (Bad_sector n)

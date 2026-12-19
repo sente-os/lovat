@@ -152,6 +152,11 @@ let test_patrol () =
   Alcotest.(check (option int))
     "never, at one who stands" None
     (first (patrol false) [ man 20. ]);
+  Alcotest.(check (option int))
+    "at once, with no patience" (Some 6)
+    (first
+       (Mind.make (Patient { moves = 0; approaches = false }) ~leaves:true)
+       [ man 200. ]);
   let _, did = lives 10 (sees [ man 200. ]) (patrol true) in
   Alcotest.(check bool)
     "the corporal walks up" true

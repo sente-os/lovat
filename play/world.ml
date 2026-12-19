@@ -1,13 +1,14 @@
 module Place = Formats.Place
 module People = Map.Make (Int)
 
-type move = { name : string; since : float; lasts : float }
-type errand = Stab | Lift
+type move = { name : string; since : float; lasts : float; again : bool }
+type errand = Stab | Lift | Board
 type cue = { sound : string; at : Place.t }
 type blast = { at : Place.t; since : float }
 
 (* What soldiers hear. *)
 type noise = { place : Place.t; radius : float; by : int }
+type climb = { foot : Place.t; top : Place.t; up : bool; gone : float }
 
 (* Bullets still to come of a burst, across where he aims. *)
 type burst = { aim : Place.t; left : int }
@@ -35,6 +36,10 @@ type body = {
   hurt : bool;  (** hit since he last thought *)
   fuse : bool;  (** explodes in the next tick *)
   burns : int option;  (** for how many ticks its explosion has gone on *)
+  rides : (int * int) option;  (** a boat, and a seat of it from 0 *)
+  legs : Ground.stage list;  (** what is left of a way over walls *)
+  climbs : climb option;
+  stuck : int;  (** for how many ticks a boat has not got on *)
   before : Place.t;  (** where he was a tick ago *)
 }
 
@@ -61,6 +66,7 @@ type person = {
   move : move option;
   tool : string option;
   load : Mission.role option;
+  aboard : bool;
 }
 
 type target = [ `Yes | `No ]
@@ -74,7 +80,7 @@ let soldiers_life = 100
 
 let life_of (man : Mission.one) =
   match man.role with
-  | Soldier _ | Station _ | Scenery -> soldiers_life
+  | Soldier _ | Station _ | Boat _ | Scenery -> soldiers_life
   | Barrel -> 1
   | Commando -> (
       match man.name with
@@ -86,12 +92,12 @@ let life_of (man : Mission.one) =
 let is_soldier body =
   match body.man.role with
   | Mission.Soldier _ -> true
-  | Commando | Barrel | Station _ | Scenery -> false
+  | Commando | Barrel | Station _ | Boat _ | Scenery -> false
 
 let is_barrel body =
   match body.man.role with
   | Mission.Barrel -> true
-  | Commando | Soldier _ | Station _ | Scenery -> false
+  | Commando | Soldier _ | Station _ | Boat _ | Scenery -> false
 
 let is_ours body = Mission.ours body.man
 let place body = Walk.at body.man.walk
@@ -116,7 +122,7 @@ let body_of (man : Mission.one) =
       (match man.role with
       | Soldier { temper; leaves; weapon = _; patrol = _ } ->
           Some (Mind.make temper ~leaves)
-      | Commando | Barrel | Station _ | Scenery -> None);
+      | Commando | Barrel | Station _ | Boat _ | Scenery -> None);
     round = None;
     bound = None;
     blocked = false;
@@ -132,6 +138,10 @@ let body_of (man : Mission.one) =
     hurt = false;
     fuse = false;
     burns = None;
+    rides = None;
+    legs = [];
+    climbs = None;
+    stuck = 0;
     before = Walk.at man.walk;
   }
 
@@ -171,7 +181,7 @@ let towards (a : Place.t) ~angle ~far =
   { a with x = a.x +. (far *. cos turn); y = a.y +. (far *. sin turn) }
 
 let play name lasts body =
-  { body with doing = Some { name; since = 0.; lasts } }
+  { body with doing = Some { name; since = 0.; lasts; again = false } }
 
 (* Beside him: the first of the ways round, ahead first, where there is room. *)
 let beside t body =
@@ -221,7 +231,7 @@ let hit t n ~damage harm =
   match find t n with
   | Some body when there body && not body.dead -> (
       match body.man.role with
-      | Scenery -> t
+      | Boat _ | Scenery -> t
       | Station _ -> (
           match (harm, body.burns) with
           | Blast, None ->
@@ -239,7 +249,8 @@ let hit t n ~damage harm =
             cue
               (change t n (fun body ->
                    let body =
-                     if is_ours body then { (still body) with errand = None }
+                     if is_ours body then
+                       { (still body) with errand = None; legs = [] }
                      else body
                    in
                    let body = { body with life = left; hurt = true } in
@@ -268,6 +279,23 @@ let hit t n ~damage harm =
               at)
   | Some _ | None -> t
 
+let tall body =
+  match body.man.role with
+  | Mission.Barrel -> 20.
+  | (Commando | Soldier _) when body.dead || lying body -> 5.
+  | Commando | Soldier _ | Station _ | Boat _ | Scenery -> 40.
+
+(* From a blast, which begins 40 up, to the top of one's nearest side. *)
+let reached t at body =
+  let goal = place body in
+  let far = distance at goal in
+  let goal =
+    if far <= wide then at else towards goal ~angle:(facing goal at) ~far:wide
+  in
+  Ground.reached t.ground
+    ~from:{ at with z = at.z +. 40. }
+    { goal with z = (place body).z +. tall body }
+
 (* Whatever stands in a blast, unless the ground shelters it. *)
 let blast t n at ~radius ~damage =
   let t = noise (cue t "EXPLO1" at) ~by:n at 1200. in
@@ -277,7 +305,7 @@ let blast t n at ~radius ~damage =
       if
         other <> n && there body
         && distance at (place body) <= radius +. wide
-        && Ground.clear t.ground ~from:at (place body)
+        && reached t at body
       then hit t other ~damage Blast
       else t)
     t.bodies t
@@ -287,7 +315,7 @@ let explode t n body =
   let t = change t n (fun body -> { body with fuse = false }) in
   match body.man.role with
   | Mission.Station { radius; damage; _ } -> blast t n at ~radius ~damage
-  | Barrel | Commando | Soldier _ | Scenery ->
+  | Barrel | Commando | Soldier _ | Boat _ | Scenery ->
       blast
         (change t n (fun body -> { body with gone = true }))
         n at ~radius:100. ~damage:20000
@@ -334,7 +362,8 @@ let drawing = 5
 
 let ours t n =
   match find t n with
-  | Some body when is_ours body && acts body -> Some body
+  | Some body when is_ours body && acts body && Option.is_none body.climbs ->
+      Some body
   | Some _ | None -> None
 
 let busy body =
@@ -344,7 +373,26 @@ let busy body =
   | Some { name; _ } -> String.equal name "HERIDO1"
   | None -> false
 
-let go t numbers ~run places =
+(* The green beret alone climbs, and with nothing in his arms. *)
+let climber body =
+  String.equal body.man.name "COMANDO" && Option.is_none body.carries
+
+(* Over walls, where there is no other way. *)
+let legs_to t body places =
+  let from = place body in
+  if
+    climber body
+    && not
+         (List.exists
+            (fun goal -> Option.is_some (Ground.way t.ground ~from goal))
+            places)
+  then
+    Option.value
+      (List.find_map (Ground.way_over t.ground ~from) places)
+      ~default:[]
+  else []
+
+let walk t numbers ~run places =
   let men =
     List.filter_map
       (fun n -> Option.map (fun body -> (n, body)) (ours t n))
@@ -364,8 +412,268 @@ let go t numbers ~run places =
                 { man with gait = Walking; walk = Walk.at_speed 2.5 man.walk }
             | (Running | Walking | Crawling), _ -> man
           in
-          { body with man; errand = None }))
+          { body with man; errand = None; legs = legs_to t body places }))
     t men told
+
+(* {2 In a boat} *)
+
+let riders t boat =
+  List.filter_map
+    (fun (n, body) ->
+      match body.rides with
+      | Some (its, seat) when Int.equal its boat && acts body -> Some (n, seat)
+      | Some _ | None -> None)
+    (People.bindings t.bodies)
+
+(* The marine alone can row. *)
+let rows body = String.equal body.man.name "LANCHERO"
+
+let rower t boat =
+  List.find_map
+    (fun (n, seat) ->
+      match find t n with
+      | Some body when seat = 0 && rows body -> Some n
+      | Some _ | None -> None)
+    (riders t boat)
+
+let seated (boat : body) (seat : Mission.seat) =
+  let angle = Walk.angle boat.man.walk in
+  let at = towards (place boat) ~angle ~far:seat.ahead in
+  Walk.standing (towards at ~angle:(angle +. 90.) ~far:seat.aside) ~angle
+
+(* One who can row sits first, and whoever sat there moves. *)
+let board t n ~boat:number =
+  match (find t n, find t number) with
+  | Some body, Some ({ man = { role = Boat { seats; _ }; _ }; _ } as boat) -> (
+      let taken = List.map snd (riders t number) in
+      let free =
+        List.filter
+          (fun seat -> not (List.exists (Int.equal seat) taken))
+          (List.init (List.length seats) Fun.id)
+      in
+      let sit t n seat =
+        match List.nth_opt seats seat with
+        | None -> t
+        | Some where ->
+            change t n (fun body ->
+                let man =
+                  { body.man with gait = Walking; walk = seated boat where }
+                in
+                { body with man; rides = Some (number, seat); errand = None })
+      in
+      match (free, rower t number) with
+      | [], _ -> t
+      | free, None when rows body -> (
+          match List.find_opt (fun (_, seat) -> seat = 0) (riders t number) with
+          | Some (first, _) ->
+              let last = List.fold_left Int.max 0 free in
+              sit (sit t first last) n 0
+          | None -> sit t n 0)
+      | free, (Some _ | None) ->
+          let later = List.filter (fun seat -> seat > 0) free in
+          sit t n (match later with seat :: _ -> seat | [] -> 0))
+  | _, _ -> t
+
+(* Where he can get out of it: his seat's own way first, then all round. *)
+let ashore t body boat (seat : Mission.seat) ~radius ~towards:goals =
+  let from = place boat and ahead = Walk.angle boat.man.walk in
+  let out angle =
+    let spot = towards from ~angle ~far:((2. *. wide) +. radius) in
+    Option.bind (Ground.stands t.ground spot ~step:35.) (fun spot ->
+        let man = { body.man with walk = Walk.standing spot ~angle } in
+        let there goal =
+          distance spot goal <= 1.
+          || Option.is_some (Ground.way t.ground ~from:spot goal)
+        in
+        if List.exists there goals then Some man else None)
+  in
+  List.find_map
+    (fun n -> out (ahead +. seat.out +. (3. *. float_of_int n)))
+    (List.init 120 Fun.id)
+
+let sail t boat at =
+  change t boat (fun body -> { body with bound = Some at; stuck = 0 })
+
+(* In a boat that lies still he gets out, if he can walk on from there. The
+   one who rows takes it there otherwise. *)
+let go_by_boat t n ~run ~water places =
+  match find t n with
+  | Some ({ rides = Some (number, seat); _ } as body) -> (
+      match find t number with
+      | Some ({ man = { role = Boat { seats; radius; _ }; _ }; _ } as boat) -> (
+          let out =
+            match (boat.bound, List.nth_opt seats seat) with
+            | None, Some seat -> ashore t body boat seat ~radius ~towards:places
+            | Some _, _ | None, None -> None
+          in
+          match (out, water, places) with
+          | Some man, _, _ ->
+              walk
+                (change t n (fun body -> { body with man; rides = None }))
+                [ n ] ~run places
+          | None, Some at, _ | None, None, at :: _ ->
+              if Option.equal Int.equal (rower t number) (Some n) then
+                sail t number at
+              else t
+          | None, None, [] -> t)
+      | Some _ | None -> t)
+  | Some _ | None -> t
+
+(* On a wall he goes on to its end first, and from there. *)
+let go_from_wall t n places =
+  match find t n with
+  | Some { climbs = Some { foot; top; up; _ }; dead = false; _ } ->
+      let from = if up then top else foot in
+      let legs =
+        Option.value
+          (List.find_map (Ground.way_over t.ground ~from) places)
+          ~default:[]
+      in
+      change t n (fun body -> { body with legs; errand = None })
+  | Some _ | None -> t
+
+let go t numbers ~run ?water places =
+  let t = List.fold_left (fun t n -> go_from_wall t n places) t numbers in
+  let rides n =
+    match find t n with
+    | Some { rides = Some _; _ } -> true
+    | Some { rides = None; _ } | None -> false
+  in
+  let aboard, afoot = List.partition rides numbers in
+  let aboard = List.filter (fun n -> Option.is_some (ours t n)) aboard in
+  List.fold_left
+    (fun t n -> go_by_boat t n ~run ~water places)
+    (walk t afoot ~run places) aboard
+
+(* {2 Up a wall, and down} *)
+
+let between (a : Place.t) (b : Place.t) part =
+  let at a b = a +. ((b -. a) *. part) in
+  { Place.x = at a.x b.x; y = at a.y b.y; z = at a.z b.z }
+
+(* Where one is so many ticks after he began, or [None] once he is done. Up, he
+   is slow until his head is 15 over the edge; down, he backs over it first. *)
+let climbed { foot; top; up; gone } =
+  let high = top.z -. foot.z in
+  let at height = Some { foot with z = foot.z +. height } in
+  if up then
+    let slow = Float.max 0. (high -. 25.) in
+    let slowly = slow /. 2. in
+    let quickly = (high -. slow) /. 4. in
+    if gone < slowly then at (2. *. gone)
+    else if gone < slowly +. quickly then at (slow +. (4. *. (gone -. slowly)))
+    else
+      let over = (gone -. slowly -. quickly) /. 5. in
+      if over < 1. then Some (between { foot with z = top.z } top over)
+      else None
+  else
+    let back = distance foot top in
+    let down = gone -. back in
+    let first = Float.min 15. high in
+    if down < 0. then Some (between top { foot with z = top.z } (gone /. back))
+    else if down < first /. 4. then at (high -. (4. *. down))
+    else
+      let left = high -. first -. (3. *. (down -. (first /. 4.))) in
+      if left > 0. then at left else None
+
+let climb_on t n body =
+  match (body.climbs, body.legs) with
+  | Some climb, _ -> (
+      let angle = facing climb.foot climb.top in
+      let gone = climb.gone +. 1. in
+      let stand at body =
+        { body with man = { body.man with walk = Walk.standing at ~angle } }
+      in
+      match climbed { climb with gone } with
+      | Some at ->
+          change t n (fun body ->
+              { (stand at body) with climbs = Some { climb with gone } })
+      | None ->
+          change t n (fun body ->
+              let at = if climb.up then climb.top else climb.foot in
+              { (stand at body) with climbs = None; doing = None }))
+  | None, _ :: _ when Walk.moving body.man.walk -> t
+  | None, On_foot way :: legs ->
+      change t n (fun body ->
+          let stops =
+            List.map (fun at -> { Walk.at; wait = 0.; angle = None }) way
+          in
+          let man = Order.stand_up body.man in
+          let walk =
+            Walk.along stops Stay ~speed:2.5 ~from:(place body)
+              ~angle:(Walk.angle body.man.walk)
+          in
+          { body with legs; man = { man with walk; gait = Walking } })
+  | None, Climb { foot; top; up } :: legs ->
+      change (cue t "ESCALA" foot) n (fun body ->
+          {
+            body with
+            legs;
+            climbs = Some { foot; top; up; gone = 0. };
+            doing =
+              Some
+                {
+                  name = "ESCALAR_CICLICO";
+                  since = 0.;
+                  lasts = Float.infinity;
+                  again = true;
+                };
+          })
+  | None, [] -> t
+
+let float_on t n (body : body) =
+  match (body.man.role, body.bound, rower t n) with
+  | Mission.Boat { speed; _ }, Some bound, Some _ ->
+      let from = place body in
+      let far = distance from bound in
+      if far *. far < (speed *. speed) +. 64. then
+        change t n (fun body -> { body with bound = None })
+      else
+        let ahead = Walk.angle body.man.walk in
+        let round angle = angle -. (360. *. Float.round (angle /. 360.)) in
+        let off = round (facing from bound -. ahead) in
+        let back = Float.abs off > 135. && far < 120. in
+        let off = if back then round (off +. 180.) else off in
+        (* Its two sides are rowed apart, neither faster than 5. *)
+        let more = 30. *. Float.abs off *. Float.pi /. 180. in
+        let part = Float.min 1. (5. /. (speed +. more)) in
+        let far = if back then -.speed *. part else speed *. part in
+        let next = towards from ~angle:ahead ~far in
+        let angle = ahead +. (off *. part) in
+        let gets_on = Ground.afloat t.ground next in
+        change t n (fun body ->
+            let stuck = if gets_on then 0 else body.stuck + 1 in
+            {
+              body with
+              man =
+                {
+                  body.man with
+                  walk = Walk.standing (if gets_on then next else from) ~angle;
+                };
+              stuck;
+              (* It turns on the spot for as long as it has to. *)
+              bound =
+                (if stuck >= 3 && Float.abs off < 30. then None else Some bound);
+            })
+  | _, Some _, None -> (
+      match body.man.role with
+      | Boat _ -> change t n (fun body -> { body with bound = None })
+      | Commando | Soldier _ | Barrel | Station _ | Scenery -> t)
+  | _, _, _ -> t
+
+(* Whoever is in it goes where it goes. *)
+let carry_along t n body =
+  match body.rides with
+  | None -> t
+  | Some (number, seat) -> (
+      match find t number with
+      | Some ({ man = { role = Boat { seats; _ }; _ }; _ } as boat) -> (
+          match List.nth_opt seats seat with
+          | Some seat ->
+              change t n (fun body ->
+                  { body with man = { body.man with walk = seated boat seat } })
+          | None -> t)
+      | Some _ | None -> t)
 
 let on_ours t n f = match ours t n with Some _ -> change t n f | None -> t
 
@@ -465,7 +773,8 @@ let use t n ~on ~run =
   | Some ({ held = Some tool; _ } as body), Some target when not (busy body)
     -> (
       let sent errand =
-        change t n (fun body -> { body with errand = Some (errand, on, run) })
+        change t n (fun body ->
+            { body with legs = []; errand = Some (errand, on, run) })
       in
       match gun tool with
       | Some gun -> if target.dead then t else shoot t n body tool gun on target
@@ -477,9 +786,22 @@ let use t n ~on ~run =
             change t n (fun body ->
                 {
                   body with
+                  legs = [];
                   errand = Some (Lift, on, run && not (is_barrel target));
                 })
           else t)
+  | _, _ -> t
+
+let embark t n ~boat ~run =
+  match (ours t n, find t boat) with
+  | Some { rides = None; _ }, Some { man = { role = Boat _; _ }; _ } ->
+      change t n (fun body ->
+          {
+            body with
+            legs = [];
+            errand = Some (Board, boat, run);
+            bound = None;
+          })
   | _, _ -> t
 
 (* A tick on the way to whom he is sent to, and what he does there. *)
@@ -495,17 +817,39 @@ let on_errand t n body =
             match errand with
             | Stab -> acts target
             | Lift -> can_lift body target
+            | Board -> there target
           in
           let reached =
-            distance from at <= touching && Float.abs (from.z -. at.z) < 1.
+            match (errand, target.man.role) with
+            | Board, Boat { radius; _ } ->
+                distance from at <= radius +. wide +. 2.
+            | (Stab | Lift | Board), _ ->
+                distance from at <= touching && Float.abs (from.z -. at.z) < 1.
+          in
+          (* A boat may lie where he can't walk. *)
+          let goals =
+            match target.man.role with
+            | Boat { radius; _ } ->
+                let nearest (a : Place.t) b =
+                  Float.compare (distance from a) (distance from b)
+                in
+                List.sort nearest
+                  (List.filter_map
+                     (fun n ->
+                       let angle = 15. *. float_of_int n in
+                       Ground.stands t.ground ~step:35.
+                         (towards at ~angle ~far:(radius +. wide)))
+                     (List.init 24 Fun.id))
+            | Commando | Soldier _ | Barrel | Station _ | Scenery -> [ at ]
           in
           let stopped body =
             let body = standing body ~angle:(facing from at) in
             { body with errand = None; man = Order.stand_up body.man }
           in
           match (wanted, errand) with
-          | false, (Stab | Lift) ->
+          | false, (Stab | Lift | Board) ->
               change t n (fun body -> { (still body) with errand = None })
+          | true, Board when reached -> board t n ~boat:whom
           | true, Stab when reached ->
               change (cue t "CUCHI" from) n (fun body ->
                   {
@@ -520,7 +864,7 @@ let on_errand t n body =
                     if is_barrel target then play "COGEBARRIL" 3. body else body)
               in
               change t whom (fun body -> { body with carried = true })
-          | true, (Stab | Lift) ->
+          | true, (Stab | Lift | Board) ->
               (* The way again, whenever he has gone from where it ends. *)
               let stale =
                 match body.bound with
@@ -530,7 +874,7 @@ let on_errand t n body =
               in
               if not stale then t
               else
-                let man = Order.go t.ground ~run [ at ] body.man in
+                let man = Order.go t.ground ~run goals body.man in
                 if Walk.moving man.walk then
                   change t n (fun body -> { body with man; bound = Some at })
                 else change t n (fun body -> { body with errand = None })))
@@ -651,7 +995,7 @@ let act n t (act : Mind.act) =
 let patrol body =
   match body.man.role with
   | Mission.Soldier { patrol; _ } -> patrol
-  | Commando | Barrel | Station _ | Scenery -> None
+  | Commando | Barrel | Station _ | Boat _ | Scenery -> None
 
 let mates body other =
   match (patrol body, patrol other) with
@@ -675,7 +1019,7 @@ let seen_by t body =
                 Mind.who = n;
                 at = place other;
                 moved = distance other.before (place other);
-                wanted = other.wanted;
+                wanted = other.wanted || Option.is_some other.rides;
               }
           else None)
         (People.bindings t.bodies)
@@ -839,7 +1183,7 @@ let burn t n body =
   | Mission.Station { lasts; _ }, Some burnt ->
       change t n (fun body ->
           { body with burns = Some (burnt + 1); gone = burnt + 1 >= lasts })
-  | (Station _ | Commando | Soldier _ | Barrel | Scenery), _ -> t
+  | (Station _ | Commando | Soldier _ | Barrel | Boat _ | Scenery), _ -> t
 
 (* Once it is over it stays as it ended. *)
 let judge t =
@@ -864,7 +1208,8 @@ let ruins t =
     (fun _ body ruins ->
       match (body.man.role, body.burns) with
       | Mission.Station { ruin; _ }, Some burnt when burnt >= 4 -> ruin @ ruins
-      | (Station _ | Commando | Soldier _ | Barrel | Scenery), _ -> ruins)
+      | (Station _ | Commando | Soldier _ | Barrel | Boat _ | Scenery), _ ->
+          ruins)
     t.bodies []
 
 let tick t =
@@ -901,6 +1246,9 @@ let tick t =
       (with_acting (fun t n body -> if busy body then t else on_errand t n body))
       t
   in
+  let t = each (with_acting float_on) t in
+  let t = each (with_acting climb_on) t in
+  let t = each (with_acting carry_along) t in
   let t = judge (unmark (each (with_acting burn) t)) in
   {
     t with
@@ -959,6 +1307,7 @@ let people t =
             one = body.man;
             health = float_of_int body.life /. float_of_int body.full;
             alive = not body.dead;
+            aboard = Option.is_some body.rides;
             move = body.doing;
             tool = body.held;
             load =

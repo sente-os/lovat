@@ -192,12 +192,13 @@ let test_barrels () =
     "the other blew up too" true
     (Option.is_none (person blown 4));
   let walls =
-    List.init 12 (fun n -> if n mod 4 = 2 && n <> 6 then rock else field)
+    List.init 12 (fun n ->
+        if n mod 4 = 2 && n <> 6 then ("0 0 90", 0, 384) else field)
   in
   let sheltered =
     World.after 10. (shoot_barrel ~ground:(ground walls) [ soldier 310. 90. ])
   in
-  Alcotest.(check bool) "a rock is shelter" true (alive sheltered 2)
+  Alcotest.(check bool) "a house is shelter" true (alive sheltered 2)
 
 let outcome =
   Alcotest.testable
@@ -209,7 +210,9 @@ let outcome =
       | World.Won, World.Won | Lost, Lost -> true
       | (Won | Lost), _ -> false)
 
+(* A station stands in the middle of what stops every look to it. *)
 let test_end () =
+  let house = List.init 12 (fun n -> if n = 6 then rock else field) in
   let ends = Alcotest.(check (option outcome)) in
   let shot others =
     shoot_barrel ~objectives:[ "RADIO" ] (station 290. 150. :: others)
@@ -217,6 +220,15 @@ let test_end () =
   ends "not at once" None (World.outcome (World.after 40. (shot [])));
   ends "once it has burnt out" (Some Won)
     (World.outcome (World.after 60. (shot [])));
+  ends "in a house of its own" (Some Won)
+    (World.outcome
+       (World.after 60.
+          (shoot_barrel ~ground:(ground house) ~objectives:[ "RADIO" ]
+             [
+               one ~name:"RADIO"
+                 (Station { radius = 10.; damage = 200; lasts = 50; ruin = [] })
+                 250. 190.;
+             ])));
   ends "with a man beside it" (Some Lost)
     (World.outcome (World.after 60. (shot [ marine 390. 150. ])));
   let safe =
@@ -226,6 +238,95 @@ let test_end () =
   ends "a shot does nothing to it" None (World.outcome (World.after 100. shot));
   ends "nothing to blow up" None
     (World.outcome (World.after 10. (world [ green_beret 50. 150. ])))
+
+let dinghy =
+  one ~name:"BALSA"
+    (Boat
+       {
+         speed = 4.;
+         radius = 30.;
+         seats =
+           [
+             { ahead = 15.; aside = 0.; out = 30. };
+             { ahead = -15.; aside = 6.; out = -60. };
+           ];
+       })
+
+(* Land, a river 200 wide, and land. *)
+let river =
+  ground
+    (List.init 12 (fun n ->
+         if n mod 4 = 1 || n mod 4 = 2 then ("0 0 0", 3, 384) else field))
+
+let aboard world number =
+  match person world number with Some { aboard; _ } -> aboard | None -> false
+
+let test_boat () =
+  let began =
+    world ~ground:river
+      [
+        green_beret 50. 150.; marine 50. 50.; dinghy 125. 150.; soldier 350. 20.;
+      ]
+  in
+  Alcotest.(check bool)
+    "there is no way on foot" true
+    (Float.equal
+       (at
+          (World.after 200.
+             (World.go began [ 0 ] ~run:false [ place 350. 150. ]))
+          0)
+         .x
+       50.);
+  let in_it =
+    List.fold_left
+      (fun world n ->
+        World.after 100. (World.embark world n ~boat:2 ~run:false))
+      began [ 0; 1 ]
+  in
+  Alcotest.(check (list bool))
+    "both are in it" [ true; true ]
+    (List.map (aboard in_it) [ 0; 1 ]);
+  let row who = World.go in_it [ who ] ~run:false ~water:(place 275. 150.) [] in
+  Alcotest.check near "only the marine rows" 125.
+    (at (World.after 50. (row 0)) 2).x;
+  let across = World.after 60. (row 1) in
+  Alcotest.(check bool) "it is across" true ((at across 2).x > 260.);
+  Alcotest.(check bool) "and they with it" true ((at across 0).x > 240.);
+  let out =
+    World.after 60. (World.go across [ 0; 1 ] ~run:false [ place 360. 150. ])
+  in
+  Alcotest.(check (list bool))
+    "both get out" [ false; false ]
+    (List.map (aboard out) [ 0; 1 ]);
+  Alcotest.(check bool) "and walk on" true ((at out 0).x > 330.)
+
+(* A ridge right across, 70 high, that can be climbed. *)
+let ridge =
+  ground
+    (List.init 12 (fun n -> if n mod 4 = 1 then ("0 0 70", 0, 448) else field))
+
+let test_climb () =
+  let began = world ~ground:ridge [ green_beret 50. 150.; marine 50. 50. ] in
+  let sent = World.go began [ 0; 1 ] ~run:false [ place 250. 150. ] in
+  (* 45 to the wall, a climb of 23 slow ticks, 6 and 5 more. *)
+  Alcotest.(check bool)
+    "he climbs slowly" true
+    (let height = (at (World.after 35. sent) 0).z in
+     height > 20. && height < 45.);
+  Alcotest.(check (option string))
+    "and looks it" (Some "ESCALAR_CICLICO")
+    (match person (World.after 35. sent) 0 with
+    | Some { move = Some move; _ } -> Some move.name
+    | Some { move = None; _ } | None -> None);
+  let there = World.after 400. sent in
+  Alcotest.check near "over it" 250. (at there 0).x;
+  Alcotest.check near "and down again" 0. (at there 0).z;
+  Alcotest.check near "nobody else is" 50. (at there 1).x;
+  let again =
+    World.go (World.after 35. sent) [ 0 ] ~run:false [ place 350. 250. ]
+  in
+  Alcotest.check near "sent elsewhere from the wall" 350.
+    (at (World.after 400. again) 0).x
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
@@ -237,6 +338,8 @@ let () =
           case "aim" test_aim;
           case "stab" test_knife;
           case "carry" test_load;
+          case "cross water" test_boat;
+          case "climb" test_climb;
         ] );
       ( "soldiers",
         [ case "shoot" test_shot_at; case "go to look, and back" test_round ] );

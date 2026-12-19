@@ -3,6 +3,7 @@ module Script = Formats.Script
 
 type gait = Walking | Running | Crawling
 type weapon = Rifle | Pistol | Machine_gun
+type seat = { ahead : float; aside : float; out : float }
 
 type role =
   | Commando
@@ -19,6 +20,7 @@ type role =
       lasts : int;
       ruin : Formats.Volumes.swap list;
     }
+  | Boat of { speed : float; radius : float; seats : seat list }
   | Scenery
 
 type one = {
@@ -34,7 +36,7 @@ type one = {
 let ours one =
   match one.role with
   | Commando -> true
-  | Soldier _ | Barrel | Station _ | Scenery -> false
+  | Soldier _ | Barrel | Station _ | Boat _ | Scenery -> false
 
 type item = { kind : string; at_hand : bool }
 
@@ -162,6 +164,38 @@ let station fields =
       ruin = List.filter_map swap (lists fields "CAMBIATILES");
     }
 
+let boat items =
+  let seat fields =
+    Option.map
+      (fun (at : Place.t) ->
+        {
+          ahead = at.x;
+          aside = at.y;
+          out = Option.value (Script.number fields "ANGULOSALIDA") ~default:0.;
+        })
+      (Script.place fields "ENTRADA")
+  in
+  let anywhere name =
+    match Script.anywhere items name with
+    | Some (Word word) -> float_of_string_opt word
+    | Some (List _) | None -> None
+  in
+  match action items "ACPILOTAJE" with
+  | None -> None
+  | Some fields -> (
+      match
+        Option.map String.uppercase_ascii (Script.word fields "TIPOVEH")
+      with
+      | Some "BALSA" ->
+          Some
+            (Boat
+               {
+                 speed = Option.value (anywhere "VELMAX") ~default:4.;
+                 radius = Option.value (anywhere "R") ~default:30.;
+                 seats = List.filter_map seat (lists fields "INFO");
+               })
+      | Some _ | None -> None)
+
 (* The four ways a lone soldier behaves: [2], he goes to see what he heard. *)
 let role items =
   let soldier =
@@ -197,7 +231,7 @@ let role items =
       match (action items "ACBARRILEXPL", action items "ACEXPLOTACASA") with
       | Some _, _ -> Barrel
       | None, Some fields -> station fields
-      | None, None -> Scenery)
+      | None, None -> Option.value (boat items) ~default:Scenery)
 
 let eyes ~sight ~about =
   let usual = Watch.usual in
@@ -248,7 +282,7 @@ let thing items ~at =
     let watch =
       match role with
       | Commando -> None
-      | Soldier _ | Barrel | Station _ | Scenery ->
+      | Soldier _ | Barrel | Station _ | Boat _ | Scenery ->
           watch items ~name:(name_of items ~at)
     in
     {
@@ -265,7 +299,7 @@ let thing items ~at =
   | Some animation, _ -> Some (one animation)
   (* The map shows it. *)
   | None, Station _ -> Some (one "")
-  | None, (Commando | Soldier _ | Barrel | Scenery) -> None
+  | None, (Commando | Soldier _ | Barrel | Boat _ | Scenery) -> None
 
 (* [$Angulo] in a macro is the [.Angulo] of the thing that uses it, or what the
    macro's own list of variables gives: [CAngulo.0] is a text, by its first
@@ -341,7 +375,8 @@ let element ~macro items =
 (* One that never stops takes nobody prisoner: it shoots. *)
 let patrol_temper items ~corporal =
   match Script.number items "NONSTOP" with
-  | Some nonstop when nonstop > 0. -> Mind.Nervous 0
+  | Some nonstop when nonstop > 0. ->
+      Mind.Patient { moves = 0; approaches = false }
   | Some _ | None ->
       let moves =
         Option.value (Script.number items "TOLERANCIA") ~default:100.

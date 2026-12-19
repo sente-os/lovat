@@ -79,7 +79,8 @@ let towards (a : Place.t) (b : Place.t) =
 let limit t =
   match t.temper with
   | Nervous threshold -> Int.max 1 threshold
-  | Patient { moves; approaches = _ } -> Int.max 1 moves
+  (* One that takes no prisoners waits for nothing. *)
+  | Patient { moves; approaches = _ } -> Int.max 0 moves
 
 let roused t = t.nerve >= limit t
 

@@ -4,6 +4,12 @@
 type gait = Walking | Running | Crawling
 type weapon = Rifle | Pistol | Machine_gun
 
+type seat = {
+  ahead : float;  (** of the boat's middle *)
+  aside : float;
+  out : float;  (** the way one gets out, in degrees from ahead *)
+}
+
 type role =
   | Commando  (** whom the player leads *)
   | Soldier of {
@@ -19,6 +25,11 @@ type role =
       lasts : int;  (** ticks *)
       ruin : Formats.Volumes.swap list;  (** what the map becomes *)
     }  (** a building to blow up, which only an explosion does *)
+  | Boat of {
+      speed : float;
+      radius : float;
+      seats : seat list;  (** the first is the one who rows it *)
+    }
   | Scenery
 
 type one = {

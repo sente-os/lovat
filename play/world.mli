@@ -15,6 +15,7 @@ type move = {
   name : string;  (** the animation's sequence *)
   since : float;  (** ticks since it began *)
   lasts : float;  (** [infinity] for one that stays at its end *)
+  again : bool;  (** it goes round and round instead *)
 }
 
 type person = {
@@ -25,6 +26,7 @@ type person = {
   move : move option;  (** instead of standing or walking *)
   tool : string option;  (** what he has in hand, as a knapsack names it *)
   load : Mission.role option;  (** what he carries *)
+  aboard : bool;  (** he sits in a boat *)
 }
 
 val people : t -> person list
@@ -45,8 +47,20 @@ val ruins : t -> Formats.Volumes.swap list
 
     For a commando who is dead, and for a number that is none's, nothing. *)
 
-val go : t -> int list -> run:bool -> Formats.Place.t list -> t
-(** As {!Order.go_together}. *)
+val go :
+  t ->
+  int list ->
+  run:bool ->
+  ?water:Formats.Place.t ->
+  Formats.Place.t list ->
+  t
+(** As {!Order.go_together}, and the green beret over walls where there is no
+    other way. Those in a boat that lies still get out, where there is a way on
+    from its side; else the one who rows takes it to [water], or towards the
+    first of the places. *)
+
+val embark : t -> int -> boat:int -> run:bool -> t
+(** He goes to the boat and gets in, if there is room. *)
 
 val lie_down : t -> int -> t
 val stand_up : t -> int -> t
