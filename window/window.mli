@@ -12,13 +12,15 @@ val error_to_string : error -> string
 
 val open_ :
   title:string ->
+  full:bool ->
   smallest:int * int ->
   largest:int * int ->
   int * int ->
   (t, error) result
 (** A window of that width and height, or as much of it as the screen has room
-    for, which the player can make any size between the other two. The mouse has
-    no pointer over it: the picture is to show one. *)
+    for, which the player can make any size between the other two; or the whole
+    screen, at the size it has, if it is to be [full]. The mouse has no pointer
+    over it: the picture is to show one. *)
 
 val close : t -> unit
 

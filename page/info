@@ -1,0 +1,14 @@
+package	commandos
+program	games/commandos/Commandos
+signature	application/x-vnd.sente-commandos
+data	Commandos Behind Enemy Lines
+data-check	WARGAME.DIR
+window	--windowed
+full-screen	--fullscreen
+title	Commandos: Behind Enemy Lines
+developer	Pyro Studios
+publisher	Eidos Interactive
+genre	Stealth; Strategy
+released	1998-08-28
+description	Lead a handful of Allied specialists, each with a trade of their own, through twenty missions behind the German lines, from Norway and Africa to Normandy and the Rhine. Watch where the guards look, pass when they turn away, and leave nobody behind.\n\nPlayed by Sente's own engine, made anew. It needs the original game's files, from your own copy.
+wikipedia	https://en.wikipedia.org/wiki/Commandos:_Behind_Enemy_Lines

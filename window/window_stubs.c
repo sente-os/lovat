@@ -52,9 +52,9 @@ static int at_most(int wanted, int room, int smallest) {
   return wanted < smallest ? smallest : wanted;
 }
 
-value commandos_window_open(value title, value size, value smallest,
-                            value largest) {
-  CAMLparam4(title, size, smallest, largest);
+value commandos_window_open(value title, value full, value size,
+                            value smallest, value largest) {
+  CAMLparam5(title, full, size, smallest, largest);
   CAMLlocal1(v);
   struct window w = {0};
   SDL_Rect screen;
@@ -69,7 +69,10 @@ value commandos_window_open(value title, value size, value smallest,
   if (SDL_WasInit(SDL_INIT_VIDEO) &&
       (w.window = SDL_CreateWindow(String_val(title), SDL_WINDOWPOS_CENTERED,
                                    SDL_WINDOWPOS_CENTERED, wide, high,
-                                   SDL_WINDOW_RESIZABLE)) &&
+                                   SDL_WINDOW_RESIZABLE |
+                                       (Bool_val(full)
+                                            ? SDL_WINDOW_FULLSCREEN_DESKTOP
+                                            : 0))) &&
       (w.renderer = SDL_CreateRenderer(w.window, -1,
                                        SDL_RENDERER_PRESENTVSYNC))) {
     SDL_SetWindowMinimumSize(w.window, Int_val(Field(smallest, 0)),

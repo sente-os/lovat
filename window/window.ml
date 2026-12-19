@@ -70,8 +70,12 @@ type input = {
 }
 
 external raw_open :
-  string -> int * int -> int * int -> int * int -> (handle, string) result
-  = "commandos_window_open"
+  string ->
+  bool ->
+  int * int ->
+  int * int ->
+  int * int ->
+  (handle, string) result = "commandos_window_open"
 
 external raw_close : handle -> unit = "commandos_window_close"
 external raw_input : handle -> raw_input = "commandos_window_input"
@@ -83,8 +87,8 @@ external seconds : unit -> float = "commandos_window_seconds"
 
 let sdl result = Result.map_error (fun message -> Sdl message) result
 
-let open_ ~title ~smallest ~largest size =
-  sdl (raw_open title size smallest largest)
+let open_ ~title ~full ~smallest ~largest size =
+  sdl (raw_open title full size smallest largest)
 
 let close = raw_close
 
