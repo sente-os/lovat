@@ -1,6 +1,6 @@
 (tests
- (names test_formats test_picture test_play)
- (modules test_formats test_picture test_play made)
+ (names test_formats test_picture test_play test_mind)
+ (modules test_formats test_picture test_play test_mind made)
  (libraries formats picture play alcotest))
 
 (test
