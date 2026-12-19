@@ -376,7 +376,11 @@ let men t =
       else None)
     (World.people t.world)
 
-let on_map places = List.map Formats.Place.on_map places
+(* The mission keeps some soldiers beside the map until they are wanted. *)
+let on_map t places =
+  List.filter
+    (fun (x, y) -> x >= 0 && y >= 0 && x < width t && y < height t)
+    (List.map Formats.Place.on_map places)
 
 (* What is to be blown up, while it stands. *)
 let goals t =
@@ -411,9 +415,9 @@ let panel t ~notebook ~seen ~width ~height ~side =
   let notebook =
     {
       Desk.shown = notebook;
-      ours = on_map (List.map place (ours t));
-      theirs = on_map (List.map place (soldiers t));
-      goals = on_map (goals t);
+      ours = on_map t (List.map place (ours t));
+      theirs = on_map t (List.map place (soldiers t));
+      goals = on_map t (goals t);
       seen;
     }
   in
