@@ -22,6 +22,7 @@ picture/  a map drawn from its tiles, and who is on it, behind what hides them
 play/     a mission: who is in it, the ways they walk, where one can, and
           whom a guard sees
 window/   SDL2, in C: a window that shows part of a picture, and its input
+sound/    SDL2, in C: sounds, several at once
 bin/      the program
 docs/     rules.md: how the original behaves, in words
 test/     tests, on files they make themselves

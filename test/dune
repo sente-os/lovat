@@ -2,3 +2,8 @@
  (names test_formats test_picture test_play)
  (modules test_formats test_picture test_play made)
  (libraries formats picture play alcotest))
+
+(test
+ (name test_sound)
+ (modules test_sound)
+ (libraries sound unix threads.posix alcotest))
