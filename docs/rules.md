@@ -219,6 +219,8 @@ and the strap are beside the map, not over it.
   `INTERROG`, 100 left of it and 5 down.
 - The strap, `BARS0000.RLE` and `BARS0001.RLE` under it, 36 wide, runs down
   the right edge from 45, whether or not anybody is led.
+  The inner 6 of it are clear but for the buckles, and ours shows the map
+  there.
 - The knapsack, `MOCHILA.RLE`, 112 by 149, is in the bottom right corner while
   somebody is led. Tab moves it, the strap and the notebook to the left; the
   knapsack and the strap are then mirrored, and so are the places of the

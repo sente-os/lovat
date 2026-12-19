@@ -246,6 +246,21 @@ let test_notebook () =
 
 module Panel = Picture.Panel
 
+(* As the original's is: clear, six wide, along its inner edge. *)
+let strap ~height colour =
+  let width = 36 in
+  let cover =
+    Bytes.init (width * height) (fun n ->
+        if n mod width < 6 then '\000' else '\002')
+  in
+  match
+    Formats.Sprite.make ~width ~height ~palette:(Array.make 256 colour)
+      ~colours:(Bytes.make (width * height) '\000')
+      ~cover
+  with
+  | Ok sprite -> sprite
+  | Error `Sizes_differ -> Alcotest.fail "a strap's own sizes"
+
 let button ?(outline = 9) width height colour =
   {
     Panel.face = block ~width ~height colour;
@@ -255,7 +270,7 @@ let button ?(outline = 9) width height colour =
 let pictures =
   {
     Panel.bar = (block ~width:100 ~height:45 10, block ~width:90 ~height:45 11);
-    strap = (block ~width:36 ~height:50 12, block ~width:36 ~height:40 13);
+    strap = (strap ~height:50 12, strap ~height:40 13);
     frame = block ~width:62 ~height:44 1;
     blood = block ~width:9 ~height:36 3;
     lie_down = button 40 20 20;
@@ -321,16 +336,16 @@ let test_sides () =
   let right = panel 0 and left = panel ~side:Panel.Left 0 in
   on "the strap" (Some Panel.Bare) right (610, 300);
   on "the map beside it" None right (603, 300);
-  on "moved to the left" (Some Panel.Bare) left (35, 300);
+  on "moved to the left" (Some Panel.Bare) left (29, 300);
   on "which leaves the right" None left (610, 300);
   let room side =
     let left, top, width, height = Panel.room ~width:640 ~height:480 ~side in
     [ left; top; width; height ]
   in
   Alcotest.(check (list int))
-    "what is left" [ 0; 45; 604; 435 ] (room Panel.Right);
+    "what is left" [ 0; 45; 610; 435 ] (room Panel.Right);
   Alcotest.(check (list int))
-    "and on the other side" [ 36; 45; 604; 435 ] (room Panel.Left)
+    "and on the other side" [ 30; 45; 610; 435 ] (room Panel.Left)
 
 let test_knapsack () =
   let items =
@@ -386,6 +401,23 @@ let test_drawn () =
   shows "and none beside the page" 0 dotted (490, 107);
   shows "the corner" 25 whole (550, 230);
   shows "with the mouse over that" 9 ~over:Panel.Corner whole (550, 230)
+
+(* What is left for the map and what the panel draws leave nothing of the frame
+   before to be seen. *)
+let test_whole side () =
+  let canvas = Canvas.create ~width:640 ~height:480 in
+  let left, top, width, height = Panel.room ~width:640 ~height:480 ~side in
+  for y = top to top + height - 1 do
+    for x = left to left + width - 1 do
+      Canvas.set canvas ~x ~y 1
+    done
+  done;
+  Panel.draw (panel ~side 0) canvas;
+  let pixels = Canvas.pixels canvas in
+  let bare =
+    List.filter (fun n -> Int.equal pixels.{n} 0) (List.init (640 * 480) Fun.id)
+  in
+  Alcotest.(check int) "pixels not drawn" 0 (List.length bare)
 
 let test_health () =
   let blood health =
@@ -444,6 +476,8 @@ let () =
           case "the knapsack" test_knapsack;
           case "the notebook" test_pages;
           case "drawn in order" test_drawn;
+          case "no gap beside the strap" (test_whole Panel.Right);
+          case "nor at the left" (test_whole Panel.Left);
           case "a man's health" test_health;
         ] );
     ]

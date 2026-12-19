@@ -54,6 +54,10 @@ type t = {
 
 let bar_height = 45
 let strap_width = 36
+
+(* Its picture is clear along its inner edge but for the buckles, and the map is
+   seen there. *)
+let webbing_width = 30
 let first_face = 5
 let between_faces = 65
 
@@ -65,9 +69,9 @@ let notebook_top = 47
 let corner_left = 6
 
 let room ~width ~height ~side =
-  ( (match side with Left -> strap_width | Right -> 0),
+  ( (match side with Left -> webbing_width | Right -> 0),
     bar_height,
-    Int.max 1 (width - strap_width),
+    Int.max 1 (width - webbing_width),
     Int.max 1 (height - bar_height) )
 
 let knapsack_at t =
@@ -168,8 +172,8 @@ let on_webbing t ~x ~y =
   y < bar_height
   ||
   match t.side with
-  | Left -> x < strap_width
-  | Right -> x >= t.width - strap_width
+  | Left -> x < webbing_width
+  | Right -> x >= t.width - webbing_width
 
 let at t ~x ~y =
   let on_button (left, top, button, part) =
