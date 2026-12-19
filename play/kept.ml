@@ -1,4 +1,4 @@
-type slot = Quick | Slot of int
+type slot = Quick | Together | Slot of int
 type t = { mission : int; name : string; rest : Form.value }
 
 let ( let* ) = Option.bind
@@ -32,6 +32,7 @@ let file ~folder slot =
   Filename.concat folder
     (match slot with
     | Quick -> "kept-quick"
+    | Together -> "kept-together"
     | Slot n -> Printf.sprintf "kept-%d" (n + 1))
 
 let save ~folder slot t = Settings.write (file ~folder slot) (to_string t)

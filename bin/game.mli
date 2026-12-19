@@ -32,8 +32,7 @@ val share : t -> mine:int list -> t
 (** The player leads [mine] alone, and their orders wait to be {!asked} for. A
     man they wanted is led as soon as he is theirs. *)
 
-val alone : t -> t
-(** Not together any more. *)
+val is_shared : t -> bool
 
 val asked : t -> t * Play.Command.t list * int option
 (** The orders since it was last called; and a man the player has clicked on who

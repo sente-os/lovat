@@ -104,7 +104,7 @@ let key = function
   | '\004' -> Some (Arrow `Right)
   | '\016' .. '\026' as key -> Some (F (Char.code key - 15))
   | 'A' .. 'Z' as letter -> Some (Control (Char.lowercase_ascii letter))
-  | ('a' .. 'z' | '0' .. '9' | ' ' | '-') as typed -> Some (Char typed)
+  | ('a' .. 'z' | '0' .. '9' | ' ' | '-' | '.') as typed -> Some (Char typed)
   | _ -> None
 
 let input t =

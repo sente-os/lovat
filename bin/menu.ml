@@ -16,14 +16,12 @@ type request =
   | Watch of string
   | Credits
   | Become of Play.Users.t
+  | Host
+  | Visit
   | Quit
 
 type art = {
-  behind : Canvas.t;
-  large : Banner.t;
-  chosen : Banner.t;
-  plain : Banner.t;
-  pointer : Formats.Sprite.t option;
+  look : Choices.look;
   help : Canvas.t list;
   words : Formats.Texts.t;
 }
@@ -32,6 +30,7 @@ type page =
   | Main
   | New_game
   | Missions
+  | Multiplayer
   | Keep
   | Take_up
   | Naming of { slot : int; name : string }
@@ -106,11 +105,14 @@ let art files =
   let* words = Files.read files "DATOS/MISIONES/GLOBAL.STR" in
   Ok
     {
-      behind;
-      large;
-      chosen;
-      plain;
-      pointer = Formats.Wad.find pointers "C_FACA.RLE";
+      look =
+        {
+          Choices.behind;
+          large;
+          chosen;
+          plain;
+          pointer = Formats.Wad.find pointers "C_FACA.RLE";
+        };
       help =
         List.filter_map
           (fun name ->
@@ -157,7 +159,7 @@ let settings t = t.settings
 (* {1 Its pages} *)
 
 let film n = Printf.sprintf "TUT_%d.AVI" n
-let mission_name t mission = words t.art (Printf.sprintf "3N%02d" mission)
+let mission_name art mission = words art (Printf.sprintf "3N%02d" mission)
 let slot_name t slot = Option.value (t.saved slot) ~default:(words t.art "USLT")
 let turned keep = Turn (fun _ settings -> keep settings)
 
@@ -166,6 +168,7 @@ let title t =
   | Main -> words t.art "MMEN"
   | New_game -> words t.art "NGAM"
   | Missions -> words t.art "3OTH"
+  | Multiplayer -> words t.art "MTIT"
   | Keep | Naming _ -> words t.art "SGAM"
   | Take_up -> words t.art "LGAM"
   | Password _ | Wrong_password -> words t.art "PASS"
@@ -184,7 +187,16 @@ let title t =
 let lines t =
   let word key act = [ (words t.art key, act) ] in
   let when_ is lines = if is then lines else [] in
-  let { Play.Settings.volume; halts; speaks; warns; ambient; merits = _ } =
+  let {
+    Play.Settings.volume;
+    halts;
+    speaks;
+    warns;
+    ambient;
+    player;
+    server;
+    merits = _;
+  } =
     t.settings
   in
   let back = word "EXIT" Back in
@@ -204,6 +216,7 @@ let lines t =
     | New_game ->
         [
           word "SPLA" (Ask (Play Play.Campaign.first));
+          word "MPLA" (Open Multiplayer);
           word "3TUT" (Open Tutorials);
           when_ t.playing (word "REST" (Ask Again));
           when_
@@ -216,8 +229,21 @@ let lines t =
     | Missions ->
         [
           List.map
-            (fun mission -> (mission_name t mission, Ask (Play mission)))
+            (fun mission -> (mission_name t.art mission, Ask (Play mission)))
             (Play.Settings.reached t.settings);
+          back;
+        ]
+    | Multiplayer ->
+        let written key text = (words t.art key ^ " " ^ text ^ "_", Nothing) in
+        let named = not (String.equal (String.trim player) "") in
+        [
+          [ written "REPN" player; written "RESA" server ];
+          (* The original had its server in a program of its own, so it has no
+             words for this. *)
+          when_ named [ ("HOST A GAME", Ask Host) ];
+          when_
+            (named && not (String.equal server ""))
+            (word "BEJG" (Ask Visit));
           back;
         ]
     | Keep ->
@@ -321,46 +347,22 @@ let lines t =
           word "3WGT" (Ask (Watch (film 1)));
           List.mapi
             (fun n mission ->
-              (mission_name t mission, Ask (Watch (film (n + 2)))))
+              (mission_name t.art mission, Ask (Watch (film (n + 2)))))
             Play.Campaign.training;
           back;
         ]
     | Training ->
         [
           List.map
-            (fun mission -> (mission_name t mission, Ask (Play mission)))
+            (fun mission -> (mission_name t.art mission, Ask (Play mission)))
             Play.Campaign.training;
           back;
         ]
     | Help _ -> []
     | Sure -> [ word "YES_" (Ask Quit); word "NO__" Back ])
 
-(* {1 Where its lines are} *)
-
-let pitch t = Banner.height t.art.chosen + 8
-let top t = Banner.height t.art.large + 40
-
-(* Those that have room, round the one that is chosen. *)
-let first_shown t count =
-  let room = Int.max 1 ((snd t.size - top t - 20) / pitch t) in
-  if count <= room then 0
-  else Int.max 0 (Int.min (count - room) (t.at - (room / 2)))
-
-let line_top t count n =
-  let shown = first_shown t count in
-  let free = snd t.size - top t - (Int.min count 99 * pitch t) in
-  top t + Int.max 0 (free / 3) + ((n - shown) * pitch t)
-
-let line_under t (x, y) =
-  let lines = lines t in
-  let count = List.length lines in
-  let middle = fst t.size / 2 in
-  List.find_index
-    (fun (n, (words, _)) ->
-      let half = (Banner.width t.art.chosen words / 2) + 10 in
-      let from = line_top t count n in
-      y >= from && y < from + pitch t && Int.abs (x - middle) <= half)
-    (List.mapi (fun n line -> (n, line)) lines)
+let line_under t at =
+  Choices.under t.art.look ~size:t.size ~at:t.at (List.map fst (lines t)) at
 
 (* {1 What the player does} *)
 
@@ -369,9 +371,9 @@ let first_line t =
   match t.page with
   | User _ -> List.length (sentences t.art "MEUS")
   | New_user _ -> List.length (sentences t.art "CUSR")
-  | Main | New_game | Missions | Keep | Take_up | Naming _ | Password _
-  | Wrong_password | Options | Preferences | Tutorials | Theory | Training
-  | Help _ | Sure ->
+  | Main | New_game | Missions | Multiplayer | Keep | Take_up | Naming _
+  | Password _ | Wrong_password | Options | Preferences | Tutorials | Theory
+  | Training | Help _ | Sure ->
       0
 
 let on_page t page =
@@ -402,6 +404,7 @@ let choose t ~by =
   match chosen t with Some act -> done_ t ~by act | None -> (t, None)
 
 let longest_name = 24
+let longest_player = 16
 let without_last word = String.sub word 0 (Int.max 0 (String.length word - 1))
 
 let typed t (key : Window.key) =
@@ -421,10 +424,36 @@ let typed t (key : Window.key) =
       let word = word ^ String.make 1 (Char.uppercase_ascii c) in
       (on_page t (Password word), None)
   | Password word, Backspace -> (on_page t (Password (without_last word)), None)
-  | User name, Char c when String.length name < longest_name ->
+  | User name, Char c
+    when String.length name < longest_name && not (Char.equal c '.') ->
       let name = name ^ String.make 1 (Char.uppercase_ascii c) in
       (on_page t (User name), None)
   | User name, Backspace -> (on_page t (User (without_last name)), None)
+  | Multiplayer, (Char _ | Backspace) when t.at <= 1 ->
+      let { Play.Settings.player; server; _ } = t.settings in
+      let written ~may ~longest text =
+        match key with
+        | Char c when may c && String.length text < longest ->
+            text ^ String.make 1 (Char.uppercase_ascii c)
+        | Backspace -> without_last text
+        | Char _ | Control _ | F _ | Arrow _ | Enter | Escape | Tab -> text
+      in
+      let settings =
+        if t.at = 0 then
+          {
+            t.settings with
+            player =
+              written
+                ~may:(fun c -> not (Char.equal c '.'))
+                ~longest:longest_player player;
+          }
+        else
+          {
+            t.settings with
+            server = written ~may:Party.Link.may_be_address ~longest:15 server;
+          }
+      in
+      ({ t with settings }, None)
   | _, Escape -> back t
   | (Sure | New_user _), Char 'n' -> back t
   | (Sure | New_user _), Char 'y' -> choose (on_page t t.page) ~by:1
@@ -443,9 +472,9 @@ let typed t (key : Window.key) =
 let clicked t (click : Window.click) =
   match t.page with
   | Help _ -> back t
-  | Main | New_game | Missions | Keep | Take_up | Naming _ | Password _
-  | Wrong_password | Options | Preferences | User _ | New_user _ | Tutorials
-  | Theory | Training | Sure -> (
+  | Main | New_game | Missions | Multiplayer | Keep | Take_up | Naming _
+  | Password _ | Wrong_password | Options | Preferences | User _ | New_user _
+  | Tutorials | Theory | Training | Sure -> (
       match line_under t click.at with
       | Some at ->
           (* On a line that turns, its left half is less. *)
@@ -482,36 +511,13 @@ let after (input : Window.input) t =
 
 (* {1 Drawing it} *)
 
-(* As large as covers it all, its middle in the middle. *)
-let lay_whole picture canvas =
-  let width = Canvas.width canvas and height = Canvas.height canvas in
-  let wide = Canvas.width picture and high = Canvas.height picture in
-  let scale =
-    Float.max
-      (float_of_int width /. float_of_int wide)
-      (float_of_int height /. float_of_int high)
-  in
-  let places length own =
-    Array.init length (fun n ->
-        (own / 2)
-        + Float.to_int (Float.floor (float_of_int (n - (length / 2)) /. scale)))
-  in
-  Canvas.paste_picked canvas ~from:picture ~x:0 ~y:0
-    ~columns:(places width wide) ~rows:(places height high)
-
-let lay_behind art canvas = lay_whole art.behind canvas
-
-let title_at art canvas ~x ~y words =
-  Banner.draw_middle canvas art.large ~x ~y words
-
-let line art canvas ~x ~y words =
-  Banner.draw_middle canvas art.plain ~x ~y words
+let lay_behind art canvas = Choices.lay_behind art.look canvas
+let look art = art.look
 
 let draw t =
   let width, height = t.size in
   let canvas = Canvas.create ~width ~height in
   lay_behind t.art canvas;
-  let x = width / 2 in
   (match t.page with
   | Help n ->
       Option.iter
@@ -520,23 +526,13 @@ let draw t =
             ~x:((width - Canvas.width page) / 2)
             ~y:((height - Canvas.height page) / 2))
         (List.nth_opt t.art.help n)
-  | Main | New_game | Missions | Keep | Take_up | Naming _ | Password _
-  | Wrong_password | Options | Preferences | User _ | New_user _ | Tutorials
-  | Theory | Training | Sure ->
-      title_at t.art canvas ~x ~y:20 (title t);
-      let lines = lines t in
-      let count = List.length lines in
-      List.iteri
-        (fun n (words, _) ->
-          let y = line_top t count n in
-          if y >= top t && y + pitch t <= height then
-            Banner.draw_middle canvas
-              (if n = t.at then t.art.chosen else t.art.plain)
-              ~x ~y words)
-        lines);
-  (match (t.mouse, t.art.pointer) with
-  | Some (x, y), Some pointer -> Canvas.lay_sprite canvas ~x ~y pointer
-  | Some _, None | None, (Some _ | None) -> ());
+  | Main | New_game | Missions | Multiplayer | Keep | Take_up | Naming _
+  | Password _ | Wrong_password | Options | Preferences | User _ | New_user _
+  | Tutorials | Theory | Training | Sure ->
+      Choices.lay t.art.look canvas ~title:(title t) ~at:t.at
+        (List.map fst (lines t)));
+  Choices.lay_pointer t.art.look canvas t.mouse;
   canvas
 
-let title = title_at
+let title art = Choices.title art.look
+let line art = Choices.line art.look

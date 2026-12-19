@@ -12,7 +12,7 @@ type marked = {
   on_panel : Panel.part option;  (** where the button went down *)
 }
 
-type ask = For_menu | Keep | Take_up
+type ask = For_menu | Keep | Take_up | Hold
 
 (* One of several views of the map, while another is the active one. *)
 type pane = {
@@ -39,6 +39,7 @@ type t = {
   asks : ask option;  (** what is done in this time *)
   tells : (string * float) option;
       (** words over it, and for how many seconds more *)
+  notice : string list;  (** and those that stay *)
   cues : Play.World.cue list;
   said : (string * Play.Voice.line) list;
 }
@@ -135,6 +136,7 @@ let make game ~briefed size =
     over_for = 0.;
     asks = None;
     tells = None;
+    notice = [];
     cues = [];
     said = [];
   }
@@ -305,6 +307,7 @@ let typed t (key : Window.key) =
   | Char 'd' -> take [ "IT_TRAJEBUZO"; "IT_INSIGNIA" ]
   | Char 'q' -> take [ "IT_SEGNUELO" ]
   | Char 'i' -> take [ "IT_ACTSENUELOON"; "IT_ACTSENUELOOFF" ]
+  | Char 'p' when Game.is_shared t.game -> { t with asks = Some Hold }
   | Char 'p' -> { t with page = Some Paused }
   | Char ('0' .. '9' as digit) ->
       with_game t (Game.lead t.game (Char.code digit - Char.code '0'))
@@ -505,16 +508,29 @@ let pointed t seconds (input : Window.input) =
     rested = (if same then t.rested +. seconds else 0.);
   }
 
-let gone_on seconds (input : Window.input) t =
-  match t.page with
-  | Some page ->
+type time = Own | Shared of Party.Guest.gone_by option
+
+let game_after seconds time game =
+  match time with
+  | Own -> Game.after seconds game
+  | Shared None -> game
+  | Shared (Some { world; cues; said; anew = _; tells = _ }) ->
+      Game.goes_on game ~seconds ~world ~cues ~said
+
+let gone_on seconds time (input : Window.input) t =
+  match (t.page, time) with
+  | Some page, Own ->
       { (on_page t page input) with marked = None; cues = []; said = [] }
-  | None ->
+  | Some page, Shared _ ->
+      let game = game_after seconds time t.game in
+      let t = on_page { t with game } page input in
+      { t with marked = None; cues = Game.cues game; said = Game.said game }
+  | None, _ ->
       let over = on_notebook (Option.bind input.mouse (part_at t)) in
       let t =
         {
           t with
-          game = Game.after seconds t.game;
+          game = game_after seconds time t.game;
           notebook =
             Notebook.after (seconds *. ticks_in_a_second) ~over t.notebook;
         }
@@ -525,9 +541,9 @@ let gone_on seconds (input : Window.input) t =
       others_follow
         (scrolled (nearer (mark t input) seconds input) seconds input)
 
-let after seconds (input : Window.input) t =
+let after seconds time (input : Window.input) t =
   let t =
-    gone_on seconds input (pointed (resized t input.size) seconds input)
+    gone_on seconds time input (pointed (resized t input.size) seconds input)
   in
   let over_for =
     match Game.outcome t.game with
@@ -541,6 +557,12 @@ let after seconds (input : Window.input) t =
   ({ t with over_for; tells; asks = None }, t.asks)
 
 let tell t words = { t with tells = Some (words, 1.5) }
+let share t ~mine = with_game t (Game.share t.game ~mine)
+let notice t notice = { t with notice }
+
+let asked t =
+  let game, orders, wants = Game.asked t.game in
+  (with_game t game, orders, wants)
 
 (* {1 Drawing it} *)
 
@@ -653,6 +675,13 @@ let draw t =
       Picture.Words.draw t.screen ~x:(width / 2) ~y:(height / 3) ~size:3 white
         words)
     t.tells;
+  List.iteri
+    (fun n words ->
+      let width, height = size t in
+      Picture.Words.draw t.screen ~x:(width / 2)
+        ~y:((height / 4) + (n * 30))
+        ~size:2 white words)
+    t.notice;
   (match (t.page, t.mouse) with
   | Some page, at ->
       draw_page t page;

@@ -2,7 +2,7 @@
     first line of which says which mission it is, and what the player called it.
 *)
 
-type slot = Quick | Slot of int
+type slot = Quick | Together  (** a game with others *) | Slot of int
 
 type t = {
   mission : int;

@@ -569,6 +569,29 @@ Options takes a name, and each has their own settings, missions and kept games.
 Ours are in folders of their own under `users`, and who gives no name has the
 game's. It is asked between missions alone.
 
+## Playing together
+
+As the manual and the game's own words have it: up to six play one mission, over
+TCP/IP. They write the server's address and their name. The host alone chooses
+the mission, keeps it and takes it up again. Each chooses men to lead, at least
+one, and it can't begin before every man is led, nor with one player. A man can
+be left and taken during the mission. Where a player leaves, the rest have to
+take his men before it goes on.
+
+What is ours:
+
+- The original's server is a program of its own, and the first to connect is the
+  host. Here the host's own game is the server.
+- Every computer plays the mission itself. The host says twenty times a second
+  that a tick goes by, and which orders come before it, so all carry out the same
+  ones at the same time. Every five seconds it sends a sum of its world, and the
+  whole of it to whoever has another.
+- All wait for a computer that is more than three seconds behind; after twenty
+  seconds it is out.
+- The original keeps out whoever answers slowly. Here nobody is kept out.
+- All twenty missions can be chosen, whatever each player has won, and a mission
+  won together earns nothing. Both are guesses.
+
 ## How far it is checked
 
 The missions' own starts are a test of the rules on seeing, since a mission

@@ -4,6 +4,8 @@ type t = {
   speaks : bool;
   warns : bool;
   ambient : bool;
+  player : string;
+  server : string;
   merits : (int * int) list;
 }
 
@@ -16,6 +18,8 @@ let usual =
     speaks = true;
     warns = true;
     ambient = true;
+    player = "";
+    server = "";
     merits = [];
   }
 
@@ -45,6 +49,8 @@ let read t line =
         t with
         ambient = Option.value (bool_of_string_opt is) ~default:t.ambient;
       }
+  | "player" :: words -> { t with player = String.concat " " words }
+  | [ "server"; server ] -> { t with server }
   | [ "won"; mission; merit ] -> (
       match (int_of_string_opt mission, int_of_string_opt merit) with
       | Some mission, Some merit -> won t ~mission ~merit
@@ -57,6 +63,7 @@ let to_string t =
   String.concat ""
     (Printf.sprintf "volume %d\nhalts %b\nspeaks %b\nwarns %b\nambient %b\n"
        t.volume t.halts t.speaks t.warns t.ambient
+    :: Printf.sprintf "player %s\nserver %s\n" t.player t.server
     :: List.rev_map
          (fun (mission, merit) -> Printf.sprintf "won %d %d\n" mission merit)
          t.merits)

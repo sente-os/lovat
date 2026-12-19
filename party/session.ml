@@ -102,11 +102,12 @@ let hear_line t (number, line) =
       deliver t { hosting with host; lines } told
   | Hosting _ | Visiting _ -> t
 
-(* The player's men who are alive, freed ones among them. *)
+(* The player's men who are alive. One who was to be freed is nobody's duty. *)
 let living (world : Play.World.t) =
   List.filter_map
     (fun (person : Play.World.person) ->
-      if Play.Mission.ours person.one && person.alive then Some person.number
+      if Play.Mission.ours person.one && person.alive && not person.one.captive
+      then Some person.number
       else None)
     (Play.World.people world)
 

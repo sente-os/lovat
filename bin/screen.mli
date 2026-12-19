@@ -22,8 +22,13 @@ type ask =
   | For_menu
   | Keep  (** the game as it stands, quickly *)
   | Take_up  (** the one that was kept so *)
+  | Hold  (** or go on, of a game together *)
 
-val after : float -> Window.input -> t -> t * ask option
+(** Whether the mission goes by on its own, and waits while a page lies over it,
+    or as the others' does. *)
+type time = Own | Shared of Party.Guest.gone_by option
+
+val after : float -> time -> Window.input -> t -> t * ask option
 (** And what the player asks for, that is not of the mission. *)
 
 (** That many seconds later, with what the player did meanwhile. While a page
@@ -31,6 +36,15 @@ val after : float -> Window.input -> t -> t * ask option
 
 val tell : t -> string -> t
 (** Those words over it, for a moment. *)
+
+val share : t -> mine:int list -> t
+(** As {!Game.share}. *)
+
+val asked : t -> t * Play.Command.t list * int option
+(** As {!Game.asked}. *)
+
+val notice : t -> string list -> t
+(** Those lines over it, until there are others. *)
 
 val look_along : t -> float -> t
 (** From the map's top left corner, at 0, to its bottom right one, at 1. *)

@@ -7,6 +7,8 @@ type t = {
   speaks : bool;  (** the men answer *)
   warns : bool;  (** a man's face flashes when he is seen *)
   ambient : bool;  (** birds, wind and water are heard *)
+  player : string;  (** what the others see, in a game together *)
+  server : string;  (** its host's address, as it was last written *)
   merits : (int * int) list;
       (** the missions that were won, each with the best it earned *)
 }

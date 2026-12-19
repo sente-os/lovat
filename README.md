@@ -2,7 +2,8 @@
 
 Plays Commandos: Behind Enemy Lines, from the files of your own copy: its menus,
 its training, its briefings and films, and its twenty missions, each of which
-can be won. It does not play over a network yet.
+can be won. Up to six can play a mission together, each on a computer of their
+own in one network.
 
 The first mission is won when the radio station has blown up and all three of
 your men are alive. A shot sets off a barrel of fuel, and the Green Beret can
@@ -53,6 +54,22 @@ names every key.
 
 Where a guard's view is bright he sees you even lying down; where it is faint,
 only standing. It turns red while he watches someone.
+
+## Playing together
+
+Everybody opens New game ▸ Multiplayer game, and writes a name there. One
+chooses Host a game, and tells the others the address it shows; they write it
+under the name, and choose Connect to game server.
+
+The host chooses the mission. Then each clicks the men they want to lead, until
+somebody leads every one of them, and the host goes on. Nobody can give orders
+to another's man. During the mission Escape opens the same list, where a man is
+left or taken; P holds the mission for all, and Ctrl+S and Ctrl+L keep it and
+take it up again, for the host alone. Where somebody leaves, it waits until the
+others have taken his men.
+
+All have to have the same version of this program. The host's computer is found
+at TCP port 21998, which its firewall has to let through, if it has one.
 
 ```sh
 dune exec bin/commandos.exe -- <the game's folder> --mission 0

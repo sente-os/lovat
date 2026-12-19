@@ -18,6 +18,10 @@ type stage =
   | Playing of int
 
 val stage : t -> stage
+
+val to_load : t -> int option
+(** The mission that was chosen and is not {!loaded}. *)
+
 val me : t -> int option
 val players : t -> (int * string) list
 

@@ -476,7 +476,7 @@ let share t ~mine =
         (Led.singleton man)
   | Some _ | None -> { t with together = Some together }
 
-let alone t = { t with together = None }
+let is_shared t = Option.is_some t.together
 
 let asked t =
   match t.together with

@@ -44,6 +44,13 @@ let make ~patience =
 
 let hello ~name = Message.Hello { version = Message.version; name }
 let stage t = t.stage
+
+let to_load t =
+  match (t.stage, t.first) with
+  | Choosing mission, None -> Some mission
+  | Choosing _, Some _ | (Outside | Refused _ | Gathering | Playing _), _ ->
+      None
+
 let me t = t.me
 let players t = t.players
 let held t = t.held

@@ -19,6 +19,9 @@ type stage =
   | Briefed of { mission : int; game : Game.t; briefing : Briefing.t }
   | Playing of played
   | Judged of judged
+  | Together of Together.t
+  | Told of { lines : string list; next : Menu.t * played option }
+      (** why a game together is over *)
   | Reading of { page : int; gone : float; next : Menu.t * played option }
       (** the names of those who made it *)
 
@@ -37,7 +40,6 @@ type t = {
 
 let title _ = "Commandos"
 let left t = t.left
-let close t = Speaker.close t.speaker
 let complain message = prerr_endline ("commandos: " ^ message)
 let music name = "DATOS/MUSICA/" ^ name ^ ".WAV"
 
@@ -153,6 +155,29 @@ let become t user =
 let again t { mission; screen } =
   play t ~mission ~briefed:true (Game.again (Screen.game screen))
 
+let tell t lines =
+  let t = to_menu t None in
+  match t.stage with
+  | Menu (menu, held) when not (List.is_empty lines) ->
+      { t with stage = Told { lines; next = (menu, held) } }
+  | Menu _ | Watching _ | Briefed _ | Playing _ | Judged _ | Together _ | Told _
+  | Reading _ ->
+      t
+
+let meet t = function
+  | Ok together ->
+      Speaker.tell t.speaker None;
+      { t with stage = Together together }
+  | Error message -> tell t [ String.uppercase_ascii message ]
+
+let close t =
+  (match t.stage with
+  | Together together -> Together.close together
+  | Menu _ | Watching _ | Briefed _ | Playing _ | Judged _ | Told _ | Reading _
+    ->
+      ());
+  Speaker.close t.speaker
+
 (* {1 Kept games} *)
 
 let keep t slot ~name { mission; screen } =
@@ -197,6 +222,13 @@ let asked t menu held = function
       Speaker.music t.speaker (Some (music "CREDITOS"));
       { t with stage = Reading { page = 0; gone = 0.; next = (menu, held) } }
   | Become user -> become t user
+  | Host ->
+      meet t (Together.host t.files t.art ~name:(String.trim t.settings.player))
+  | Visit ->
+      meet t
+        (Together.visit t.files t.art
+           ~name:(String.trim t.settings.player)
+           t.settings.server)
   | Quit -> { t with left = true }
   | Save { slot; name } ->
       Option.iter
@@ -315,7 +347,7 @@ let after seconds (input : Window.input) t =
   | Playing { mission; screen } -> (
       let screen, asks =
         let { Play.Settings.halts; warns; _ } = t.settings in
-        Screen.after seconds input (Screen.prefer screen ~halts ~warns)
+        Screen.after seconds Own input (Screen.prefer screen ~halts ~warns)
       in
       heard t screen;
       let played = { mission; screen } in
@@ -337,9 +369,29 @@ let after seconds (input : Window.input) t =
                 screen
           in
           { t with stage = Playing { played with screen } }
-      | Some Keep, Some _ | None, (Some _ | None) ->
+      | Some Keep, Some _ | (Some Hold | None), (Some _ | None) ->
           { t with stage = Playing played })
   | Judged judged -> judged_on t seconds input judged
+  | Together together -> (
+      let together, event =
+        Together.after seconds input ~settings:t.settings ~folder:t.folder
+          together
+      in
+      (match Together.heard together with
+      | Some screen ->
+          Speaker.music t.speaker None;
+          heard t screen
+      | None ->
+          if not (Speaker.musical t.speaker) then
+            Speaker.music t.speaker (Some (music "MENU")));
+      match event with
+      | Together.Stays -> { t with stage = Together together }
+      | Left lines ->
+          Together.close together;
+          Speaker.siren t.speaker None;
+          tell t lines)
+  | Told { next = menu, held; lines = _ } ->
+      if wants_on input then { t with stage = Menu (menu, held) } else t
   | Reading { page; gone; next } ->
       let gone = gone +. seconds in
       let skips =
@@ -471,6 +523,18 @@ let draw_credits t page =
     ~wide:(float_of_int own_wide /. float_of_int own_high);
   canvas
 
+let draw_told t lines =
+  let width, height = t.size in
+  let canvas = Canvas.create ~width ~height in
+  Menu.lay_behind t.art canvas;
+  let x = width / 2 in
+  Menu.title t.art canvas ~x ~y:20 (Menu.words t.art "MTIT");
+  List.iteri
+    (fun n line ->
+      Menu.line t.art canvas ~x ~y:((height * 2 / 5) + (30 * n)) line)
+    (lines @ [ ""; Menu.words t.art "KCON" ]);
+  canvas
+
 let draw t =
   match t.stage with
   | Menu (menu, _) -> Menu.draw menu
@@ -482,4 +546,6 @@ let draw t =
   | Briefed { briefing; mission = _; game = _ } -> Briefing.draw briefing
   | Playing { screen; mission = _ } -> Screen.draw screen
   | Judged judged -> draw_judged t judged
+  | Together together -> Together.draw together
+  | Told { lines; next = _ } -> draw_told t lines
   | Reading { page; gone = _; next = _ } -> draw_credits t page

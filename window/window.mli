@@ -33,7 +33,8 @@ type click = {
 }
 
 type key =
-  | Char of char  (** a small letter, a digit, a space or a hyphen *)
+  | Char of char
+      (** a small letter, a digit, a space, a hyphen or a full stop *)
   | Control of char  (** a small letter, with Control held down *)
   | F of int  (** from 1 *)
   | Arrow of [ `Up | `Down | `Left | `Right ]

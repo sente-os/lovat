@@ -12,6 +12,8 @@ type request =
   | Watch of string  (** as [TUT_1.AVI] *)
   | Credits
   | Become of Play.Users.t  (** who plays from now on *)
+  | Host  (** a game together, as the settings' player *)
+  | Visit  (** the one at the settings' address *)
   | Quit
 
 type art
@@ -19,6 +21,7 @@ type art
 
 val canvas_of : Formats.Sprite.t -> Picture.Canvas.t
 val art : Files.t -> (art, string) result
+val look : art -> Choices.look
 
 type t
 
@@ -47,6 +50,8 @@ val words : art -> string -> string
 
 val sentences : art -> string -> string list
 (** The same, a line for each of theirs. *)
+
+val mission_name : art -> int -> string
 
 val title : art -> Picture.Canvas.t -> x:int -> y:int -> string -> unit
 (** In the largest letters, [x] in their middle. *)

@@ -66,6 +66,8 @@ let usage =
    [--frames N]"
 
 let () =
+  (* A line to another computer that broke is found where it is used. *)
+  Sys.set_signal Sys.sigpipe Signal_ignore;
   let folder = ref None in
   let mission = ref None in
   let seconds = ref 0. in
