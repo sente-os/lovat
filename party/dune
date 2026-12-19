@@ -1,0 +1,3 @@
+(library
+ (name party)
+ (libraries formats play unix))

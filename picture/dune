@@ -1,0 +1,3 @@
+(library
+ (name picture)
+ (libraries formats))

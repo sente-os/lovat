@@ -1,0 +1,812 @@
+diff --color -ruN a/src/main/haiku/SDL_BApp.h b/src/main/haiku/SDL_BApp.h
+--- a/src/main/haiku/SDL_BApp.h	2026-12-09 02:15:21
++++ b/src/main/haiku/SDL_BApp.h	2026-12-09 11:02:32
+@@ -24,6 +24,8 @@
+ #include <Path.h>
+ #include <InterfaceKit.h>
+ #include <LocaleRoster.h>
++#include <Application.h> /* be_app and set_mouse_position, which */
++#include <WindowScreen.h> /* OpenGLKit.h brought */
+ #ifdef SDL_VIDEO_OPENGL
+ #include <OpenGLKit.h>
+ #endif
+diff --color -ruN a/src/misc/haiku/SDL_sysurl.cc b/src/misc/haiku/SDL_sysurl.cc
+--- a/src/misc/haiku/SDL_sysurl.cc	2026-12-09 02:15:21
++++ b/src/misc/haiku/SDL_sysurl.cc	2026-12-09 11:02:32
+@@ -24,7 +24,7 @@
+ 
+ int SDL_SYS_OpenURL(const char *url)
+ {
+-    BUrl burl(url);
++    BUrl burl(url, true); /* not the deprecated BUrl(const char*) */
+     const status_t rc = burl.OpenWithPreferredApplication(false);
+     return (rc == B_NO_ERROR) ? 0 : SDL_SetError("URL open failed (err=%d)", (int) rc);
+ }
+diff --color -ruN a/src/render/SDL_render.c b/src/render/SDL_render.c
+--- a/src/render/SDL_render.c	2026-12-09 02:15:21
++++ b/src/render/SDL_render.c	2026-12-09 11:02:32
+@@ -26,6 +26,7 @@
+ #include "SDL_render.h"
+ #include "SDL_timer.h"
+ #include "SDL_sysrender.h"
++#include "../video/SDL_sysvideo.h" /* SDL_GL_IsSoftware() */
+ #include "software/SDL_render_sw_c.h"
+ #include "../video/SDL_pixels_c.h"
+ 
+@@ -1020,10 +1021,26 @@
+         }
+ 
+         if (rc == -1) {
++            /* OpenGL drawn by the processor, where there is no GPU, is far
++               slower than SDL's own software renderer: passed over, as
++               SDL_CreateWindowTexture() passes over a renderer that is not
++               accelerated, and made only when nothing else can be. The video
++               driver tells without a window (SDL_GL_IsSoftware()). */
++            const SDL_bool gl_is_software = !(flags & SDL_RENDERER_SOFTWARE) && SDL_GL_IsSoftware();
++            int passed_over = -1;
++
+             for (index = 0; index < n; ++index) {
+                 const SDL_RenderDriver *driver = render_drivers[index];
+ 
+                 if ((driver->info.flags & flags) == flags) {
++                    if (gl_is_software &&
++                        (SDL_strcmp(driver->info.name, "opengl") == 0 ||
++                         SDL_strcmp(driver->info.name, "opengles2") == 0)) {
++                        if (passed_over < 0) {
++                            passed_over = index;
++                        }
++                        continue;
++                    }
+                     /* Create a new renderer instance */
+                     rc = driver->CreateRenderer(renderer, window, flags);
+                     if (rc == 0) {
+@@ -1031,6 +1048,29 @@
+                         break;
+                     } else {
+                         SDL_zerop(renderer);  /* make sure we don't leave function pointers from a previous CreateRenderer() in this struct. */
++                        renderer->magic = &renderer_magic;
++                    }
++                }
++            }
++
++            if (rc == -1 && passed_over >= 0) {
++                /* SDL's software renderer, even where vsync was asked for:
++                   it is simulated below, as for any renderer without it. */
++                for (index = 0; index < n && rc == -1; ++index) {
++                    if (SDL_strcmp(render_drivers[index]->info.name, "software") == 0) {
++                        rc = render_drivers[index]->CreateRenderer(renderer, window, flags & ~SDL_RENDERER_PRESENTVSYNC);
++                        if (rc == -1) {
++                            SDL_zerop(renderer);
++                            renderer->magic = &renderer_magic;
++                        }
++                    }
++                }
++                /* Else OpenGL after all: drawn slowly, but drawn. */
++                if (rc == -1) {
++                    index = passed_over;
++                    rc = render_drivers[index]->CreateRenderer(renderer, window, flags);
++                    if (rc == -1) {
++                        SDL_zerop(renderer);
+                         renderer->magic = &renderer_magic;
+                     }
+                 }
+diff --color -ruN a/src/render/opengl/SDL_render_gl.c b/src/render/opengl/SDL_render_gl.c
+--- a/src/render/opengl/SDL_render_gl.c	2026-12-09 02:15:21
++++ b/src/render/opengl/SDL_render_gl.c	2026-12-09 11:02:32
+@@ -1676,27 +1676,7 @@
+ static SDL_bool GL_IsProbablyAccelerated(const GL_RenderData *data)
+ {
+     /*const char *vendor = (const char *) data->glGetString(GL_VENDOR);*/
+-    const char *renderer = (const char *)data->glGetString(GL_RENDERER);
+-
+-#if defined(__WINDOWS__) || defined(__WINGDK__)
+-    if (SDL_strcmp(renderer, "GDI Generic") == 0) {
+-        return SDL_FALSE; /* Microsoft's fallback software renderer. Fix your system! */
+-    }
+-#endif
+-
+-#ifdef __APPLE__
+-    if (SDL_strcmp(renderer, "Apple Software Renderer") == 0) {
+-        return SDL_FALSE; /* (a probably very old) Apple software-based OpenGL. */
+-    }
+-#endif
+-
+-    if (SDL_strcmp(renderer, "Software Rasterizer") == 0) {
+-        return SDL_FALSE; /* (a probably very old) Software Mesa, or some other generic thing. */
+-    }
+-
+-    /* !!! FIXME: swrast? llvmpipe? softpipe? */
+-
+-    return SDL_TRUE;
++    return !SDL_GL_RendererIsSoftware((const char *)data->glGetString(GL_RENDERER));
+ }
+ 
+ static int GL_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, Uint32 flags)
+diff --color -ruN a/src/video/SDL_sysvideo.h b/src/video/SDL_sysvideo.h
+--- a/src/video/SDL_sysvideo.h	2026-12-09 02:15:21
++++ b/src/video/SDL_sysvideo.h	2026-12-09 11:02:32
+@@ -284,6 +284,8 @@
+     int (*GL_MakeCurrent) (_THIS, SDL_Window * window, SDL_GLContext context);
+     void (*GL_GetDrawableSize) (_THIS, SDL_Window * window, int *w, int *h);
+     int (*GL_SetSwapInterval) (_THIS, int interval);
++    /* What draws OpenGL (GL_RENDERER), told without a window, or NULL */
++    const char *(*GL_GetRendererName) (_THIS);
+     int (*GL_GetSwapInterval) (_THIS);
+     int (*GL_SwapWindow) (_THIS, SDL_Window * window);
+     void (*GL_DeleteContext) (_THIS, SDL_GLContext context);
+@@ -505,6 +507,14 @@
+ extern void SDL_GL_DeduceMaxSupportedESProfile(int *major, int *minor);
+ 
+ extern int SDL_RecreateWindow(SDL_Window *window, Uint32 flags);
++#ifdef __cplusplus
++extern "C" { /* asked by the Haiku backend's C++ too */
++#endif
++extern SDL_bool SDL_GL_RendererIsSoftware(const char *renderer);
++extern SDL_bool SDL_GL_IsSoftware(void);
++#ifdef __cplusplus
++}
++#endif
+ extern SDL_bool SDL_HasWindows(void);
+ 
+ extern void SDL_OnWindowShown(SDL_Window *window);
+diff --color -ruN a/src/video/SDL_video.c b/src/video/SDL_video.c
+--- a/src/video/SDL_video.c	2026-12-09 02:15:21
++++ b/src/video/SDL_video.c	2026-12-09 11:25:32
+@@ -212,6 +212,53 @@
+     int bytes_per_pixel;
+ } SDL_WindowTextureData;
+ 
++/* Whether a GL_RENDERER names OpenGL drawn by the processor. */
++SDL_bool SDL_GL_RendererIsSoftware(const char *renderer)
++{
++    if (renderer == NULL) {
++        return SDL_FALSE;
++    }
++
++#if defined(__WINDOWS__) || defined(__WINGDK__)
++    if (SDL_strcmp(renderer, "GDI Generic") == 0) {
++        return SDL_TRUE; /* Microsoft's fallback software renderer. Fix your system! */
++    }
++#endif
++
++#ifdef __APPLE__
++    if (SDL_strcmp(renderer, "Apple Software Renderer") == 0) {
++        return SDL_TRUE; /* (a probably very old) Apple software-based OpenGL. */
++    }
++#endif
++
++    if (SDL_strcmp(renderer, "Software Rasterizer") == 0) {
++        return SDL_TRUE; /* (a probably very old) Software Mesa, or some other generic thing. */
++    }
++
++    /* Mesa's rasterizers on the processor, as where there is no GPU: their
++       names lead GL_RENDERER, as "llvmpipe (LLVM 19.1.7, 128 bits)". */
++    if (SDL_strncmp(renderer, "llvmpipe", 8) == 0 ||
++        SDL_strncmp(renderer, "softpipe", 8) == 0 ||
++        SDL_strstr(renderer, "swrast") != NULL) {
++        return SDL_TRUE;
++    }
++
++    return SDL_FALSE;
++}
++
++/* The video device, defined below */
++static SDL_VideoDevice *_this;
++
++/* Whether OpenGL would be drawn by the processor here, where the video
++   driver can tell without a window. */
++SDL_bool SDL_GL_IsSoftware(void)
++{
++    if (_this == NULL || _this->GL_GetRendererName == NULL) {
++        return SDL_FALSE;
++    }
++    return SDL_GL_RendererIsSoftware(_this->GL_GetRendererName(_this));
++}
++
+ static Uint32 SDL_DefaultGraphicsBackends(SDL_VideoDevice *_this)
+ {
+ #if (defined(SDL_VIDEO_OPENGL) && defined(__MACOSX__)) || (defined(__IPHONEOS__) && !TARGET_OS_MACCATALYST) || defined(__ANDROID__) || defined(__NACL__)
+@@ -219,6 +266,13 @@
+         return SDL_WINDOW_OPENGL;
+     }
+ #endif
++#if defined(SDL_VIDEO_OPENGL) && defined(__HAIKU__)
++    /* OpenGL where a GPU draws it, so that a renderer on it never has to make
++       the window again; not where the processor would. */
++    if (_this->GL_CreateContext && !SDL_GL_IsSoftware()) {
++        return SDL_WINDOW_OPENGL;
++    }
++#endif
+ #if defined(SDL_VIDEO_METAL) && (TARGET_OS_MACCATALYST || defined(__MACOSX__) || defined(__IPHONEOS__))
+     if (_this->Metal_CreateView) {
+         return SDL_WINDOW_METAL;
+@@ -1717,6 +1771,15 @@
+         if (SDL_GL_LoadLibrary(NULL) < 0) {
+             return NULL;
+         }
++#if defined(SDL_VIDEO_OPENGL) && defined(__HAIKU__)
++        /* SDL_GL_ACCELERATED_VISUAL 1, a GPU's alone: refused before any
++           window is made, as a display with no such visual refuses it
++           elsewhere. */
++        if (_this->gl_config.accelerated > 0 && SDL_GL_IsSoftware()) {
++            SDL_SetError("No hardware accelerated OpenGL");
++            return NULL;
++        }
++#endif
+     }
+ 
+     if (flags & SDL_WINDOW_VULKAN) {
+@@ -2700,6 +2763,14 @@
+ #endif
+ #if defined(__EMSCRIPTEN__)
+         attempt_texture_framebuffer = SDL_FALSE;
++#endif
++#if defined(SDL_VIDEO_OPENGL) && defined(__HAIKU__)
++        /* Where the processor would draw OpenGL, a texture on it is slower
++           than the window's own framebuffer, and trying it makes the window
++           again for OpenGL. */
++        if (SDL_GL_IsSoftware()) {
++            attempt_texture_framebuffer = SDL_FALSE;
++        }
+ #endif
+     }
+     return attempt_texture_framebuffer;
+diff --color -ruN a/src/video/haiku/SDL_BWin.h b/src/video/haiku/SDL_BWin.h
+--- a/src/video/haiku/SDL_BWin.h	2026-12-09 02:15:21
++++ b/src/video/haiku/SDL_BWin.h	2026-12-09 11:02:32
+@@ -36,8 +36,11 @@
+ #endif
+ 
+ #include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
+ #include <AppKit.h>
+ #include <Cursor.h>
++#include <DirectWindow.h>
+ #include <InterfaceKit.h>
+ #ifdef SDL_VIDEO_OPENGL
+ #include <opengl/GLView.h>
+@@ -87,12 +90,15 @@
+     BBitmap *fBitmap;
+ };
+ 
+-class SDL_BWin : public BWindow
++/* A direct window, so that an OpenGL view in it can put its frames straight
++   into the screen with the GPU, as air/OS's BGLView does when its window
++   tells it where it is (DirectConnected). Elsewhere it is a plain window. */
++class SDL_BWin : public BDirectWindow
+ {
+   public:
+     /* Constructor/Destructor */
+     SDL_BWin(BRect bounds, window_look look, uint32 flags)
+-        : BWindow(bounds, "Untitled", look, B_NORMAL_WINDOW_FEEL, flags)
++        : BDirectWindow(bounds, "Untitled", look, B_NORMAL_WINDOW_FEEL, flags)
+     {
+         _last_buttons = 0;
+ 
+@@ -102,6 +108,9 @@
+ #ifdef SDL_VIDEO_OPENGL
+         _SDL_GLView = NULL;
+         _gl_type = 0;
++        _direct_view = NULL;
++        _direct_connected = false;
++        _direct_info = (direct_buffer_info *)malloc(B_PAGE_SIZE);
+ #endif
+         _shown = false;
+         _inhibit_resize = false;
+@@ -118,6 +127,17 @@
+     {
+         Lock();
+ 
++#ifdef SDL_VIDEO_OPENGL
++        /* The window system calls DirectConnected() on a thread of its own
++           until the window is hidden, which waits for its last call: nothing
++           it reads may go before. */
++        _SetDirectView(NULL);
++        while (!IsHidden()) {
++            Hide();
++        }
++        Sync();
++#endif
++
+         if (_SDL_View != NULL && _SDL_View != _cur_view) {
+             delete _SDL_View;
+             _SDL_View = NULL;
+@@ -141,8 +161,40 @@
+         /* Clean up framebuffer stuff */
+         _buffer_locker->Lock();
+         delete _buffer_locker;
++#ifdef SDL_VIDEO_OPENGL
++        free(_direct_info);
++#endif
+     }
+ 
++#ifdef SDL_VIDEO_OPENGL
++    /* Where the window is on the screen and which parts of it show, from the
++       window system's thread: kept, as the window is told only when it
++       changes, and given to the OpenGL view. It must return quickly and
++       never lock the window. */
++    virtual void DirectConnected(direct_buffer_info *info)
++    {
++        _direct_lock.Lock();
++        switch (info->buffer_state & B_DIRECT_MODE_MASK) {
++        case B_DIRECT_START:
++        case B_DIRECT_MODIFY:
++            /* The window system's area for it is a page, which air/OS's
++               BGLView copies whole. */
++            if (_direct_info != NULL) {
++                memcpy(_direct_info, info, B_PAGE_SIZE);
++                _direct_connected = true;
++            }
++            break;
++        case B_DIRECT_STOP:
++            _direct_connected = false;
++            break;
++        }
++        if (_direct_view != NULL) {
++            _direct_view->DirectConnected(info);
++        }
++        _direct_lock.Unlock();
++    }
++#endif
++
+     void SetCurrentView(BView *view)
+     {
+         if (_cur_view != view) {
+@@ -156,9 +208,12 @@
+ 
+     void UpdateCurrentView()
+     {
++#ifdef SDL_VIDEO_OPENGL
+         if (_SDL_GLView != NULL) {
+             SetCurrentView(_SDL_GLView);
+-        } else if (_SDL_View != NULL) {
++        } else
++#endif
++        if (_SDL_View != NULL) {
+             SetCurrentView(_SDL_View);
+         } else {
+             SetCurrentView(NULL);
+@@ -202,11 +257,16 @@
+             UpdateCurrentView();
+         }
+         Unlock();
++        /* Made after the window was connected, so told where it is now;
++           outside the window's lock, which DirectConnected() must not
++           wait on. */
++        _SetDirectView(_SDL_GLView);
+         return _SDL_GLView;
+     }
+ 
+     void RemoveGLView()
+     {
++        _SetDirectView(NULL);
+         Lock();
+         if (_SDL_GLView != NULL) {
+             if (SDL_Looper->GetCurrentContext() == _SDL_GLView)
+@@ -222,6 +282,21 @@
+     {
+         _SDL_GLView->SwapBuffers();
+     }
++
++  private:
++    /* The OpenGL view DirectConnected() tells, or none; a new one is told
++       what the window was last told. */
++    void _SetDirectView(BGLView *view)
++    {
++        _direct_lock.Lock();
++        _direct_view = view;
++        if (_direct_view != NULL && _direct_connected) {
++            _direct_view->DirectConnected(_direct_info);
++        }
++        _direct_lock.Unlock();
++    }
++
++  public:
+ #endif
+ 
+     /* * * * * Event sending * * * * */
+@@ -288,6 +363,10 @@
+         while (IsHidden()) {
+             BWindow::Show();
+         }
++        if (Lock()) {
++            _KeepOnScreen();
++            Unlock();
++        }
+         _shown = true;
+ 
+         BMessage msg(BAPP_SHOW);
+@@ -457,9 +536,11 @@
+             if (_bitmap != NULL) {
+                 if (_SDL_View != NULL && _cur_view == _SDL_View)
+                     _SDL_View->Draw(Bounds());
++#ifdef SDL_VIDEO_OPENGL
+                 else if (_SDL_GLView != NULL && _cur_view == _SDL_GLView) {
+                     _SDL_GLView->CopyPixelsIn(_bitmap, B_ORIGIN);
+                 }
++#endif
+             }
+             break;
+         }
+@@ -608,10 +689,22 @@
+         }
+         if (_fullscreen)
+             _non_fullscreen_frame.OffsetTo(x, y);
+-        else
++        else {
+             MoveTo(x, y);
++            _KeepOnScreen();
++        }
+     }
+ 
++    /* A window, tab and border included, is kept on the screen, smaller if it
++       must be, as Haiku's own are: a program asks for a size in points, which
++       on a small or scaled screen (1024 x 576 at air/OS's 200%) can be more
++       than there is, and SDL centres it with its tab above the top. */
++    void _KeepOnScreen()
++    {
++        if (!_fullscreen)
++            MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
++    }
++
+     void _ResizeTo(BMessage *msg)
+     {
+         int32 w, h;
+@@ -623,8 +716,10 @@
+         if (_fullscreen) {
+             _non_fullscreen_frame.right = _non_fullscreen_frame.left + w;
+             _non_fullscreen_frame.bottom = _non_fullscreen_frame.top + h;
+-        } else
++        } else {
+             ResizeTo(w, h);
++            _KeepOnScreen();
++        }
+     }
+ 
+     void _SetBordered(bool bEnabled)
+@@ -704,6 +799,7 @@
+                 ResizeTo(_non_fullscreen_frame.Width(), _non_fullscreen_frame.Height());
+                 _SetBordered(_bordered);
+                 _SetResizable(_resizable);
++                _KeepOnScreen();
+             }
+         }
+     }
+@@ -733,6 +829,14 @@
+     /* Framebuffer members */
+     BLocker *_buffer_locker;
+     BBitmap *_bitmap;
++
++#ifdef SDL_VIDEO_OPENGL
++    /* What DirectConnected() was last told, for the OpenGL view */
++    BLocker _direct_lock;
++    BGLView *_direct_view;
++    bool _direct_connected;
++    direct_buffer_info *_direct_info;
++#endif
+ };
+ 
+ /* FIXME:
+diff --color -ruN a/src/video/haiku/SDL_bframebuffer.cc b/src/video/haiku/SDL_bframebuffer.cc
+--- a/src/video/haiku/SDL_bframebuffer.cc	2026-12-09 02:15:21
++++ b/src/video/haiku/SDL_bframebuffer.cc	2026-12-09 11:02:32
+@@ -68,7 +68,17 @@
+     if (bitmap) {
+         delete bitmap;
+     }
+-    bitmap = new BBitmap(bwin->Bounds(), (color_space)bmode.space,
++    /* SDL's size, which app_server may not have given the window: one as
++       large as the screen loses its border's room. SDL checks the pitch
++       against its own width, and the bitmap is drawn clipped to the view. */
++    BRect frame = bwin->Bounds();
++    if (frame.IntegerWidth() + 1 < window->w) {
++        frame.right = frame.left + window->w - 1;
++    }
++    if (frame.IntegerHeight() + 1 < window->h) {
++        frame.bottom = frame.top + window->h - 1;
++    }
++    bitmap = new BBitmap(frame, (color_space)bmode.space,
+             false,    /* Views not accepted */
+             true);    /* Contiguous memory required */
+ 
+@@ -100,7 +110,19 @@
+ 
+     SDL_BWin *bwin = _ToBeWin(window);
+ 
+-    bwin->PostMessage(BWIN_UPDATE_FRAMEBUFFER);
++    /* Drawn here and waited for. Posted to the window, as upstream does, the
++       frame is read by app_server whenever it gets to it, while the program
++       draws the next into the same bitmap: what it has cleared and not yet
++       redrawn shows as black bands, somewhere else each frame. */
++    if (bwin->LockLooper()) {
++        SDL_BView *view = bwin->GetView();
++        BBitmap *bitmap = bwin->GetBitmap();
++        if (view != NULL && bitmap != NULL) {
++            view->DrawBitmap(bitmap, B_ORIGIN);
++            view->Sync();
++        }
++        bwin->UnlockLooper();
++    }
+ 
+     return 0;
+ }
+diff --color -ruN a/src/video/haiku/SDL_bmodes.cc b/src/video/haiku/SDL_bmodes.cc
+--- a/src/video/haiku/SDL_bmodes.cc	2026-12-09 02:15:21
++++ b/src/video/haiku/SDL_bmodes.cc	2026-12-09 11:02:32
+@@ -165,10 +165,25 @@
+     return 0;       
+ }
+ 
++/* air/OS scales its interface: windows are measured in points, the screen's
++   mode in pixels, two to a point at 200%. SDL sizes a window's framebuffer
++   from its bounds, so a display's modes are given in points too, by the
++   current mode's ratio of frame to pixels: the same at 100%. */
++static float _PointsPerPixel() {
++    BScreen screen;
++    display_mode current;
++    if (!screen.IsValid() || screen.GetMode(&current) != B_OK
++            || current.virtual_width == 0) {
++        return 1.0f;
++    }
++    return (screen.Frame().Width() + 1) / current.virtual_width;
++}
++
+ static void _BDisplayModeToSdlDisplayMode(display_mode *bmode,
+         SDL_DisplayMode *mode) {
+-    mode->w = bmode->virtual_width;
+-    mode->h = bmode->virtual_height;
++    float scale = _PointsPerPixel();
++    mode->w = (int)(bmode->virtual_width * scale + 0.5f);
++    mode->h = (int)(bmode->virtual_height * scale + 0.5f);
+     mode->refresh_rate = (int)get_refresh_rate(*bmode);
+ 
+ #if WRAP_BMODE
+diff --color -ruN a/src/video/haiku/SDL_bopengl.cc b/src/video/haiku/SDL_bopengl.cc
+--- a/src/video/haiku/SDL_bopengl.cc	2026-12-09 02:15:21
++++ b/src/video/haiku/SDL_bopengl.cc	2026-12-09 11:02:32
+@@ -24,6 +24,7 @@
+ 
+ #include "SDL_bopengl.h"
+ 
++#include <dlfcn.h>
+ #include <unistd.h>
+ #include <KernelKit.h>
+ #include <OpenGLKit.h>
+@@ -111,6 +112,11 @@
+         SDL_SetError("Context already creaded");
+         return NULL;
+     }
++    /* SDL_GL_ACCELERATED_VISUAL 1: a GPU's alone */
++    if (_this->gl_config.accelerated > 0 && SDL_GL_IsSoftware()) {
++        SDL_SetError("No hardware accelerated OpenGL");
++        return NULL;
++    }
+     Uint32 gl_flags = BGL_RGB;
+     if (_this->gl_config.alpha_size) {
+         gl_flags |= BGL_ALPHA;
+@@ -139,6 +145,7 @@
+ #endif
+     bwin->CreateGLView(gl_flags);
+     _GetBeLooper()->SetCurrentContext(bwin->GetGLView());
++
+     return (SDL_GLContext)(bwin->GetGLView());
+ }
+ 
+@@ -146,22 +153,148 @@
+     // printf("HAIKU_GL_DeleteContext(%llx), thread = %d\n", (uint64)context, find_thread(NULL));
+     BGLView* glView = (BGLView*)context;
+     SDL_BWin *bwin = (SDL_BWin*)glView->Window();
+-    if (!bwin) {
+-        delete glView;
+-    } else {
++    if (bwin != NULL) {
+         bwin->RemoveGLView();
++        /* The view is deleted here, as the window says, and not only taken
++           out: each holds a reference to libGL's display, which libGL checks
++           is gone when the program ends. */
++        if (bwin->Lock()) {
++            if (glView->Window() == bwin) {
++                bwin->RemoveChild(glView);
++            }
++            bwin->Unlock();
++        }
+     }
++    delete glView;
+ }
+ 
+ 
++/* BGLView draws through EGL, whose surface waits for the display's blank
++   with an interval of 1 (the default) and not with 0. BGLView has no call for
++   it, so it is asked of EGL, on the display and surface current. */
++static int _swap_interval = 1;
++
++static void *_EGLProc(const char *name) {
++    static void *egl = NULL;
++    if (egl == NULL) {
++        egl = dlopen("libEGL.so.1", RTLD_LAZY | RTLD_LOCAL);
++    }
++    return egl != NULL ? dlsym(egl, name) : NULL;
++}
++
++/* The name of what draws OpenGL here (GL_RENDERER), or NULL when that cannot
++   be told: asked of EGL, which BGLView draws through, on the same display,
++   with a context of no window and no surface (EGL_KHR_surfaceless_context,
++   EGL_KHR_no_config_context), so nothing shows. The context current before
++   is current again after. Asked once. */
++const char *HAIKU_GL_GetRendererName(_THIS) {
++    typedef void *(*GetDisplay)(void *);
++    typedef unsigned int (*Initialize)(void *, int *, int *);
++    typedef unsigned int (*BindAPI)(unsigned int);
++    typedef unsigned int (*QueryAPI)(void);
++    typedef void *(*CreateContext)(void *, void *, void *, const int *);
++    typedef unsigned int (*MakeCurrent)(void *, void *, void *, void *);
++    typedef unsigned int (*DestroyContext)(void *, void *);
++    typedef void *(*GetCurrent)(void);
++    typedef void *(*GetCurrentSurface)(int);
++    typedef const char *(*QueryString)(void *, int);
++    enum { EGL_EXTENSIONS = 0x3055, EGL_OPENGL_API = 0x30A2,
++           EGL_DRAW = 0x3059, EGL_READ = 0x305A };
++    static SDL_bool asked = SDL_FALSE;
++    static char name[128];
++
++    if (asked) {
++        return name[0] != '\0' ? name : NULL;
++    }
++    asked = SDL_TRUE;
++
++    GetDisplay get_display = (GetDisplay)_EGLProc("eglGetDisplay");
++    Initialize initialize = (Initialize)_EGLProc("eglInitialize");
++    BindAPI bind_api = (BindAPI)_EGLProc("eglBindAPI");
++    QueryAPI query_api = (QueryAPI)_EGLProc("eglQueryAPI");
++    CreateContext create_context = (CreateContext)_EGLProc("eglCreateContext");
++    MakeCurrent make_current = (MakeCurrent)_EGLProc("eglMakeCurrent");
++    DestroyContext destroy_context = (DestroyContext)_EGLProc("eglDestroyContext");
++    GetCurrent get_current_display = (GetCurrent)_EGLProc("eglGetCurrentDisplay");
++    GetCurrent get_current_context = (GetCurrent)_EGLProc("eglGetCurrentContext");
++    GetCurrentSurface get_current_surface = (GetCurrentSurface)_EGLProc("eglGetCurrentSurface");
++    QueryString query_string = (QueryString)_EGLProc("eglQueryString");
++    if (get_display == NULL || initialize == NULL || bind_api == NULL
++            || query_api == NULL || create_context == NULL
++            || make_current == NULL || destroy_context == NULL
++            || get_current_display == NULL || get_current_context == NULL
++            || get_current_surface == NULL || query_string == NULL) {
++        return NULL;
++    }
++
++    /* The default display, BGLView's, left initialized for it: terminating
++       it would end its contexts too. */
++    void *display = get_display(NULL);
++    int major, minor;
++    if (display == NULL || !initialize(display, &major, &minor)) {
++        return NULL;
++    }
++    const char *extensions = query_string(display, EGL_EXTENSIONS);
++    if (extensions == NULL
++            || SDL_strstr(extensions, "EGL_KHR_surfaceless_context") == NULL
++            || SDL_strstr(extensions, "EGL_KHR_no_config_context") == NULL) {
++        return NULL;
++    }
++
++    void *previous_display = get_current_display();
++    void *previous_context = get_current_context();
++    void *previous_draw = get_current_surface(EGL_DRAW);
++    void *previous_read = get_current_surface(EGL_READ);
++    unsigned int previous_api = query_api();
++
++    bind_api(EGL_OPENGL_API);
++    void *context = create_context(display, NULL, NULL, NULL);
++    if (context != NULL) {
++        if (make_current(display, NULL, NULL, context)) {
++            const char *renderer = (const char *)glGetString(GL_RENDERER);
++            if (renderer != NULL) {
++                SDL_strlcpy(name, renderer, sizeof(name));
++            }
++            make_current(display, NULL, NULL, NULL);
++        }
++        destroy_context(display, context);
++    }
++
++    bind_api(previous_api);
++    if (previous_context != NULL) {
++        make_current(previous_display, previous_draw, previous_read,
++            previous_context);
++    }
++    return name[0] != '\0' ? name : NULL;
++}
++
+ int HAIKU_GL_SetSwapInterval(_THIS, int interval) {
+-    /* TODO: Implement this, if necessary? */
+-    return SDL_Unsupported();
++    typedef void *(*GetCurrentDisplay)(void);
++    typedef unsigned int (*SwapInterval)(void *, int);
++    GetCurrentDisplay get_current_display =
++        (GetCurrentDisplay)_EGLProc("eglGetCurrentDisplay");
++    SwapInterval swap_interval = (SwapInterval)_EGLProc("eglSwapInterval");
++    void *display;
++
++    if (interval < 0) {  /* late swaps tear: EGL has nothing of the kind */
++        return SDL_Unsupported();
++    }
++    if (get_current_display == NULL || swap_interval == NULL) {
++        return SDL_Unsupported();
++    }
++    display = get_current_display();
++    if (display == NULL) {
++        return SDL_SetError("No OpenGL context is current");
++    }
++    if (!swap_interval(display, interval)) {
++        return SDL_SetError("eglSwapInterval(%d) failed", interval);
++    }
++    _swap_interval = interval;
++    return 0;
+ }
+ 
+ int HAIKU_GL_GetSwapInterval(_THIS) {
+-    /* TODO: Implement this, if necessary? */
+-    return 0;
++    return _swap_interval;
+ }
+ 
+ 
+diff --color -ruN a/src/video/haiku/SDL_bopengl.h b/src/video/haiku/SDL_bopengl.h
+--- a/src/video/haiku/SDL_bopengl.h	2026-12-09 02:15:21
++++ b/src/video/haiku/SDL_bopengl.h	2026-12-09 11:02:32
+@@ -35,7 +35,8 @@
+ extern void HAIKU_GL_UnloadLibrary(_THIS);                     /* TODO */
+ extern int HAIKU_GL_MakeCurrent(_THIS, SDL_Window *window,
+                                 SDL_GLContext context);
+-extern int HAIKU_GL_SetSwapInterval(_THIS, int interval); /* TODO */
++extern int HAIKU_GL_SetSwapInterval(_THIS, int interval);
++extern const char *HAIKU_GL_GetRendererName(_THIS);
+ extern int HAIKU_GL_GetSwapInterval(_THIS);               /* TODO */
+ extern int HAIKU_GL_SwapWindow(_THIS, SDL_Window *window);
+ extern SDL_GLContext HAIKU_GL_CreateContext(_THIS, SDL_Window *window);
+diff --color -ruN a/src/video/haiku/SDL_bvideo.cc b/src/video/haiku/SDL_bvideo.cc
+--- a/src/video/haiku/SDL_bvideo.cc	2026-12-09 02:15:21
++++ b/src/video/haiku/SDL_bvideo.cc	2026-12-09 11:02:32
+@@ -112,6 +112,7 @@
+     device->GL_CreateContext = HAIKU_GL_CreateContext;
+     device->GL_MakeCurrent = HAIKU_GL_MakeCurrent;
+     device->GL_SetSwapInterval = HAIKU_GL_SetSwapInterval;
++    device->GL_GetRendererName = HAIKU_GL_GetRendererName;
+     device->GL_GetSwapInterval = HAIKU_GL_GetSwapInterval;
+     device->GL_SwapWindow = HAIKU_GL_SwapWindow;
+     device->GL_DeleteContext = HAIKU_GL_DeleteContext;
+@@ -240,14 +241,24 @@
+       return 0;
+     }
+ 
++	/* The view the window draws in: OpenGL's when it has one, else SDL's. */
+ 	SDL_BWin *bewin = _ToBeWin(window);
+-	BGLView *_SDL_GLView = bewin->GetGLView();
++	BView *view = NULL;
++#ifdef SDL_VIDEO_OPENGL
++	view = bewin->GetGLView();
++#endif
++	if (view == NULL) {
++		view = bewin->GetView();
++	}
++	if (view == NULL) {
++		return 0;
++	}
+ 
+ 	bewin->Lock();
+ 	if (enabled)
+-		_SDL_GLView->SetEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY);
++		view->SetEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY);
+ 	else
+-		_SDL_GLView->SetEventMask(0, 0);
++		view->SetEventMask(0, 0);
+ 	bewin->Unlock();
+ 
+     return 0;
+@@ -305,7 +316,7 @@
+ extern "C" { int HAIKU_OpenURL(const char *url); }
+ int HAIKU_OpenURL(const char *url)
+ {
+-    BUrl burl(url);
++    BUrl burl(url, true); /* not the deprecated BUrl(const char*) */
+     const status_t rc = burl.OpenWithPreferredApplication(false);
+     return (rc == B_NO_ERROR) ? 0 : SDL_SetError("URL open failed (err=%d)", (int)rc);
+ }
