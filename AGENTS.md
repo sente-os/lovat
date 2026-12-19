@@ -44,7 +44,8 @@ test/     tests, on files they make themselves
 - Nothing of the game's is in the engine, its tests or its package: no file,
   picture, sound or text of it. A test makes the bytes it reads. Only `page/`
   shows the game, with its cover and pictures of it being played, as the page
-  of every game in Games does.
+  of every game in Games does, and the README's two pictures in `docs/`, which
+  this engine drew.
 - The original's program is studied apart from this code: what is learnt is
   written in words, in `docs/rules.md`, and the engine is written from them.
   Neither its machine code nor a decompiler's output is copied or translated
