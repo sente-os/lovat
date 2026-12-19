@@ -112,7 +112,8 @@ let macro = function
   | "NEST" ->
       Some
         {|.VARIABLES [ GGrafico.GUNNER ] .GRAPH [ .ANIM GUN ]
-.ELEMENTOS [ [ .CLASS BICHO .GRAPH [ .ANIM $Grafico ] ] ]|}
+.ELEMENTOS [ [ .CLASS BICHO .GRAPH [ .ANIM $Grafico ]
+  .ACCIONES [ [ acMetrallero [ ] ] ] ] ]|}
   | _ -> None
 
 let test_mission () =
@@ -142,6 +143,15 @@ let test_mission () =
         (List.map
            (fun (one : Play.Mission.one) ->
              (one.animation, Play.Mission.ours one))
+           ones);
+      Alcotest.(check (list string))
+        "the gunner shoots, his gun is a thing" [ "GUNNER" ]
+        (List.filter_map
+           (fun (one : Play.Mission.one) ->
+             match one.role with
+             | Soldier { weapon = Nest; _ } -> Some one.animation
+             | Soldier _ | Commando | Barrel | Station _ | Boat _ | Scenery ->
+                 None)
            ones);
       let after ticks =
         List.map

@@ -16,6 +16,12 @@ let aiming = function
   | "IT_ARPON" -> Some "APUNTAARPON"
   | _ -> None
 
+(* One at a nest's gun sits at it in pictures of his own. *)
+let at_gun (person : World.person) =
+  match person.one.role with
+  | Mission.Soldier { weapon = Nest; _ } -> person.alive
+  | Soldier _ | Commando | Barrel | Station _ | Boat _ | Scenery -> false
+
 let of_person animation (person : World.person) =
   let first names = List.find_map (Animation.find animation) names in
   let walk = person.one.walk in
@@ -36,7 +42,8 @@ let of_person animation (person : World.person) =
   let still () =
     let first_of sequence = (sequence, 0) in
     let here =
-      if person.aboard then [ "EMBARCADO" ]
+      if at_gun person then [ "CANONERO" ]
+      else if person.aboard then [ "EMBARCADO" ]
       else if lies || Option.is_some person.load then [ steps ]
       else
         Option.to_list (Option.bind person.tool aiming)
@@ -58,7 +65,10 @@ let of_person animation (person : World.person) =
     Option.bind person.move (fun move ->
         Option.map
           (fun sequence -> (move, sequence))
-          (Animation.find animation move.name))
+          (let named = Animation.find animation in
+           if at_gun person && String.equal move.name "DISPARAR" then
+             named "CANONERODISPARAR"
+           else named move.name))
   in
   match (move, person.alive) with
   | Some (move, sequence), false when move.since >= Animation.ticks sequence ->

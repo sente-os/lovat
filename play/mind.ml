@@ -1,6 +1,10 @@
 module Place = Formats.Place
 
-type temper = Nervous of int | Patient of { moves : int; approaches : bool }
+type temper =
+  | Nervous of int
+  | Patient of { moves : int; approaches : bool }
+  | At_sight of { settles : int }
+
 type seen = { who : int; at : Place.t; moved : float; wanted : bool }
 
 type senses = {
@@ -66,6 +70,9 @@ let aiming_at t =
 let turning = 5
 let halt_again = 40
 let reload = 15
+
+(* A nest's gun: ten bullets, a tick each, and ten ticks of rest. *)
+let burst_and_rest = 20
 let too_near = 50.
 let caught = 30.
 let side = 30
@@ -81,6 +88,7 @@ let limit t =
   | Nervous threshold -> Int.max 1 threshold
   (* One that takes no prisoners waits for nothing. *)
   | Patient { moves; approaches = _ } -> Int.max 0 moves
+  | At_sight { settles } -> settles
 
 let roused t = t.nerve >= limit t
 
@@ -91,6 +99,7 @@ let nerve t senses =
     ||
     match t.temper with
     | Nervous _ -> distance senses.at seen.at < too_near
+    | At_sight _ -> false
     | Patient { approaches; moves = _ } ->
         approaches && distance senses.at seen.at < caught
   in
@@ -106,6 +115,10 @@ let nerve t senses =
           List.fold_left (fun sum seen -> sum + of_one seen) t.nerve senses.seen
         in
         Int.max 0 (Int.min full grown - 1)
+    | At_sight { settles } when List.is_empty senses.seen ->
+        (* He is as sure of him again for 10 ticks. *)
+        Int.max 0 (t.nerve - Int.max 1 (settles / 10))
+    | At_sight { settles } -> Int.min settles (t.nerve + 1)
     | Patient _ when List.is_empty senses.seen -> 0
     | Patient _ ->
         if List.exists (fun (seen : seen) -> seen.moved > 1.) senses.seen then
@@ -144,11 +157,16 @@ let aim t senses ~random ~last ~reload:left ~halt (seen : seen option) =
       (t, Shout Who_goes_there :: acts)
   | Some seen ->
       let fires = roused t && left = 0 in
-      let halts = (not (roused t)) && seen.moved > 0. && halt = 0 in
+      let moves =
+        match t.temper with
+        | At_sight _ -> true
+        | Nervous _ | Patient _ -> seen.moved > 0.
+      in
+      let halts = (not (roused t)) && moves && halt = 0 in
       let comes =
         match t.temper with
         | Patient { approaches; moves = _ } -> approaches && not (roused t)
-        | Nervous _ -> false
+        | Nervous _ | At_sight _ -> false
       in
       let phase =
         Aiming
@@ -156,7 +174,10 @@ let aim t senses ~random ~last ~reload:left ~halt (seen : seen option) =
             target = seen.who;
             last = seen.at;
             reload =
-              (if fires then reload - 1 + (abs random mod 6)
+              (if fires then
+                 match t.temper with
+                 | At_sight _ -> burst_and_rest - 1
+                 | Nervous _ | Patient _ -> reload - 1 + (abs random mod 6)
                else Int.max 0 (left - 1));
             halt = (if halts then halt_again else Int.max 0 (halt - 1));
           }

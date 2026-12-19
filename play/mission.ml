@@ -2,7 +2,7 @@ module Place = Formats.Place
 module Script = Formats.Script
 
 type gait = Walking | Running | Crawling
-type weapon = Rifle | Pistol | Machine_gun
+type weapon = Rifle | Pistol | Machine_gun | Nest
 type seat = { ahead : float; aside : float; out : float }
 
 type role =
@@ -227,6 +227,14 @@ let role items =
           weapon = weapon (Script.word shooting "TIPOARMA");
           patrol = None;
         }
+  | _, None when Option.is_some (action items "ACMETRALLERO") ->
+      Soldier
+        {
+          temper = At_sight { settles = 20 };
+          leaves = false;
+          weapon = Nest;
+          patrol = None;
+        }
   | _, None -> (
       match (action items "ACBARRILEXPL", action items "ACEXPLOTACASA") with
       | Some _, _ -> Barrel
@@ -342,6 +350,14 @@ let script ~file text =
    but seen only once it is placed. *)
 let unseen name = String.equal (String.uppercase_ascii name) "TESTIGO"
 
+(* All that is said of a thing but who is in it. *)
+let rec alone = function
+  | Script.Word name :: Script.List _ :: rest
+    when String.equal (String.uppercase_ascii name) ".ELEMENTOS" ->
+      alone rest
+  | item :: rest -> item :: alone rest
+  | [] -> []
+
 let element ~macro items =
   match (Script.place items "XYZ", Script.word items "MACRO") with
   | Some _, Some name when unseen name -> Ok []
@@ -370,7 +386,7 @@ let element ~macro items =
                       ~at)
               (Option.value (Script.list common "ELEMENTOS") ~default:[])
           in
-          Ok (Option.to_list (thing (items @ common) ~at) @ within))
+          Ok (Option.to_list (thing (items @ alone common) ~at) @ within))
 
 (* One that never stops takes nobody prisoner: it shoots. *)
 let patrol_temper items ~corporal =

@@ -328,6 +328,30 @@ let test_climb () =
   Alcotest.check near "sent elsewhere from the wall" 350.
     (at (World.after 400. again) 0).x
 
+(* A gunner at his nest shoots at whoever he sees, standing too; all ten bullets
+   go to one place, and five are enough for a man of a hundred and thirty. *)
+let test_nest () =
+  let gunner =
+    {
+      (soldier 100. 150.) with
+      role =
+        Soldier
+          {
+            temper = At_sight { settles = 20 };
+            leaves = false;
+            weapon = Nest;
+            patrol = None;
+          };
+    }
+  in
+  let began = world [ gunner; one ~name:"CONDUC" Commando 350. 150. ] in
+  Alcotest.(check bool) "not at once" true (alive (World.after 20. began) 1);
+  Alcotest.(check bool) "soon" false (alive (World.after 40. began) 1);
+  let behind = world [ gunner; one ~name:"CONDUC" Commando 50. 150. ] in
+  Alcotest.(check bool)
+    "not from behind" true
+    (alive (World.after 400. behind) 1)
+
 (* So far off that the bullets of a burst come down further apart than a man is
    wide: only chance brings one to him. *)
 let test_far_burst () =
@@ -363,6 +387,7 @@ let () =
       ( "the player's men",
         [
           case "a machine gun from afar" test_far_burst;
+          case "a nest" test_nest;
           case "shoot" test_pistol;
           case "aim" test_aim;
           case "stab" test_knife;

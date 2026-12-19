@@ -11,7 +11,13 @@ type noise = { place : Place.t; radius : float; by : int }
 type climb = { foot : Place.t; top : Place.t; up : bool; gone : float }
 
 (* Bullets still to come of a burst, across where he aims. *)
-type burst = { aim : Place.t; left : int }
+type burst = {
+  aim : Place.t;
+  shots : int;
+  left : int;
+  arc : float;  (** to each side of it, in degrees *)
+  every : int;  (** so many ticks *)
+}
 
 type body = {
   man : Mission.one;
@@ -918,7 +924,15 @@ let shouted t n at (shout : Mind.shout) =
   | Body_found -> cry "VOZALARM" 150.
   | Alarm -> cry "VOZALARM" 300.
 
-let shots = 8
+let machine_gun_burst aim = { aim; shots = 8; left = 8; arc = 10.; every = 2 }
+
+(* A nest's gun does not sweep: it shoots at where he will be when half the
+   burst is gone. *)
+let nest_burst body ~(at : Place.t) =
+  let ahead = 7. in
+  let on was is = is +. (ahead *. (is -. was)) in
+  let aim = { at with x = on body.before.x at.x; y = on body.before.y at.y } in
+  { aim; shots = 10; left = 10; arc = 0.; every = 1 }
 
 let fire t n ~at:target =
   match (find t n, find t target) with
@@ -938,15 +952,19 @@ let fire t n ~at:target =
       | Machine_gun ->
           let t = noise (cue t "METRALL0" from) ~by:n from 400. in
           change t n (fun body ->
-              { body with burst = Some { aim = at; left = shots } }))
+              { body with burst = Some (machine_gun_burst at) })
+      | Nest ->
+          let t = noise (cue t "AMETRALL" from) ~by:n from 500. in
+          change t n (fun body ->
+              { body with burst = Some (nest_burst aimed ~at) }))
   | _, _ -> t
 
 (* One bullet of a burst, which goes across his aim from one side to the other.
    Each is as wide as 5 to each side, and lands up to 5 off, each way. *)
-let burst t n body { aim; left } =
+let burst t n body ({ aim; shots; left; arc; every = _ } as rest) =
   let from = place body in
   let side =
-    10. -. (20. *. float_of_int (left - 1) /. float_of_int (shots - 1))
+    arc -. (2. *. arc *. float_of_int (left - 1) /. float_of_int (shots - 1))
   in
   let off way = float_of_int ((Hashtbl.hash (n, t.clock, way) mod 11) - 5) in
   let lands =
@@ -959,7 +977,8 @@ let burst t n body { aim; left } =
     change t n (fun body ->
         {
           body with
-          burst = (if left > 1 then Some { aim; left = left - 1 } else None);
+          burst =
+            (if left > 1 then Some { rest with left = left - 1 } else None);
         })
   in
   People.fold
@@ -1217,6 +1236,35 @@ let ruins t =
           ruins)
     t.bodies []
 
+let mans_nest body =
+  match body.man.role with
+  | Mission.Soldier { weapon = Nest; _ } -> acts body
+  | Soldier _ | Commando | Barrel | Station _ | Boat _ | Scenery -> false
+
+(* The gun of a nest, which points where its gunner does. *)
+let turn_guns t =
+  let gunners =
+    List.filter mans_nest (List.map snd (People.bindings t.bodies))
+  in
+  let turn gun =
+    let its gunner = distance (place gunner) (place gun) < 1. in
+    match (gun.man.animation, List.find_opt its gunners) with
+    | "METRALLA", Some gunner ->
+        let gun = standing gun ~angle:(Walk.angle gunner.man.walk) in
+        if Option.is_some gunner.burst then
+          if Option.is_some gun.doing then gun
+          else
+            {
+              gun with
+              doing =
+                Some { name = "DISPARA"; since = 0.; lasts = 10.; again = true };
+            }
+        else { gun with doing = None }
+    | _, (Some _ | None) -> gun
+  in
+  if List.is_empty gunners then t
+  else { t with bodies = People.map turn t.bodies }
+
 let tick t =
   let noises = t.noises in
   let t = { t with noises = []; clock = t.clock + 1 } in
@@ -1241,8 +1289,7 @@ let tick t =
     each
       (with_acting (fun t n body ->
            match body.burst with
-           (* One every other tick. *)
-           | Some left when t.clock mod 2 = 0 -> burst t n body left
+           | Some left when t.clock mod left.every = 0 -> burst t n body left
            | Some _ | None -> t))
       t
   in
@@ -1251,6 +1298,7 @@ let tick t =
       (with_acting (fun t n body -> if busy body then t else on_errand t n body))
       t
   in
+  let t = turn_guns t in
   let t = each (with_acting float_on) t in
   let t = each (with_acting climb_on) t in
   let t = each (with_acting carry_along) t in

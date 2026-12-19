@@ -2,7 +2,7 @@
     ways they walk. *)
 
 type gait = Walking | Running | Crawling
-type weapon = Rifle | Pistol | Machine_gun
+type weapon = Rifle | Pistol | Machine_gun | Nest  (** a gun that stands *)
 
 type seat = {
   ahead : float;  (** of the boat's middle *)

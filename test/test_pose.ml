@@ -31,6 +31,8 @@ let man =
       ("APUNTAR", 1, 0, 2);
       ("EMBARCADO", 1, 40, 0);
       ("ARRASTRARSE", 8, 30, 0);
+      ("CANONERO", 1, 0, 2);
+      ("CANONERODISPARAR", 3, 0, 6);
     ]
 
 let person =
@@ -95,6 +97,35 @@ let test_moves () =
   shows "a move he has no pictures of" "REPOSO" 0
     { person with move = moving "BUCEAR" ~since:1. ~again:true }
 
+let test_gunner () =
+  let gunner =
+    {
+      person with
+      one =
+        {
+          person.one with
+          role =
+            Soldier
+              {
+                temper = At_sight { settles = 20 };
+                leaves = false;
+                weapon = Nest;
+                patrol = None;
+              };
+        };
+      aims_at = Some 1;
+    }
+  in
+  shows "he sits at the gun" "CANONERO" 0 gunner;
+  shows "he fires it" "CANONERODISPARAR" 1
+    { gunner with move = moving "DISPARAR" ~since:2. ~again:false };
+  shows "he is dead" "TUMBA" 0
+    {
+      gunner with
+      alive = false;
+      move = moving "MUERTE1" ~since:20. ~again:false;
+    }
+
 let test_none () =
   shows "the only sequence there is" "X" 0 person
     ~animation:(animation [ ("X", 1, 0, 0) ]);
@@ -110,6 +141,7 @@ let () =
         [
           case "still" test_still;
           case "moving" test_moves;
+          case "at a gun" test_gunner;
           case "with few pictures" test_none;
         ] );
     ]

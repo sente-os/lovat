@@ -9,6 +9,9 @@ type temper =
       (** A patrol's: he shoots once he has seen someone move in that many
           ticks. One who [approaches], the corporal, walks up to him meanwhile,
           and shoots when there. *)
+  | At_sight of { settles : int }
+      (** A gunner's at his nest: he shoots at whomever he has seen for that
+          many ticks, moving or not. *)
 
 type seen = {
   who : int;

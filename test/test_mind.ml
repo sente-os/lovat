@@ -165,12 +165,19 @@ let test_patrol () =
     "and shoots there" (Some 6)
     (first (patrol true) [ man 20. ])
 
+let test_at_sight () =
+  let gunner = Mind.make (At_sight { settles = 20 }) ~leaves:false in
+  let _, did = lives 62 (sees [ man 200. ]) gunner in
+  Alcotest.(check said) "he shouts once" [ (1, "halt") ] (shouts did);
+  Alcotest.(check ticks) "then shoots on" [ 20; 40; 60 ] (shots did)
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "mind"
     [
       ( "a lone soldier",
         [
+          case "a gunner" test_at_sight;
           case "holds one who stands still" test_still;
           case "shoots one who walks" test_walking;
           case "shoots at once" test_at_once;
