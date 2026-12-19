@@ -17,7 +17,7 @@ let saw_enter sights (t : State.t) n ~house =
             when State.acts body && saw other ->
               { body with follows = Some house }
           | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _
-          | Decoy | Thing _ | Scenery ->
+          | Decoy | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
               body)
         t.bodies;
   }
@@ -140,8 +140,10 @@ let stay_on (t : State.t) n (body : State.body) =
              (Harm.within t stay.house))
       in
       let out =
-        if State.is_soldier body && alone && stay.spent >= searches_for then
-          Some { State.places = []; run = false; told = t.clock }
+        if
+          State.is_soldier body && alone && Option.is_some body.round
+          && stay.spent >= searches_for
+        then Some { State.places = []; run = false; told = t.clock }
         else stay.out
       in
       State.change t n (fun body ->

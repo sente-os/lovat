@@ -1,7 +1,16 @@
 module Place = Formats.Place
 
-type stop = { at : Place.t; wait : float; angle : float option }
-type ending = Round | Back | Stay
+type errand = Send of string | Board of string | Go_in of string
+
+type stop = {
+  at : Place.t;
+  wait : float;
+  angle : float option;
+  speed : float option;
+  does : errand list;
+}
+
+type ending = Round | Back | Stay | Again | Leave
 
 type route = {
   stops : stop array;
@@ -10,34 +19,47 @@ type route = {
   next : int;
   step : int;  (** 1 through the stops, -1 back *)
   waiting : float;
+  starts_over : bool;  (** at its first stop, without going there *)
 }
 
 type t = {
   at : Place.t;
   angle : float;
   walked : float;
+  lead : Place.t list;  (** to where the route begins *)
   route : route option;  (** [None] for good where one stands *)
+  asks : errand list;
+  left : bool;
 }
 
+let stop at = { at; wait = 0.; angle = None; speed = None; does = [] }
 let at t = t.at
 let angle t = t.angle
 let walked t = t.walked
-let standing at ~angle = { at; angle; walked = 0.; route = None }
+let asks t = t.asks
+let answered t = { t with asks = [] }
+let left t = t.left
+
+let standing at ~angle =
+  { at; angle; walked = 0.; lead = []; route = None; asks = []; left = false }
 
 let at_speed speed t =
   { t with route = Option.map (fun route -> { route with speed }) t.route }
 
 let moving t =
-  match t.route with None -> false | Some route -> route.waiting <= 0.
+  match t.route with
+  | None -> false
+  | Some route -> List.is_empty t.asks && route.waiting <= 0.
 
+let on_its_way t = Option.is_some t.route || not (List.is_empty t.asks)
 let between (a : Place.t) (b : Place.t) = Float.hypot (b.x -. a.x) (b.y -. a.y)
 
-let along stops ending ~speed ~from ~angle =
+let along ?(lead = []) stops ending ~speed ~from ~angle =
   (* One stop is no round: he goes there and stays. *)
   let ending =
     match (stops, ending) with
-    | [ _ ], _ -> Stay
-    | _, (Round | Back | Stay) -> ending
+    | [ _ ], (Round | Back | Again) -> Stay
+    | _, (Round | Back | Stay | Again | Leave) -> ending
   in
   let still = standing from ~angle in
   (* Stops all in one place would be reached again and again in no time. *)
@@ -46,7 +68,10 @@ let along stops ending ~speed ~from ~angle =
     | [] -> false
     | (first : stop) :: rest ->
         List.exists (fun (stop : stop) -> between first.at stop.at > 0.) rest
-        || (match ending with Stay -> true | Round | Back -> false)
+        || List.exists (fun stop -> not (List.is_empty stop.does)) stops
+        || (match ending with
+             | Stay | Leave -> true
+             | Round | Back | Again -> false)
            && between from first.at > 0.
   in
   if somewhere && speed > 0. then
@@ -58,10 +83,15 @@ let along stops ending ~speed ~from ~angle =
         next = 0;
         step = 1;
         waiting = 0.;
+        starts_over = false;
       }
     in
-    { still with route = Some route }
-  else still
+    { still with lead; route = Some route }
+  else
+    match stops with
+    | [ { angle = Some angle; at; _ } ] when between from at <= 0. ->
+        { still with angle }
+    | _ -> still
 
 let onwards route =
   let last = Array.length route.stops - 1 in
@@ -72,46 +102,103 @@ let onwards route =
     | Round -> Some { route with next = 0 }
     | Back ->
         Some { route with next = route.next - route.step; step = -route.step }
-    | Stay -> None
+    | Again -> Some { route with next = 0; starts_over = true }
+    | Stay | Leave -> None
 
 let facing (a : Place.t) (b : Place.t) =
   Float.atan2 (b.y -. a.y) (b.x -. a.x) *. 180. /. Float.pi
 
+let speed_of route =
+  match route.stops.(route.next).speed with
+  | Some speed when speed > 0. -> speed
+  | Some _ | None -> route.speed
+
+let heading t =
+  match (t.route, t.lead) with
+  | Some route, _ when route.waiting > 0. || route.starts_over -> None
+  | Some route, at :: _ -> Some (at, speed_of route)
+  | Some route, [] -> Some (route.stops.(route.next).at, speed_of route)
+  | None, _ -> None
+
+let arrived t =
+  match (t.route, t.lead) with
+  | None, _ -> t
+  | Some _, _ :: lead -> { t with lead }
+  | Some route, [] ->
+      let stop = route.stops.(route.next) in
+      let onward =
+        Option.map
+          (fun route -> { route with waiting = stop.wait })
+          (onwards route)
+      in
+      let leaves =
+        match route.ending with
+        | Leave -> Option.is_none onward
+        | Round | Back | Stay | Again -> false
+      in
+      { t with route = onward; asks = stop.does; left = leaves }
+
+let detour places t =
+  match t.route with
+  | None -> t
+  | Some route ->
+      {
+        t with
+        lead = places @ t.lead;
+        route = Some { route with waiting = 0. };
+      }
+
+let moved_to at ~angle t =
+  { t with at; angle; walked = t.walked +. between t.at at }
+
 let rec after ticks t =
   match t.route with
   | None -> t
-  | Some _ when ticks <= 0. -> t
+  | Some _ when ticks <= 0. || not (List.is_empty t.asks) -> t
   | Some route when route.waiting > 0. ->
       let stayed = Float.min ticks route.waiting in
       after (ticks -. stayed)
         { t with route = Some { route with waiting = route.waiting -. stayed } }
+  | Some route when route.starts_over ->
+      let first = route.stops.(0) in
+      let next = Int.min 1 (Array.length route.stops - 1) in
+      after ticks
+        {
+          t with
+          at = first.at;
+          angle = Option.value first.angle ~default:t.angle;
+          route = Some { route with next; starts_over = false };
+        }
   | Some route ->
-      let stop = route.stops.(route.next) in
-      let left = between t.at stop.at in
-      let step = route.speed *. ticks in
-      let angle = if left > 0. then facing t.at stop.at else t.angle in
+      let goal, faces =
+        match t.lead with
+        | at :: _ -> (at, None)
+        | [] ->
+            let stop = route.stops.(route.next) in
+            (stop.at, stop.angle)
+      in
+      let left = between t.at goal in
+      let speed = speed_of route in
+      let step = speed *. ticks in
+      let angle = if left > 0. then facing t.at goal else t.angle in
       if step < left then
         let part = step /. left in
         let towards a b = a +. ((b -. a) *. part) in
         let at =
           {
-            Place.x = towards t.at.x stop.at.x;
-            y = towards t.at.y stop.at.y;
-            z = towards t.at.z stop.at.z;
+            Place.x = towards t.at.x goal.x;
+            y = towards t.at.y goal.y;
+            z = towards t.at.z goal.z;
           }
         in
         { t with at; angle; walked = t.walked +. step }
       else
-        let onward =
-          Option.map
-            (fun route -> { route with waiting = stop.wait })
-            (onwards route)
-        in
         after
-          (ticks -. (left /. route.speed))
-          {
-            at = stop.at;
-            angle = Option.value stop.angle ~default:angle;
-            walked = t.walked +. left;
-            route = onward;
-          }
+          (ticks -. (left /. speed))
+          (arrived
+             {
+               t with
+               at = goal;
+               angle = Option.value faces ~default:angle;
+               walked = t.walked +. left;
+             })

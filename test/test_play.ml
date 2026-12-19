@@ -2,7 +2,7 @@ module Place = Formats.Place
 module Walk = Play.Walk
 
 let place x y = { Place.x; y; z = 0. }
-let stop ?(wait = 0.) ?angle at = { Walk.at; wait; angle }
+let stop ?(wait = 0.) ?angle at = { (Walk.stop at) with wait; angle }
 
 let where what (x, y) walk =
   let at = Walk.at walk in
@@ -144,6 +144,14 @@ let test_mission () =
         sectors;
         pictures;
         intro;
+        number = _;
+        escape = _;
+        point = _;
+        par = _;
+        alarms = _;
+        trips = _;
+        strong = _;
+        falls = _;
       } ->
       Alcotest.(check (option (pair string (list (float 0.)))))
         "its notebook"
@@ -198,7 +206,7 @@ let test_mission () =
              match one.role with
              | Soldier { weapon = Nest; _ } -> Some one.animation
              | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _
-             | Decoy | Thing _ | Scenery ->
+             | Decoy | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
                  None)
            ones);
       Alcotest.(check bool)
@@ -220,6 +228,9 @@ let test_mission () =
                  explodes = None;
                  seats = [ { ahead = 15.; aside = -5.; out = 30. } ];
                  called = "1TOY";
+                 needs = Some "BALSA";
+                 turret = None;
+                 shares = false;
                };
            _;
          };
@@ -284,6 +295,9 @@ let test_truck () =
                         };
                     seats = [];
                     called = "0CAM";
+                    needs = Some "TIERRA";
+                    turret = None;
+                    shares = false;
                   };
               _;
             };
@@ -321,10 +335,10 @@ let test_houses () =
         (List.filter_map
            (fun (one : Play.Mission.one) ->
              match one.role with
-             | House { hides; building; box = left, top, width, height } ->
+             | House { hides; building; box = left, top, width, height; _ } ->
                  Some (hides, building, ((left, top), (width, height)))
              | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | Decoy
-             | Thing _ | Scenery ->
+             | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
                  None)
            ones)
 
@@ -504,6 +518,10 @@ let commando at =
     holds = [];
     rounds = [];
     disguise = None;
+    skills = [];
+    duty = Play.Mission.at_large;
+    captive = false;
+    job = None;
     walk = Walk.standing at ~angle:0.;
   }
 

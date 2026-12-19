@@ -2,15 +2,17 @@ module Place = Formats.Place
 module People = State.People
 
 let shouted (t : State.t) n at (shout : Mind.shout) =
-  let cry sound radius = State.noise (State.cue t sound at) ~by:n at radius in
+  let cry ?(danger = false) sound radius =
+    State.noise ~danger (State.cue t sound at) ~by:n at radius
+  in
   match shout with
   | Halt -> cry "ALTO" 80.
   | Who_goes_there -> cry "QUIENVA" 150.
   | Body_found -> cry "VOZALARM" 150.
-  | Alarm -> cry "VOZALARM" 300.
+  | Alarm -> cry ~danger:true "VOZALARM" 300.
 
 let machine_gun_burst aim =
-  { State.aim; shots = 8; left = 8; arc = 10.; every = 2 }
+  { State.aim; shots = 8; left = 8; arc = 10.; every = 2; damage = 30 }
 
 (* A nest's gun does not sweep: it shoots at where he will be when half the
    burst is gone. *)
@@ -18,7 +20,19 @@ let nest_burst (body : State.body) ~(at : Place.t) =
   let ahead = 7. in
   let on was is = is +. (ahead *. (is -. was)) in
   let aim = { at with x = on body.before.x at.x; y = on body.before.y at.y } in
-  { State.aim; shots = 10; left = 10; arc = 0.; every = 1 }
+  { State.aim; shots = 10; left = 10; arc = 0.; every = 1; damage = 30 }
+
+(* The gun he stands at, where it is one that fires shells. *)
+let cannon_of (t : State.t) (body : State.body) =
+  People.fold
+    (fun n (gun : State.body) found ->
+      match (found, Guns.turret gun) with
+      | Some _, _ -> found
+      | None, Some ({ shot = Shell; _ }, Fixed _)
+        when State.distance (State.place gun) (State.place body) < 2. ->
+          Some n
+      | None, (Some _ | None) -> None)
+    t.bodies None
 
 let fire (t : State.t) n ~at:target =
   match (State.find t n, State.find t target) with
@@ -40,59 +54,29 @@ let fire (t : State.t) n ~at:target =
           let t = State.noise (State.cue t "METRALL0" from) ~by:n from 400. in
           State.change t n (fun body ->
               { body with burst = Some (machine_gun_burst at) })
-      | Nest ->
-          let t = State.noise (State.cue t "AMETRALL" from) ~by:n from 500. in
-          State.change t n (fun body ->
-              { body with burst = Some (nest_burst aimed ~at) }))
+      | Nest | Bunker _ -> (
+          match cannon_of t body with
+          | Some gun -> Guns.aim t gun ~whom:target at
+          | None ->
+              let t =
+                State.noise (State.cue t "AMETRALL" from) ~by:n from 500.
+              in
+              State.change t n (fun body ->
+                  { body with burst = Some (nest_burst aimed ~at) }))
+      | Turret -> (
+          match body.rides with
+          | Some (vehicle, _) -> Guns.aim t vehicle ~whom:target at
+          | None -> t)
+      | Nothing -> t)
   | _, _ -> t
-
-(* One of the player's men is in it. *)
-let taken (t : State.t) vehicle =
-  List.exists
-    (fun (n, _) -> Option.is_some (State.ours t n))
-    (Vehicles.riders t vehicle)
-
-(* One bullet of a burst, which goes across his aim from one side to the other.
-   Each is as wide as 5 to each side, and lands up to 5 off, each way. *)
-let burst (t : State.t) n (body : State.body)
-    ({ aim; shots; left; arc; every = _ } as rest : State.burst) =
-  let from = State.place body in
-  let side =
-    arc -. (2. *. arc *. float_of_int (left - 1) /. float_of_int (shots - 1))
-  in
-  let off way = float_of_int ((Hashtbl.hash (n, t.clock, way) mod 11) - 5) in
-  let lands =
-    let at =
-      State.towards from
-        ~angle:(State.facing from aim +. side)
-        ~far:(State.distance from aim)
-    in
-    { at with x = at.x +. off `X; y = at.y +. off `Y }
-  in
-  let t =
-    State.change t n (fun body ->
-        {
-          body with
-          burst =
-            (if left > 1 then Some { rest with left = left - 1 } else None);
-        })
-  in
-  People.fold
-    (fun other body t ->
-      if
-        State.outside body && State.acts body
-        && (State.is_ours body || State.is_barrel body || taken t other)
-        && Option.is_none (Harm.shelter t body)
-        && State.distance lands (State.place body)
-           <= Harm.width body ~from:lands +. 5.
-        && Ground.clear t.ground ~from (State.place body)
-      then Harm.hit t other ~damage:30 Bullet
-      else t)
-    t.bodies t
 
 let act n (t : State.t) (act : Mind.act) =
   match (act, State.find t n) with
   | _, None -> t
+  (* In a vehicle he does nothing but shoot. *)
+  | ( (Stop | Face _ | Run_to _ | Walk_to _ | Resume | Shout _),
+      Some { rides = Some _; _ } ) ->
+      t
   | Stop, Some _ ->
       State.change t n (fun body ->
           let body = Errands.leave_round body in
@@ -122,7 +106,7 @@ let patrol (body : State.body) =
   match body.man.role with
   | Mission.Soldier { patrol; _ } -> patrol
   | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       None
 
 let mates (body : State.body) other =
@@ -142,7 +126,8 @@ let seen_by (t : State.t) (body : State.body) =
       List.filter_map
         (fun (n, other) ->
           if
-            State.is_ours other && State.acts other && State.outside other
+            State.is_ours other && (not other.captive) && State.acts other
+            && State.outside other
             && (not (hidden other))
             && (not (State.disguised other))
             && Watch.sees t.ground watch ~at ~body:facing

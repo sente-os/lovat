@@ -33,3 +33,22 @@ val travel : State.t -> int -> State.body -> State.t
 
 val carry_along : State.t -> int -> State.body -> State.t
 (** Whoever is in it is where it is. *)
+
+val can_drive : State.body -> Mission.vehicle -> bool
+val driver : State.t -> int -> Mission.vehicle -> int option
+val on_water : Mission.vehicle -> bool
+
+val hostile : State.t -> int -> bool
+(** An enemy is in it, or at it where it is a gun. *)
+
+val follow_route : State.t -> int -> State.body -> State.t
+(** A tick of one that goes by a route: its own, or that of who drives it. *)
+
+val in_the_way :
+  State.t ->
+  int ->
+  Mission.vehicle ->
+  angle:float ->
+  Formats.Place.t ->
+  (int * State.body) list
+(** Who and what stands where it would be there. *)

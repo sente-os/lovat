@@ -99,6 +99,10 @@ let leave_decoy (t : State.t) n (body : State.body) =
           holds = [];
           rounds = [];
           disguise = None;
+          skills = [];
+          duty = Mission.at_large;
+          captive = false;
+          job = None;
         }
       in
       State.change
@@ -318,7 +322,7 @@ let is_dinghy (body : State.body) =
   match body.man.role with
   | Mission.Vehicle { drive = Rowed; explodes = None; _ } -> true
   | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
-  | Thing _ | Scenery ->
+  | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
 let can_fold (t : State.t) n (body : State.body) target =
@@ -360,7 +364,7 @@ let can_collect (body : State.body) (target : State.body) =
   | Thing (Box Bombs) -> owns Kit.time_bomb || owns Kit.remote_bomb
   | Thing (Bomb _ | Trap)
   | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
 let collect (t : State.t) n ~from ~run =
@@ -381,7 +385,7 @@ let can_distract (body : State.body) (target : State.body) =
   | Mission.Soldier { weapon = Nest; _ } -> false
   | Soldier _ -> true
   | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
 let wounded (body : State.body) =
@@ -476,3 +480,30 @@ let embark (t : State.t) n ~vehicle ~run =
              }))
         n ~run Voice.Does
   | _, _ -> t
+
+let work (t : State.t) n ~on ~run =
+  match (State.ours t n, State.find t on) with
+  | Some ({ rides = None; _ } as body), Some its
+    when Machines.can_work body its && not (State.busy body) ->
+      Harm.answer
+        (State.change t n (fun body ->
+             {
+               body with
+               legs = [];
+               errand = Some (Work, on, run);
+               bound = None;
+             }))
+        n ~run Voice.Does
+  | Some _, _ | None, _ -> t
+
+(* Whoever drives it aims its gun; at a gun that stands, whoever is at it. *)
+let fire (t : State.t) n ~at =
+  match Option.bind (State.ours t n) (Vehicles.vehicle_of t) with
+  | Some (number, _, { turret = Some _; _ }, _) -> Guns.aim t number at
+  | Some (_, _, { turret = None; _ }, _) | None -> t
+
+let has_gun (t : State.t) n =
+  match Option.bind (State.ours t n) (Vehicles.vehicle_of t) with
+  | Some (_, _, { turret = Some _; drive = Fixed _; _ }, _) -> Some `Stands
+  | Some (_, _, { turret = Some _; _ }, _) -> Some `Goes
+  | Some (_, _, { turret = None; _ }, _) | None -> None

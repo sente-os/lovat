@@ -9,7 +9,13 @@ type sector = {
   climbed : bool;
 }
 
-type t = { points : (float * float) array; sectors : sector array }
+type t = {
+  points : (float * float) array;
+  sectors : sector array;
+  first_above : int;
+  zones : (string * int list) list;
+}
+
 type error = Ends_early | Not_a_number of string | Bad_sector of int
 
 let error_to_string = function
@@ -21,6 +27,10 @@ let error_to_string = function
 let ( let* ) = Result.bind
 
 (* Each reader takes the words left, and gives what it read and the rest. *)
+let name = function
+  | [] -> Error Ends_early
+  | name :: rest -> Ok (String.uppercase_ascii name, rest)
+
 let word read = function
   | [] -> Error Ends_early
   | word :: rest -> (
@@ -82,6 +92,18 @@ let sector ~points n words =
           words )
   | Some _ | None -> Error (Bad_sector n)
 
+(* A sector of it is in one of the two lists, and by its place there. *)
+let zone ~first_above _ words =
+  let* count, words = whole words in
+  let* name, words = name words in
+  let one _ words =
+    let* list, words = whole words in
+    let* place, words = whole words in
+    Ok ((if list = 0 then place else first_above + place), words)
+  in
+  let* sectors, words = many count one words in
+  Ok ((name, sectors), words)
+
 let of_string s =
   let words =
     List.filter
@@ -91,6 +113,23 @@ let of_string s =
   in
   let* count, words = whole words in
   let* points, words = many count point words in
+  let sector = sector ~points:(List.length points) in
   let* count, words = whole words in
-  let* sectors, _ = many count (sector ~points:(List.length points)) words in
-  Ok { points = Array.of_list points; sectors = Array.of_list sectors }
+  let* sectors, words = many count sector words in
+  let first_above = List.length sectors in
+  let* above, zones =
+    if List.is_empty words then Ok ([], [])
+    else
+      let* count, words = whole words in
+      let* above, words = many count sector words in
+      let* count, words = whole words in
+      let* zones, _ = many count (zone ~first_above) words in
+      Ok (above, zones)
+  in
+  Ok
+    {
+      points = Array.of_list points;
+      sectors = Array.of_list (sectors @ above);
+      first_above;
+      zones;
+    }

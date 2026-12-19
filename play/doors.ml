@@ -59,9 +59,15 @@ let come_outside (t : State.t) n house ~places =
   in
   State.change t n (fun body ->
       let angle = Walk.angle body.man.walk +. 180. in
+      (* One whose route goes on from there goes on with it. *)
+      let walk =
+        if Walk.on_its_way body.man.walk then
+          Walk.moved_to step ~angle body.man.walk
+        else Walk.standing step ~angle
+      in
       {
         body with
-        man = { body.man with walk = Walk.standing step ~angle };
+        man = { body.man with walk };
         before = step;
         indoors = None;
         follows = None;

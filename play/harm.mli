@@ -9,6 +9,9 @@ type harm =
   | Trapped
   | Blast of Mission.blast
   | Crushed
+  | Burnt
+  | Electric
+  | Bite
 
 val shelter : State.t -> State.body -> int option
 (** The covered vehicle that takes the hits meant for him, if he is in one. *)
@@ -35,6 +38,21 @@ val blast :
 
 val explode : State.t -> int -> State.body -> State.t
 (** Number [n] blows up, with all it does around it. *)
+
+val is_living : State.body -> bool
+(** A man or a dog. *)
+
+val is_vehicle : State.body -> bool
+
+val hit_there : State.t -> Device.part -> damage:int -> harm -> State.t
+(** Every man and vehicle on that part of the ground. *)
+
+val open_part : State.t -> Device.part -> open_:bool -> State.t
+
+val spoil : State.t -> Device.part -> State.t
+(** Nobody can walk on it any more, and whoever is on it dies. *)
+
+val occupied : State.t -> Device.part -> bool
 
 val refuse : State.t -> int -> State.t
 (** He says that he cannot. *)

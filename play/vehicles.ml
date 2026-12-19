@@ -12,11 +12,35 @@ let riders (t : State.t) vehicle =
       | Some _ | None -> None)
     (People.bindings t.bodies)
 
-(* The marine alone rows, and the driver alone drives. *)
 let can_drive (body : State.body) (vehicle : Mission.vehicle) =
+  Option.fold vehicle.needs ~none:false ~some:(fun skill ->
+      List.exists (String.equal skill) body.man.skills)
+
+let on_water (vehicle : Mission.vehicle) =
   match vehicle.drive with
-  | Rowed -> String.equal body.man.name "LANCHERO"
-  | Driven _ -> String.equal body.man.name "CONDUC"
+  | Rowed | Launch | Submarine -> true
+  | Driven _ | Tracked _ | Motorcycle | Railed _ | Cabin _ | Flown | Fixed _ ->
+      false
+
+(* An enemy in it keeps the player's men out. *)
+let hostile (t : State.t) number =
+  let its_gunner (body : State.body) =
+    match (body.man.role, State.find t number) with
+    | Mission.Soldier { weapon = Nest; _ }, Some gun ->
+        State.is_gun gun
+        && State.distance (State.place gun) (State.place body) < 2.
+    | ( ( Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _
+        | Decoy | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
+        _ ) ->
+        false
+  in
+  People.exists
+    (fun _ (body : State.body) ->
+      State.is_soldier body && State.acts body
+      && (Option.fold body.rides ~none:false ~some:(fun (its, _) ->
+              Int.equal its number)
+         || its_gunner body))
+    t.bodies
 
 let driver (t : State.t) number vehicle =
   List.find_map
@@ -35,7 +59,12 @@ let seated (its : State.body) (seat : Mission.seat) =
 let board (t : State.t) n ~vehicle:number =
   match (State.find t n, State.find t number) with
   | Some body, Some ({ man = { role = Vehicle vehicle; _ }; _ } as its)
-    when State.acts its -> (
+    when State.acts its
+         && (not (State.is_ours body && hostile t number))
+         && (can_drive body vehicle || not (State.is_gun its)) -> (
+      let t =
+        if State.is_ours body then State.tell t (Boarded its.man.name) else t
+      in
       let seats = vehicle.seats in
       let taken = List.map snd (riders t number) in
       let free =
@@ -120,9 +149,9 @@ let go_by_vehicle (t : State.t) n ~run ~water places =
   | None -> t
   | Some (number, _, vehicle, _) -> (
       let out =
-        match (vehicle.drive, places) with
-        | Rowed, _ :: _ -> get_out t n ~towards:places
-        | Rowed, [] | Driven _, _ -> None
+        match places with
+        | _ :: _ when on_water vehicle -> get_out t n ~towards:places
+        | _ :: _ | [] -> None
       in
       match (out, Option.to_list water @ places) with
       | Some t, _ -> Moves.walk t [ n ] ~run places
@@ -158,6 +187,34 @@ let drive (vehicle : Mission.vehicle) ~reverses ~from ~ahead ~speed bound =
   let angle = ahead +. turn in
   (State.towards from ~angle ~far:on, angle, 0.)
 
+(* Its two tracks run apart, each no faster than a quarter of its width. *)
+let tracks (vehicle : Mission.vehicle) ~reverses ~from ~ahead ~speed bound =
+  let radius = State.girth vehicle in
+  let far = State.distance from bound in
+  let off = Moves.off_by (State.facing from bound -. ahead) in
+  let back = Float.abs off > reverses && far > radius /. 2. in
+  let off = if back then Moves.off_by (off +. 180.) else off in
+  let most = radius /. 4. in
+  let held speed = Float.max (-.most) (Float.min most speed) in
+  let more = radius *. off *. Float.pi /. 180. in
+  let on = if back then -.speed else speed in
+  let left = held (on -. more) and right = held (on +. more) in
+  let angle =
+    ahead +. ((right -. left) /. (2. *. radius) *. 180. /. Float.pi)
+  in
+  (State.towards from ~angle ~far:((left +. right) /. 2.), angle, 0.)
+
+(* Where it is a tick later on its way there, and how far it still has to turn.
+   How fast an engine turns a boat is a guess. *)
+let steer (vehicle : Mission.vehicle) ~from ~ahead ~speed bound =
+  match vehicle.drive with
+  | Rowed -> row ~from ~ahead ~speed bound
+  | Driven { reverses } -> drive vehicle ~reverses ~from ~ahead ~speed bound
+  | Motorcycle -> drive vehicle ~reverses:360. ~from ~ahead ~speed bound
+  | Tracked { reverses } -> tracks vehicle ~reverses ~from ~ahead ~speed bound
+  | Launch | Submarine -> drive vehicle ~reverses:360. ~from ~ahead ~speed bound
+  | Railed _ | Cabin _ | Flown | Fixed _ -> (from, ahead, 0.)
+
 (* Its corners and the middles of its sides. *)
 let edges (vehicle : Mission.vehicle) ~angle at =
   match vehicle.outline with
@@ -175,8 +232,10 @@ let edges (vehicle : Mission.vehicle) ~angle at =
    height, and goes down steps of half of it. *)
 let fits (t : State.t) (vehicle : Mission.vehicle) ~angle (at : Place.t) =
   match vehicle.drive with
-  | Rowed -> if Ground.afloat t.ground at then Some at else None
-  | Driven _ ->
+  | Rowed | Launch | Submarine ->
+      if Ground.afloat t.ground at then Some at else None
+  | Railed _ | Cabin _ | Flown | Fixed _ -> None
+  | Driven _ | Tracked _ | Motorcycle ->
       let lands from (at : Place.t) =
         match Ground.stands t.ground { at with z = from } ~step:20.5 with
         | Some there
@@ -200,7 +259,9 @@ let in_the_way (t : State.t) n (vehicle : Mission.vehicle) ~angle at =
         match body.man.role with
         | Mission.Commando | Soldier _ | Barrel -> State.acts body
         | Vehicle _ -> other <> n
-        | Station _ | House _ | Decoy | Thing _ | Scenery -> false
+        | Station _ | House _ | Decoy | Thing _ | Dog _ | Device _ | Wagon _
+        | Scenery ->
+            false
       in
       if
         solid && State.outside body && Option.is_none body.rides
@@ -220,8 +281,8 @@ let run_over (t : State.t) (vehicle : Mission.vehicle) ~speed others =
           (fun (_, (body : State.body)) ->
             match body.man.role with
             | Commando | Soldier _ -> true
-            | Barrel | Vehicle _ | Station _ | House _ | Decoy | Thing _
-            | Scenery ->
+            | Barrel | Vehicle _ | Station _ | House _ | Decoy | Thing _ | Dog _
+            | Device _ | Wagon _ | Scenery ->
                 false)
           others
       in
@@ -234,10 +295,15 @@ let run_over (t : State.t) (vehicle : Mission.vehicle) ~speed others =
 (* How long the sound of its engine is. *)
 let engine = 30
 
+let has_engine (vehicle : Mission.vehicle) =
+  match vehicle.drive with
+  | Driven _ | Tracked _ | Motorcycle | Launch | Submarine -> true
+  | Rowed | Railed _ | Cabin _ | Flown | Fixed _ -> false
+
 let travel (t : State.t) n (body : State.body) =
   match (body.man.role, body.bound) with
-  | Mission.Vehicle vehicle, Some bound when Option.is_some (driver t n vehicle)
-    -> (
+  | Mission.Vehicle vehicle, Some bound
+    when Option.is_some (driver t n vehicle) && Option.is_none body.drives -> (
       let speed = if body.hurries then vehicle.fast else vehicle.speed in
       let from = State.place body in
       let far = State.distance from bound in
@@ -245,16 +311,11 @@ let travel (t : State.t) n (body : State.body) =
         State.change t n (fun body -> { body with bound = None })
       else
         let ahead = Walk.angle body.man.walk in
-        let next, angle, to_turn =
-          match vehicle.drive with
-          | Rowed -> row ~from ~ahead ~speed bound
-          | Driven { reverses } ->
-              drive vehicle ~reverses ~from ~ahead ~speed bound
-        in
+        let next, angle, to_turn = steer vehicle ~from ~ahead ~speed bound in
         let t =
-          match vehicle.drive with
-          | Driven _ when t.clock mod engine = 0 -> State.cue t "CAMION" from
-          | Driven _ | Rowed -> t
+          if t.clock mod engine = 0 && has_engine vehicle then
+            State.cue t "CAMION" from
+          else t
         in
         (* What it stands against already does not hold it there. *)
         let held = in_the_way t n vehicle ~angle:ahead from in
@@ -271,11 +332,16 @@ let travel (t : State.t) n (body : State.body) =
                 let walk = Walk.standing next ~angle in
                 { body with man = { body.man with walk }; stuck = 0 })
         | true, None | false, (Some _ | None) ->
+            let t =
+              match vehicle.crushes with
+              | Some _ ->
+                  Machines.break_barrier t next
+                    ~reach:(State.girth vehicle +. 20.)
+              | None -> t
+            in
             State.change t n (fun body ->
                 let stuck = body.stuck + 1 in
-                let angle =
-                  match vehicle.drive with Rowed -> angle | Driven _ -> ahead
-                in
+                let angle = if on_water vehicle then angle else ahead in
                 {
                   body with
                   man = { body.man with walk = Walk.standing from ~angle };
@@ -287,7 +353,131 @@ let travel (t : State.t) n (body : State.body) =
   | Vehicle _, Some _ ->
       State.change t n (fun body -> { body with bound = None })
   | ( ( Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
-      | Thing _ | Scenery ),
+      | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
+      _ ) ->
+      t
+
+(* {2 On a route} *)
+
+(* Whose route it is on: its own, or that of who drives it. *)
+let guided (t : State.t) n (body : State.body) =
+  match body.drives with
+  | Some walk -> Some (n, walk)
+  | None ->
+      List.find_map
+        (fun (rider, seat) ->
+          match State.find t rider with
+          | Some { drives = Some walk; _ } when seat = 0 -> Some (rider, walk)
+          | Some _ | None -> None)
+        (riders t n)
+
+(* A gunner who has somebody in sight stops it. *)
+let held_up (t : State.t) n =
+  List.exists
+    (fun (rider, _) ->
+      match State.find t rider with
+      | Some { mind = Some mind; _ } -> not (Mind.calm mind)
+      | Some { mind = None; _ } | None -> false)
+    (riders t n)
+
+(* How long one waits for who stands in its way. *)
+let patience = 100
+
+(* On a route it goes where the route goes, over any ground but what is shut
+   before it, where it sounds its horn. *)
+let ride (t : State.t) n (body : State.body) (vehicle : Mission.vehicle)
+    (whose, walk) =
+  let from = State.place body and ahead = Walk.angle body.man.walk in
+  let keep walk t =
+    State.change t whose (fun body -> { body with drives = Some walk })
+  in
+  let stand ?(stuck = 0) at ~angle t =
+    State.change t n (fun body ->
+        {
+          body with
+          stuck;
+          man = { body.man with walk = Walk.standing at ~angle };
+        })
+  in
+  let walk = Walk.moved_to from ~angle:ahead walk in
+  match Walk.heading walk with
+  | None ->
+      (* It waits, or begins again somewhere else. *)
+      let walk = Walk.after 1. walk in
+      keep walk (stand (Walk.at walk) ~angle:(Walk.angle walk) t)
+  | Some (goal, speed) ->
+      let far = State.distance from goal in
+      if far *. far < (speed *. speed) +. 64. then keep (Walk.arrived walk) t
+      else
+        let next, angle, _ = steer vehicle ~from ~ahead ~speed goal in
+        let gone = State.distance from next in
+        let next =
+          match Ground.stands t.ground next ~step:30. with
+          | Some on_it when not (on_water vehicle) -> on_it
+          | Some _ | None ->
+              {
+                next with
+                z = from.z +. ((goal.z -. from.z) *. Float.min 1. (gone /. far));
+              }
+        in
+        let shut =
+          List.exists
+            (fun (other : State.body) ->
+              match other.man.role with
+              | Device
+                  {
+                    does =
+                      ( Barrier { part = Some (x, y); _ }
+                      | Lock { part = Some (x, y); _ }
+                      | Gate { part = Some (x, y); _ } );
+                    _;
+                  } ->
+                  let spot = { next with x; y } in
+                  (not other.gone) && (not other.on)
+                  && State.distance from spot < State.girth vehicle +. 60.
+                  && State.distance next spot < State.distance from spot
+              | Device _ | Commando | Soldier _ | Barrel | Station _ | Vehicle _
+              | House _ | Decoy | Thing _ | Dog _ | Wagon _ | Scenery ->
+                  false)
+            (List.map snd (People.bindings t.bodies))
+        in
+        if shut then
+          let honks =
+            if List.exists (Int.equal n) t.honks then t.honks else n :: t.honks
+          in
+          let t = if t.clock mod 50 = 0 then State.cue t "CLXN" from else t in
+          stand from ~angle:ahead { t with honks }
+        else
+          let t =
+            if t.clock mod engine = 0 && has_engine vehicle then
+              State.cue t "CAMION" from
+            else t
+          in
+          let held = in_the_way t n vehicle ~angle:ahead from in
+          let before =
+            List.filter
+              (fun (other, _) ->
+                not (List.exists (fun (was, _) -> Int.equal was other) held))
+              (in_the_way t n vehicle ~angle next)
+          in
+          let t, free = run_over t vehicle ~speed before in
+          let by_a_vehicle =
+            List.exists (fun (_, body) -> Harm.is_vehicle body) before
+          in
+          if free || (body.stuck > patience && not by_a_vehicle) then
+            keep (Walk.moved_to next ~angle walk) (stand next ~angle t)
+          else stand from ~angle:ahead ~stuck:(body.stuck + 1) t
+
+let follow_route (t : State.t) n (body : State.body) =
+  match (body.man.role, guided t n body) with
+  | ( Mission.Vehicle { drive = Railed _ | Cabin _ | Flown | Fixed _; _ },
+      (Some _ | None) ) ->
+      t
+  | Vehicle vehicle, Some (whose, walk)
+    when List.is_empty (Walk.asks walk) && not (held_up t n) ->
+      ride t n body vehicle (whose, walk)
+  | ( ( Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+      | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
       _ ) ->
       t
 

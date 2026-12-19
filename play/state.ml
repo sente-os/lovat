@@ -2,7 +2,7 @@ module Place = Formats.Place
 module People = Map.Make (Int)
 
 type move = { name : string; since : float; lasts : float; again : bool }
-type errand = Stab | Lift | Board | Heal | Enter | Collect | Talk
+type errand = Stab | Lift | Board | Heal | Enter | Collect | Talk | Work
 
 (* What he is about to do with his hands, and what or whom to. *)
 type deed =
@@ -25,13 +25,24 @@ type print = { foot : Place.t; way : float; age : float }
 type track = { whose : int; spot : Place.t; points : float; left_at : int }
 
 (* What soldiers hear. *)
-type noise = { place : Place.t; radius : float; by : int; decoy : bool }
+type noise = {
+  place : Place.t;
+  radius : float;
+  by : int;
+  decoy : bool;
+  danger : bool;  (** as of a shot, and not of a call *)
+  blast : bool;
+}
+
 type climb = { foot : Place.t; top : Place.t; up : bool; gone : float }
 
 (* Where one is who has gone into a house, and what he is to do outside: those
    told in the same tick go together. *)
 type order_out = { places : Place.t list; run : bool; told : int }
 type stay = { house : int; spent : int; out : order_out option }
+
+(* What the gun of a vehicle is to hit: somebody, or a place. *)
+type shot_at = { spot : Place.t; whom : int option }
 
 (* Bullets still to come of a burst, across where he aims. *)
 type burst = {
@@ -40,6 +51,7 @@ type burst = {
   left : int;
   arc : float;  (** to each side of it, in degrees *)
   every : int;  (** so many ticks *)
+  damage : int;
 }
 
 type body = {
@@ -92,13 +104,57 @@ type body = {
   trod : Place.t;  (** where he left his last print *)
   noticed : (int * int) list;
       (** by whose they were, when the last track he saw was left *)
+  drives : Walk.t option;
+      (** the route he takes a vehicle on, or that it takes by itself *)
+  way : string;  (** the name of the route he is on *)
+  calls : (int * Route.t option) option;
+      (** ticks until he comes out of the house where he waits, and his route *)
+  reserve : int;  (** the soldiers left in a barracks *)
+  captive : bool;
+  pace : float;  (** how fast a train goes *)
+  gun : float;  (** the way a vehicle's gun points *)
+  aims : shot_at option;
+  on : bool;  (** a switch that is, or what is open *)
+  wants : bool;  (** to be so: a gate takes its time *)
+  moves : int;  (** how far it is open, in ticks, or how long it has gone *)
+  rings : int;  (** a telephone's, left *)
+  busy_for : int;  (** ticks for which he does what his job is *)
+  temper : int;  (** a dog's, or how far one is with his job *)
 }
 
 type outcome = Won | Lost
 
+(* What the mission's rules and those in it wait for. *)
+type news =
+  | Event of { name : string; to_ : int option  (** if not for all *) }
+  | Blown of string  (** it has begun to go *)
+  | Gone of string  (** and there is nothing left of it *)
+  | Boarded of string  (** by one of the player's men *)
+
+(* Why, by the key of the words for it. *)
+type verdict = { outcome : outcome; why : string }
+
+type trip = {
+  line : Mission.trip;
+  ends : (Place.t * Place.t) option;
+  armed : bool;
+}
+
 type t = {
+  mission : Mission.t;
   objectives : string list;
-  outcome : outcome option;
+  verdict : verdict option;
+  coming : (int * verdict) option;  (** ticks until that is the verdict *)
+  leaving : int option;  (** ticks for which the men are driven off *)
+  fired : string list;  (** the mission's own rules that happen only once *)
+  news : news list;  (** of this tick, last first *)
+  later : (int * string) list;  (** ticks until each event *)
+  trips : trip list;
+  siren : int option;  (** for how long it has sounded, if it has begun *)
+  honks : int list;  (** the vehicles that sound their horns *)
+  harmed : int;  (** what the player's men have suffered *)
+  belt : float;  (** how fast a mine's belt runs, and its aim *)
+  belt_aim : float;
   ground : Ground.t;
   bodies : body People.t;
   part : float;  (** of a tick, gone since the last whole one *)
@@ -142,10 +198,12 @@ let soldiers_life = 100
 
 let life_of (man : Mission.one) =
   match man.role with
-  | Vehicle { explodes = Some { shots; _ }; _ } -> Option.value shots ~default:1
+  | Vehicle { explodes = Some { shots; _ }; _ }
+  | Device { explodes = Some { shots; _ }; _ } ->
+      Option.value shots ~default:1
   | Soldier _ | Station _
   | Vehicle { explodes = None; _ }
-  | House _ | Decoy | Thing _ | Scenery ->
+  | House _ | Decoy | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
       soldiers_life
   | Barrel -> 1
   | Commando -> (
@@ -195,21 +253,21 @@ let is_soldier body =
   match body.man.role with
   | Mission.Soldier _ -> true
   | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
 let is_barrel body =
   match body.man.role with
   | Mission.Barrel -> true
   | Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy | Thing _
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
 let is_decoy body =
   match body.man.role with
   | Mission.Decoy -> true
   | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Thing _
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
 let is_ours body = Mission.ours body.man
@@ -241,10 +299,22 @@ let disguised (body : body) =
       in
       not (armed || Option.is_some body.carries || Option.is_some body.deed)
 
+let is_gun (body : body) =
+  match body.man.role with
+  | Vehicle { drive = Fixed _; _ } -> true
+  | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+  | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
+      false
+
 let body_of ?(things = []) ?(owns = []) (man : Mission.one) =
   let life = life_of man in
+  let worn =
+    match man.disguise with
+    | Some { begins = true; look } -> { man with animation = look }
+    | Some { begins = false; _ } | None -> man
+  in
   {
-    man;
+    man = worn;
     life;
     full = life;
     dead = false;
@@ -254,10 +324,11 @@ let body_of ?(things = []) ?(owns = []) (man : Mission.one) =
     folds = None;
     mind =
       (match man.role with
+      | Soldier { weapon = Nothing; _ } -> None
       | Soldier { temper; leaves; weapon = _; patrol = _ } ->
           Some (Mind.make temper ~leaves)
       | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
-      | Scenery ->
+      | Dog _ | Device _ | Wagon _ | Scenery ->
           None);
     round = None;
     bound = None;
@@ -275,7 +346,7 @@ let body_of ?(things = []) ?(owns = []) (man : Mission.one) =
     set = true;
     uniform =
       (match man.disguise with
-      | Some { begins = true; _ } -> Wanted
+      | Some { begins = true; _ } -> Worn
       | Some { begins = false; _ } | None -> Without);
     plain = man.animation;
     listens = None;
@@ -300,9 +371,119 @@ let body_of ?(things = []) ?(owns = []) (man : Mission.one) =
     unused = 0;
     trod = Walk.at man.walk;
     noticed = [];
+    drives =
+      (match man.role with
+      | Vehicle _ when Walk.on_its_way man.walk -> Some man.walk
+      | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+      | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
+          None);
+    way = "";
+    calls = None;
+    reserve =
+      (match man.role with
+      | House { reserve; _ } -> reserve
+      | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | Decoy | Thing _
+      | Dog _ | Device _ | Wagon _ | Scenery ->
+          0);
+    captive = man.captive;
+    pace = 0.;
+    gun = Walk.angle man.walk;
+    aims = None;
+    on =
+      (match man.role with
+      | Device { does = Switch { begins; _ }; _ } -> begins
+      | Device _ | House _ | Vehicle _ | Commando | Soldier _ | Barrel
+      | Station _ | Decoy | Thing _ | Dog _ | Wagon _ | Scenery ->
+          false);
+    wants = false;
+    moves = 0;
+    rings = 0;
+    busy_for = 0;
+    temper = 0;
   }
 
-let make ground ~objectives ?(knapsacks = []) ones =
+(* Every gate, barrier and bridge begins shut, and so does the ground under it. *)
+let shut_all ground ones =
+  List.fold_left
+    (fun ground (one : Mission.one) ->
+      match one.role with
+      | Device { does = Petrol _; _ } -> ground
+      | Device { does; _ } ->
+          Option.fold (Device.part_of does) ~none:ground ~some:(fun (x, y) ->
+              Option.fold (Ground.top_part ground ~x ~y) ~none:ground
+                ~some:(fun at -> Ground.opened ground at ~open_:false))
+      | Vehicle _ | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
+      | Thing _ | Dog _ | Wagon _ | Scenery ->
+          ground)
+    ground ones
+
+(* Where a vehicle's walk is its route, it stands until it takes it. *)
+let parked body =
+  match body.drives with
+  | Some walk ->
+      let walk = Walk.standing (Walk.at walk) ~angle:(Walk.angle walk) in
+      { body with man = { body.man with walk } }
+  | None -> body
+
+(* Those who begin in a house or a vehicle are in it. *)
+let place_inside bodies =
+  let named name =
+    People.fold
+      (fun n body found ->
+        match (found, body.man.role) with
+        | Some _, _ -> found
+        | None, (House _ | Vehicle _ | Device _)
+          when String.equal body.man.name name && not body.carried ->
+            Some (n, body)
+        | ( None,
+            ( House _ | Vehicle _ | Device _ | Commando | Soldier _ | Barrel
+            | Station _ | Decoy | Thing _ | Dog _ | Wagon _ | Scenery ) ) ->
+            None)
+      bodies None
+  in
+  let seats = Hashtbl.create 8 in
+  People.map
+    (fun body ->
+      match body.man.duty.inside with
+      | None -> body
+      | Some name -> (
+          match named name with
+          | None -> { body with gone = true }
+          | Some (n, its) -> (
+              match its.man.role with
+              | Vehicle _ ->
+                  let seat =
+                    Option.value (Hashtbl.find_opt seats n) ~default:0
+                  in
+                  Hashtbl.replace seats n (seat + 1);
+                  let drives =
+                    if Walk.on_its_way body.man.walk then Some body.man.walk
+                    else None
+                  in
+                  let walk =
+                    Walk.standing (place its) ~angle:(Walk.angle its.man.walk)
+                  in
+                  {
+                    body with
+                    drives;
+                    rides = Some (n, seat);
+                    man = { body.man with walk };
+                  }
+              | House _ ->
+                  let walk =
+                    Walk.standing (place its) ~angle:(Walk.angle its.man.walk)
+                  in
+                  {
+                    body with
+                    indoors = Some { house = n; spent = 0; out = None };
+                    man = { body.man with walk };
+                  }
+              | Device _ | Commando | Soldier _ | Barrel | Station _ | Decoy
+              | Thing _ | Dog _ | Wagon _ | Scenery ->
+                  body)))
+    bodies
+
+let make ground ~objectives ?(knapsacks = []) ?(mission = Mission.empty) ones =
   let items (one : Mission.one) =
     let its (name, _) = Mission.ours one && String.equal name one.name in
     Option.fold (List.find_opt its knapsacks) ~none:[] ~some:snd
@@ -329,19 +510,39 @@ let make ground ~objectives ?(knapsacks = []) ones =
                   bodies
             | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
             | Thing (Uniform | Box _)
-            | Scenery ->
+            | Dog _ | Device _ | Wagon _ | Scenery ->
                 bodies)
           bodies one.holds
     | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
     | Thing (Bomb _ | Trap | Uniform | Box (Rounds _))
-    | Scenery ->
+    | Dog _ | Device _ | Wagon _ | Scenery ->
         bodies
   in
+  let bodies =
+    List.fold_left pack bodies (List.mapi (fun n one -> (n, one)) ones)
+  in
+  let ground = shut_all ground ones in
   {
+    mission;
     objectives;
-    outcome = None;
+    verdict = None;
+    coming = None;
+    leaving = None;
+    fired = [];
+    news = [];
+    later = [];
+    trips =
+      List.map
+        (fun (line : Mission.trip) ->
+          { line; ends = Ground.side_near ground line.at; armed = true })
+        mission.trips;
+    siren = None;
+    honks = [];
+    harmed = 0;
+    belt = 0.;
+    belt_aim = 1.;
     ground;
-    bodies = List.fold_left pack bodies (List.mapi (fun n one -> (n, one)) ones);
+    bodies = place_inside (People.map parked bodies);
     part = 0.;
     clock = 0;
     noises = [];
@@ -362,8 +563,22 @@ let change t n f = { t with bodies = People.update n (Option.map f) t.bodies }
 let cue t sound at = { t with cues = { sound; at } :: t.cues }
 let say t n line = { t with says = (n, line) :: t.says }
 
-let noise t ~by place radius =
-  { t with noises = { place; radius; by; decoy = false } :: t.noises }
+let noise ?(danger = true) ?(blast = false) t ~by place radius =
+  {
+    t with
+    noises = { place; radius; by; decoy = false; danger; blast } :: t.noises;
+  }
+
+let tell t news = { t with news = news :: t.news }
+let send ?to_ t name = tell t (Event { name; to_ })
+
+let by_name t name =
+  People.fold
+    (fun n body found ->
+      match found with
+      | Some _ -> found
+      | None -> if String.equal body.man.name name then Some (n, body) else None)
+    t.bodies None
 
 let standing body ~angle =
   { body with man = { body.man with walk = Walk.standing (place body) ~angle } }
@@ -425,8 +640,9 @@ let drop t n =
 let ours t n =
   match find t n with
   | Some body
-    when is_ours body && acts body && Option.is_none body.climbs
-         && Option.is_none body.cover
+    when is_ours body && acts body && (not body.captive)
+         && Option.is_none body.man.job
+         && Option.is_none body.climbs && Option.is_none body.cover
          && Option.is_none body.indoors ->
       Some body
   | Some _ | None -> None

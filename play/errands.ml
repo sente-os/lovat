@@ -20,7 +20,7 @@ let talk (t : State.t) n (body : State.body) ~whom ~from ~at =
     match body.man.role with
     | Mission.Soldier { patrol; _ } -> patrol
     | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
-    | Scenery ->
+    | Dog _ | Device _ | Wagon _ | Scenery ->
         None
   in
   let his = Option.bind (State.find t whom) patrol in
@@ -84,7 +84,7 @@ let collected (t : State.t) n (target : State.body) ~from:number ~at =
       }
   | Thing (Bomb _ | Trap)
   | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       t
 
 (* A tick on the way to whom he is sent to, and what he does there. *)
@@ -102,10 +102,13 @@ let on_errand (t : State.t) n (body : State.body) =
             | Lift ->
                 Commands.can_lift body target || Commands.can_fold t n body whom
             | Heal -> Commands.wounded target
-            | Board -> State.there target && State.acts target
+            | Board ->
+                State.there target && State.acts target
+                && not (Vehicles.hostile t whom)
             | Enter -> State.there target
             | Collect -> Commands.can_collect body target
             | Talk -> Commands.can_distract body target
+            | Work -> Machines.can_work body target
           in
           let reached =
             match (errand, target.man.role) with
@@ -114,6 +117,7 @@ let on_errand (t : State.t) n (body : State.body) =
                 State.off_side vehicle ~at ~angle from <= State.wide +. 2.
             | Enter, _ -> State.distance from at <= State.touching
             | Talk, _ -> State.distance from at <= 40.
+            | Work, _ -> Machines.within_reach body target
             | (Stab | Lift | Board | Heal | Collect), _ ->
                 State.distance from at <= State.touching
                 && Float.abs (from.z -. at.z) < 1.
@@ -134,8 +138,9 @@ let on_errand (t : State.t) n (body : State.body) =
                        Ground.stands t.ground ~step:35.
                          (State.at_side vehicle ~at ~angle:its ~towards:angle))
                      (List.init 24 Fun.id))
+            | Device _ -> List.sort nearest (Machines.places t body target)
             | Commando | Soldier _ | Barrel | Station _ | Decoy | Thing _
-            | Scenery ->
+            | Dog _ | Wagon _ | Scenery ->
                 [ at ]
           in
           let stopped body =
@@ -143,7 +148,8 @@ let on_errand (t : State.t) n (body : State.body) =
             { body with errand = None; man = Order.stand_up body.man }
           in
           match (wanted, errand) with
-          | false, (Stab | Lift | Board | Heal | Enter | Collect | Talk) ->
+          | false, (Stab | Lift | Board | Heal | Enter | Collect | Talk | Work)
+            ->
               State.change t n (fun body ->
                   { (State.still body) with errand = None })
           (* He waits there until the door is open. *)
@@ -152,6 +158,8 @@ let on_errand (t : State.t) n (body : State.body) =
                 State.change t n (State.standing ~angle:(State.facing from at))
               else t
           | true, Board when reached -> Vehicles.board t n ~vehicle:whom
+          | true, Work when reached ->
+              Machines.work (State.change t n stopped) n ~on:whom
           | true, Talk when reached -> talk t n body ~whom ~from ~at
           | true, Collect when reached -> collected t n target ~from:whom ~at
           | true, Stab
@@ -208,7 +216,8 @@ let on_errand (t : State.t) n (body : State.body) =
                     else body)
               in
               State.change t whom (fun body -> { body with carried = true })
-          | true, (Stab | Lift | Board | Heal | Enter | Collect | Talk) ->
+          | true, (Stab | Lift | Board | Heal | Enter | Collect | Talk | Work)
+            ->
               (* The way again, whenever he has gone from where it ends. *)
               let stale =
                 match body.bound with
@@ -244,9 +253,11 @@ let dive_on (t : State.t) n (body : State.body) =
                        <= State.wide +. 2. ->
                     Some number
                 | Vehicle _ | Commando | Soldier _ | Barrel | Station _
-                | House _ | Decoy | Thing _ | Scenery ->
+                | House _ | Decoy | Thing _ | Dog _ | Device _ | Wagon _
+                | Scenery ->
                     None)
-        | Some ((Stab | Lift | Heal | Enter | Collect | Talk), _, _) | None ->
+        | Some ((Stab | Lift | Heal | Enter | Collect | Talk | Work), _, _)
+        | None ->
             None
       in
       match boat with
@@ -307,9 +318,7 @@ let gone_to (t : State.t) (body : State.body) speed at ~gait =
     match Ground.way t.ground ~from at with
     | None -> { (State.still body) with bound = Some at; blocked = true }
     | Some way ->
-        let stops =
-          List.map (fun at -> { Walk.at; wait = 0.; angle = None }) way
-        in
+        let stops = List.map Walk.stop way in
         let walk = Walk.along stops Stay ~speed ~from ~angle in
         {
           body with

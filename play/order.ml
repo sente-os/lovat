@@ -15,9 +15,7 @@ let go ground ~run places (one : Mission.one) =
         | Crawling -> Mission.Crawling
         | Walking | Running -> if run then Running else Walking
       in
-      let stops =
-        List.map (fun at -> { Walk.at; wait = 0.; angle = None }) way
-      in
+      let stops = List.map Walk.stop way in
       let walk =
         Walk.along stops Stay ~speed:(speed one gait) ~from
           ~angle:(Walk.angle one.walk)

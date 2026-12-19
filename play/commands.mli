@@ -24,3 +24,12 @@ val heal : State.t -> int -> whom:int -> State.t
 val enter : State.t -> int -> house:int -> run:bool -> State.t
 val use : State.t -> int -> on:int -> run:bool -> State.t
 val embark : State.t -> int -> vehicle:int -> run:bool -> State.t
+
+val work : State.t -> int -> on:int -> run:bool -> State.t
+(** He goes to it and throws the switch, opens the gate or climbs the ladder. *)
+
+val fire : State.t -> int -> at:Formats.Place.t -> State.t
+(** With the gun of what he is in. *)
+
+val has_gun : State.t -> int -> [ `Stands | `Goes ] option
+(** Whether what he is in has one, and whether it can go elsewhere. *)

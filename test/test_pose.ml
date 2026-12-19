@@ -50,6 +50,10 @@ let person =
         holds = [];
         rounds = [];
         disguise = None;
+        skills = [];
+        duty = Play.Mission.at_large;
+        captive = false;
+        job = None;
       };
     health = 1.;
     alive = true;

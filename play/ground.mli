@@ -47,6 +47,37 @@ val way :
     through no deep water. [None] where there is no way, or either place is not
     one to stand on. *)
 
+(** {1 Its parts}
+
+    The map is cut into parts that are all ground of one kind. *)
+
+val within : t -> string -> Formats.Place.t -> bool
+(** Whether the place is in the zone of that name, in capitals. *)
+
+val side_near : t -> float * float -> (Formats.Place.t * Formats.Place.t) option
+(** The side of a part that is nearest to a place, by its ends. *)
+
+val crosses :
+  Formats.Place.t * Formats.Place.t ->
+  from:Formats.Place.t ->
+  Formats.Place.t ->
+  bool
+(** Whether a step goes over it. *)
+
+val shut : t -> Formats.Place.t -> bool
+(** Nobody can walk there, as at a gate that is shut or on a rock. *)
+
+val same_part : t -> Formats.Place.t -> Formats.Place.t -> bool
+
+val top_part : t -> x:float -> y:float -> Formats.Place.t option
+(** On the uppermost of those there. *)
+
+val opened : t -> Formats.Place.t -> open_:bool -> t
+(** With the part that holds the place open to whoever walks, or shut. *)
+
+val see_through : t -> Formats.Place.t -> t
+(** With that part no longer in the way of a look. *)
+
 type stage =
   | On_foot of Formats.Place.t list
   | Climb of { foot : Formats.Place.t; top : Formats.Place.t; up : bool }

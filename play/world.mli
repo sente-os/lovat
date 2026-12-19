@@ -8,6 +8,7 @@ val make :
   Ground.t ->
   objectives:string list ->
   ?knapsacks:(string * Mission.item list) list ->
+  ?mission:Mission.t ->
   Mission.one list ->
   t
 (** [knapsacks], as {!Mission.t}'s: nobody has anything where it is not given.
@@ -54,6 +55,12 @@ type outcome =
 
 val outcome : t -> outcome option
 
+val why : t -> string
+(** The key of the words for it, or [""]. *)
+
+val merit : t -> int
+(** How well it went, from 0 to 3. *)
+
 val ruins : t -> Formats.Volumes.swap list
 (** What has changed on the map since the mission began. *)
 
@@ -75,6 +82,18 @@ val go :
 
 val embark : t -> int -> vehicle:int -> run:bool -> t
 (** He goes to it and gets in, if there is room. *)
+
+val can_work : t -> int -> on:int -> bool
+(** Whether number [on] is a switch, a gate or a ladder for him. *)
+
+val work : t -> int -> on:int -> run:bool -> t
+(** He goes to it, and throws, opens or climbs it. *)
+
+val has_gun : t -> int -> [ `Stands | `Goes ] option
+(** Whether what he is in has a gun, and whether it can go anywhere. *)
+
+val fire : t -> int -> at:Formats.Place.t -> t
+(** It shoots there. *)
 
 val enter : t -> int -> house:int -> run:bool -> t
 (** He goes to the house's door, waits until it is open and hides there, if it

@@ -22,7 +22,7 @@ let at_gun (person : World.person) =
   match person.one.role with
   | Mission.Soldier { weapon = Nest; _ } -> person.alive
   | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy
-  | Thing _ | Scenery ->
+  | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
 let of_person animation (person : World.person) =
@@ -38,7 +38,7 @@ let of_person animation (person : World.person) =
     | Some Mission.Barrel, _ -> "LLEVABARRIL"
     | ( Some
           ( Commando | Soldier _ | Station _ | Vehicle _ | House _ | Decoy
-          | Thing _ | Scenery ),
+          | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
         _ ) ->
         "LLEVARMUERTO"
     | None, Walking -> "ANDAR"
@@ -49,7 +49,7 @@ let of_person animation (person : World.person) =
     match person.one.role with
     | Vehicle _ -> not person.alive
     | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy | Thing _
-    | Scenery ->
+    | Dog _ | Device _ | Wagon _ | Scenery ->
         false
   in
   let still () =

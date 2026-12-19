@@ -4,7 +4,7 @@
 module People : Map.S with type key = int
 
 type move = { name : string; since : float; lasts : float; again : bool }
-type errand = Stab | Lift | Board | Heal | Enter | Collect | Talk
+type errand = Stab | Lift | Board | Heal | Enter | Collect | Talk | Work
 
 (* What he is about to do with his hands, and what or whom to. *)
 type deed =
@@ -32,7 +32,14 @@ type track = {
 }
 
 (* What soldiers hear. *)
-type noise = { place : Formats.Place.t; radius : float; by : int; decoy : bool }
+type noise = {
+  place : Formats.Place.t;
+  radius : float;
+  by : int;
+  decoy : bool;
+  danger : bool;  (** as of a shot, and not of a call *)
+  blast : bool;
+}
 
 type climb = {
   foot : Formats.Place.t;
@@ -46,6 +53,9 @@ type climb = {
 type order_out = { places : Formats.Place.t list; run : bool; told : int }
 type stay = { house : int; spent : int; out : order_out option }
 
+(* What the gun of a vehicle is to hit: somebody, or a place. *)
+type shot_at = { spot : Formats.Place.t; whom : int option }
+
 (* Bullets still to come of a burst, across where he aims. *)
 type burst = {
   aim : Formats.Place.t;
@@ -53,6 +63,7 @@ type burst = {
   left : int;
   arc : float;  (** to each side of it, in degrees *)
   every : int;  (** so many ticks *)
+  damage : int;
 }
 
 type body = {
@@ -105,13 +116,57 @@ type body = {
   trod : Formats.Place.t;  (** where he left his last print *)
   noticed : (int * int) list;
       (** by whose they were, when the last track he saw was left *)
+  drives : Walk.t option;
+      (** the route he takes a vehicle on, or that it takes by itself *)
+  way : string;  (** the name of the route he is on *)
+  calls : (int * Route.t option) option;
+      (** ticks until he comes out of the house where he waits, and his route *)
+  reserve : int;  (** the soldiers left in a barracks *)
+  captive : bool;
+  pace : float;  (** how fast a train goes *)
+  gun : float;  (** the way a vehicle's gun points *)
+  aims : shot_at option;
+  on : bool;  (** a switch that is, or what is open *)
+  wants : bool;  (** to be so: a gate takes its time *)
+  moves : int;  (** how far it is open, in ticks, or how long it has gone *)
+  rings : int;  (** a telephone's, left *)
+  busy_for : int;  (** ticks for which he does what his job is *)
+  temper : int;  (** a dog's, or how far one is with his job *)
 }
 
 type outcome = Won | Lost
 
+(* What the mission's rules and those in it wait for. *)
+type news =
+  | Event of { name : string; to_ : int option  (** if not for all *) }
+  | Blown of string  (** it has begun to go *)
+  | Gone of string  (** and there is nothing left of it *)
+  | Boarded of string  (** by one of the player's men *)
+
+(* Why, by the key of the words for it. *)
+type verdict = { outcome : outcome; why : string }
+
+type trip = {
+  line : Mission.trip;
+  ends : (Formats.Place.t * Formats.Place.t) option;
+  armed : bool;
+}
+
 type t = {
+  mission : Mission.t;
   objectives : string list;
-  outcome : outcome option;
+  verdict : verdict option;
+  coming : (int * verdict) option;  (** ticks until that is the verdict *)
+  leaving : int option;  (** ticks for which the men are driven off *)
+  fired : string list;  (** the mission's own rules that happen only once *)
+  news : news list;  (** of this tick, last first *)
+  later : (int * string) list;  (** ticks until each event *)
+  trips : trip list;
+  siren : int option;  (** for how long it has sounded, if it has begun *)
+  honks : int list;  (** the vehicles that sound their horns *)
+  harmed : int;  (** what the player's men have suffered *)
+  belt : float;  (** how fast a mine's belt runs, and its aim *)
+  belt_aim : float;
   ground : Ground.t;
   bodies : body People.t;
   part : float;  (** of a tick, gone since the last whole one *)
@@ -200,6 +255,7 @@ val make :
   Ground.t ->
   objectives:string list ->
   ?knapsacks:(string * Mission.item list) list ->
+  ?mission:Mission.t ->
   Mission.one list ->
   t
 
@@ -209,8 +265,18 @@ val change : t -> int -> (body -> body) -> t
 val cue : t -> string -> Formats.Place.t -> t
 val say : t -> int -> Voice.line -> t
 
-val noise : t -> by:int -> Formats.Place.t -> float -> t
-(** It can be heard that far. *)
+val noise :
+  ?danger:bool -> ?blast:bool -> t -> by:int -> Formats.Place.t -> float -> t
+(** It can be heard that far, and is one of danger unless told. *)
+
+val send : ?to_:int -> t -> string -> t
+(** An event, for one alone or for all. *)
+
+val tell : t -> news -> t
+val by_name : t -> string -> (int * body) option
+
+val is_gun : body -> bool
+(** One that stands. *)
 
 val standing : body -> angle:float -> body
 (** He stops, facing that way. *)

@@ -17,6 +17,8 @@ type t
 val make : eyes -> name:string -> t
 (** Guards of different names do not turn their heads together. *)
 
+val range : t -> float
+
 val tall : float
 (** How high a guard's eyes are, and a standing man's head. *)
 

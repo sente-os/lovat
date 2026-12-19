@@ -92,9 +92,7 @@ let climb_on (t : State.t) n (body : State.body) =
   | None, _ :: _ when Walk.moving body.man.walk -> t
   | None, On_foot way :: legs ->
       State.change t n (fun body ->
-          let stops =
-            List.map (fun at -> { Walk.at; wait = 0.; angle = None }) way
-          in
+          let stops = List.map Walk.stop way in
           let man = Order.stand_up body.man in
           let walk =
             Walk.along stops Stay ~speed:2.5 ~from:(State.place body)

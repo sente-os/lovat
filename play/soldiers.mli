@@ -1,8 +1,5 @@
 (** What the enemy sees, hears, thinks and does. *)
 
-val burst : State.t -> int -> State.body -> State.burst -> State.t
-(** A tick of a burst of fire. *)
-
 val seen_by : State.t -> State.body -> Mind.seen list
 (** What he sees. *)
 

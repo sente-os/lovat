@@ -39,6 +39,16 @@ let take = Commands.take
 let use = Commands.use
 let enter = Commands.enter
 let embark = Commands.embark
+let work = Commands.work
+let fire = Commands.fire
+let has_gun = Commands.has_gun
+
+let can_work (t : State.t) n ~on =
+  match (State.ours t n, State.find t on) with
+  | Some body, Some its ->
+      Option.is_none body.rides && Machines.can_work body its
+  | Some _, None | None, _ -> false
+
 let aims = Kit.aims
 let collect = Commands.collect
 let throws = Kit.throws
@@ -74,7 +84,7 @@ let put_down (t : State.t) thing at =
           | Mission.Thing (Bomb { fuse }) -> fuse
           | Thing (Trap | Uniform | Box _)
           | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _
-          | Decoy | Scenery ->
+          | Decoy | Dog _ | Device _ | Wagon _ | Scenery ->
               None);
         before = at;
         man = { its.man with walk = Walk.standing at ~angle:0. };
@@ -142,7 +152,7 @@ let snap (t : State.t) n (its : State.body) =
           Harm.hit t whom ~damage:20000 Trapped)
   | Thing (Trap | Bomb _ | Uniform | Box _)
   | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       t
 
 (* His uniform goes on when nobody sees him, and is off as soon as someone sees
@@ -202,10 +212,14 @@ let unmark (t : State.t) =
 (* A station's explosion goes on, and then it is no more. *)
 let burn (t : State.t) n (body : State.body) =
   match (body.man.role, body.burns) with
-  | Mission.Station { lasts; _ }, Some burnt ->
-      State.change t n (fun body -> { body with gone = burnt >= lasts })
+  | Mission.Station { lasts; after; _ }, Some burnt ->
+      if burnt < lasts then t
+      else
+        let t = State.change t n (fun body -> { body with gone = true }) in
+        let t = State.tell t (Gone body.man.name) in
+        Option.fold after ~none:t ~some:(State.send t)
   | ( ( Station _ | Commando | Soldier _ | Barrel | Vehicle _ | House _ | Decoy
-      | Thing _ | Scenery ),
+      | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
       _ ) ->
       t
 
@@ -235,7 +249,7 @@ let set_alight (t : State.t) n (body : State.body) =
   | Vehicle { explodes = Some { burning; _ }; _ } when body.dead ->
       flame ~lasts:burning ~wide:45.
   | Station _ | Vehicle _ | Commando | Soldier _ | Barrel | House _ | Decoy
-  | Thing _ | Scenery ->
+  | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
       t
 
 (* {2 In the snow} *)
@@ -293,25 +307,8 @@ let leave_prints (t : State.t) n (body : State.body) =
   | Vehicle ({ drive = Driven _; _ } as vehicle) when far >= 5. ->
       leave (Vehicles.edges vehicle ~angle at)
   | Commando | Soldier _ | Vehicle _ | Barrel | Station _ | House _ | Decoy
-  | Thing _ | Scenery ->
+  | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
       t
-
-(* Once it is over it stays as it ended. *)
-let judge (t : State.t) =
-  let any is = People.exists (fun _ body -> is body) t.bodies in
-  let left name =
-    any (fun body -> String.equal body.man.name name && not body.gone)
-  in
-  let done_ =
-    match t.objectives with
-    | [] -> false
-    | names -> not (List.exists left names)
-  in
-  match t.outcome with
-  | Some _ -> t
-  | None when any (fun body -> State.is_ours body && body.dead) ->
-      { t with outcome = Some Lost }
-  | None -> if done_ then { t with outcome = Some Won } else t
 
 (* The map changes in the fourth tick of a station's explosion. *)
 let ruins (t : State.t) =
@@ -319,8 +316,11 @@ let ruins (t : State.t) =
     (fun _ (body : State.body) ruins ->
       match (body.man.role, body.burns) with
       | Mission.Station { ruin; _ }, Some burnt when burnt >= 4 -> ruin @ ruins
+      | Device { does = Hollow { change = Some change; _ }; _ }, _ when body.on
+        ->
+          change :: ruins
       | ( ( Station _ | Commando | Soldier _ | Barrel | Vehicle _ | House _
-          | Decoy | Thing _ | Scenery ),
+          | Decoy | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ),
           _ ) ->
           ruins)
     t.bodies []
@@ -329,10 +329,11 @@ let mans_nest (body : State.body) =
   match body.man.role with
   | Mission.Soldier { weapon = Nest; _ } -> State.acts body
   | Soldier _ | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy
-  | Thing _ | Scenery ->
+  | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
       false
 
-(* The gun of a nest, which points where its gunner does. *)
+(* The gun of a nest, which points where its gunner does: a cannon turns by
+   itself to what he aims at. *)
 let turn_guns (t : State.t) =
   let gunners =
     List.filter mans_nest (List.map snd (People.bindings t.bodies))
@@ -341,9 +342,9 @@ let turn_guns (t : State.t) =
     let its gunner =
       State.distance (State.place gunner) (State.place gun) < 1.
     in
-    match (gun.man.animation, List.find_opt its gunners) with
-    | "METRALLA", Some gunner ->
-        let gun = State.standing gun ~angle:(Walk.angle gunner.man.walk) in
+    match (Guns.turret gun, List.find_opt its gunners) with
+    | Some ({ shot = Bullets _; _ }, Fixed _), Some gunner ->
+        let gun = { gun with gun = Walk.angle gunner.man.walk } in
         if Option.is_some gunner.burst then
           if Option.is_some gun.doing then gun
           else
@@ -362,14 +363,70 @@ let turn_guns (t : State.t) =
 let sound_on (t : State.t) n (body : State.body) =
   if body.sounds && State.there body then
     let place = State.place body in
-    let noise = { State.place; radius = 300.; by = n; decoy = true } in
+    let noise =
+      {
+        State.place;
+        radius = 300.;
+        by = n;
+        decoy = true;
+        danger = false;
+        blast = false;
+      }
+    in
     let t = { t with noises = noise :: t.noises } in
     if t.clock mod 30 = 0 then State.cue t "SEGNUELO" place else t
   else t
 
+(* {2 Events} *)
+
+let dies_seen (t : State.t) (body : State.body) =
+  (not (List.is_empty (Soldiers.seen_by t body)))
+  || Option.fold body.man.watch ~none:false ~some:(fun watch ->
+      let at = State.place body and facing = Walk.angle body.man.walk in
+      People.exists
+        (fun _ other ->
+          State.is_soldier other && other.State.dead && State.there other
+          && Watch.sees t.ground watch ~at ~body:facing
+               { at = State.place other; lying = true; stoops = false })
+        t.bodies)
+
+(* What being sent this event does to one alone. *)
+let struck (t : State.t) n event =
+  let hit damage harm = Harm.hit t n ~damage harm in
+  match event with
+  | "ELEC" -> (
+      match State.find t n with
+      | Some body -> State.cue (hit 20 Electric) "CHISPAS" (State.place body)
+      | None -> t)
+  | "FIRE" -> hit 100 Burnt
+  | _ -> t
+
+let heed (t : State.t) (news : State.news) =
+  let t = Rules.heard t news in
+  match news with
+  | Blown _ | Gone _ | Boarded _ -> t
+  | Event { name; to_ } ->
+      let t = General.hear t name in
+      let t = Jobs.told t name in
+      let t = Option.fold to_ ~none:t ~some:(fun n -> struck t n name) in
+      Calls.deliver t name to_
+
+let hear_news (t : State.t) noises =
+  let t = if t.clock = 1 then State.send t "START" else t in
+  let due, later = List.partition (fun (left, _) -> left <= 1) t.later in
+  let later = List.map (fun (left, event) -> (left - 1, event)) later in
+  let t =
+    List.fold_left (fun t (_, event) -> State.send t event) { t with later } due
+  in
+  let t = Calls.listeners (Calls.alarms t noises) noises in
+  let news = List.rev t.news in
+  List.fold_left heed { t with news = [] } news
+
 let tick (t : State.t) =
   let noises = t.noises in
-  let t = { t with noises = []; clock = t.clock + 1 } in
+  let t = { t with noises = []; honks = []; clock = t.clock + 1 } in
+  let t = hear_news t noises in
+  let t = Rules.watch t in
   let t =
     each
       (fun t n ->
@@ -391,13 +448,16 @@ let tick (t : State.t) =
   in
   let t = each (with_acting (dress sights)) t in
   let t = each (Soldiers.think noises sights) t in
+  let t = each (with_acting (Jobs.on noises (dies_seen t))) t in
+  let t = each (with_acting (Dogs.on noises)) t in
   let t = each (with_acting Soldiers.resume) t in
+  let t = each (with_acting Calls.asked) t in
   let t =
     each
       (with_acting (fun t n body ->
            match body.burst with
            | Some left when t.clock mod left.every = 0 ->
-               Soldiers.burst t n body left
+               Guns.burst t n body left
            | Some _ | None -> t))
       t
   in
@@ -417,14 +477,22 @@ let tick (t : State.t) =
   in
   let t = each (with_acting Indoors.indoors_on) t in
   let t = each (with_acting Indoors.stay_on) t in
+  let t = each (with_acting Calls.out_of_doors) t in
+  let t = each (with_acting Machines.on) t in
   let t = turn_guns t in
   let t = each (with_acting sound_on) t in
   let t = each (with_acting Errands.dive_on) t in
   let t = each (with_acting (Errands.hide_on sights)) t in
+  let t = each (with_acting Guns.keep_watch) t in
   let t = each (with_acting Vehicles.travel) t in
+  let t = each (with_acting Vehicles.follow_route) t in
+  let t = each (with_acting Rails.on) t in
+  let t = each (with_acting Guns.on) t in
+  let t = Rules.run_belt t in
   let t = each (with_acting Moves.climb_on) t in
   let t = each (with_acting Vehicles.carry_along) t in
   let t = each (with_acting leave_prints) t in
+  let t = each (with_acting Calls.trips) t in
   let t =
     each
       (fun t n ->
@@ -432,7 +500,7 @@ let tick (t : State.t) =
             set_alight t n body))
       t
   in
-  let t = judge (unmark (each (with_acting burn) t)) in
+  let t = Judge.on (unmark (each (with_acting burn) t)) in
   {
     t with
     tracks =
@@ -448,6 +516,11 @@ let tick (t : State.t) =
           {
             body with
             rest = Int.max 0 (body.rest - 1);
+            busy_for =
+              (* Who has got out of a train's way. *)
+              (if State.is_soldier body && Option.is_none body.man.job then
+                 Int.max 0 (body.busy_for - 1)
+               else body.busy_for);
             before = State.place body;
           })
         t.bodies;
@@ -524,7 +597,11 @@ let at_hand (t : State.t) n (body : State.body) =
   | None, Some (_, _, vehicle, _) ->
       (* He can dive from a small boat. *)
       let dives (vehicle : Mission.vehicle) =
-        match vehicle.drive with Rowed -> true | Driven _ -> false
+        match vehicle.drive with
+        | Rowed -> true
+        | Driven _ | Tracked _ | Motorcycle | Launch | Submarine | Railed _
+        | Cabin _ | Flown | Fixed _ ->
+            false
       in
       Kit.photograph
       :: List.filter
@@ -563,4 +640,11 @@ let people (t : State.t) =
       else None)
     (People.bindings t.bodies)
 
-let outcome (t : State.t) = t.outcome
+let outcome (t : State.t) =
+  Option.map (fun (verdict : State.verdict) -> verdict.outcome) t.verdict
+
+let why (t : State.t) =
+  Option.fold t.verdict ~none:"" ~some:(fun (verdict : State.verdict) ->
+      verdict.why)
+
+let merit = Judge.merit

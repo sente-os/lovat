@@ -15,6 +15,12 @@ let ground ?side squares =
 
 let open_field = ground (List.init 12 (fun _ -> field))
 
+(* What the original's scripts give each of them, mostly. *)
+let skills_of = function
+  | "LANCHERO" -> [ "BALSA" ]
+  | "CONDUC" -> [ "TIERRA"; "ARMA_ESTATICA" ]
+  | _ -> []
+
 let one ?(name = "") ?(angle = 0.) ?watch role x y =
   {
     Mission.name;
@@ -27,6 +33,10 @@ let one ?(name = "") ?(angle = 0.) ?watch role x y =
     holds = [];
     rounds = [ ("IT_METRALLETA", 100) ];
     disguise = None;
+    skills = skills_of name;
+    duty = Mission.at_large;
+    captive = false;
+    job = None;
   }
 
 let green_beret = one ~name:"COMANDO" Commando
@@ -52,6 +62,10 @@ let station =
          lasts = 50;
          ruin = [];
          falls_to = every_blast;
+         blast = By_house;
+         sends = None;
+         after = None;
+         relays = None;
        })
 
 let world ?(ground = open_field) ?(objectives = []) ?(things = []) ones =

@@ -190,6 +190,10 @@ let test_end () =
                       lasts = 50;
                       ruin = [];
                       falls_to = every_blast;
+                      blast = By_house;
+                      sends = None;
+                      after = None;
+                      relays = None;
                     })
                  250. 190.;
              ])));
@@ -215,6 +219,9 @@ let dinghy =
          crushes = None;
          explodes = None;
          called = "1ZOD";
+         needs = Some "BALSA";
+         turret = None;
+         shares = false;
          seats =
            [
              { ahead = 15.; aside = 0.; out = 30. };
@@ -301,6 +308,9 @@ let truck =
              { ahead = 35.; aside = 30.; out = 0. };
            ];
          called = "0CAM";
+         needs = Some "TIERRA";
+         turret = None;
+         shares = false;
        })
 
 let photograph = Some "IT_CARA"
@@ -413,7 +423,7 @@ let test_prints () =
   let soldier_then ground =
     let guard =
       let stop x angle =
-        { Walk.at = place x 300.; wait = 110.; angle = Some angle }
+        { (Walk.stop (place x 300.)) with wait = 110.; angle = Some angle }
       in
       {
         (soldier 600. 300.) with
@@ -492,7 +502,10 @@ let test_fire () =
 
 (* Its door at 250, 150. *)
 let house ?(hides = true) ?building () =
-  one (House { hides; building; box = (-15, -55, 31, 50) }) 250. 150.
+  one
+    (House
+       { hides; jail = false; reserve = 0; building; box = (-15, -55, 31, 50) })
+    250. 150.
 
 let indoors world number =
   match person world number with

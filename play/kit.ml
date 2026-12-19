@@ -147,7 +147,7 @@ let kind_of (its : State.body) =
   | Thing Trap -> Some trap
   | Thing (Uniform | Box _)
   | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
-  | Scenery ->
+  | Dog _ | Device _ | Wagon _ | Scenery ->
       None
 
 let is_kind kind its = Option.equal String.equal (kind_of its) (Some kind)

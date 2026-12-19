@@ -21,6 +21,7 @@ type t = {
   ruins : int;  (** how many changes of the map [scene] shows *)
   looks : look Looks.t;
   world : World.t;
+  ground : Ground.t;  (** as it was when the mission began *)
   mission : Mission.t;  (** as it began *)
   desk : Desk.t;
   led : Led.t;  (** the commandos the player leads, by their numbers *)
@@ -150,7 +151,8 @@ let load files ~mission =
       looks;
       world =
         World.make ground ~objectives:mission.objectives
-          ~knapsacks:mission.knapsacks mission.ones;
+          ~knapsacks:mission.knapsacks ~mission mission.ones;
+      ground;
       mission;
       desk;
       led = Led.empty;
@@ -169,8 +171,8 @@ let again t =
     scene = t.whole;
     ruins = 0;
     world =
-      World.make (World.ground t.world) ~objectives:t.mission.objectives
-        ~knapsacks:t.mission.knapsacks t.mission.ones;
+      World.make t.ground ~objectives:t.mission.objectives
+        ~knapsacks:t.mission.knapsacks ~mission:t.mission t.mission.ones;
     led = Led.empty;
     chosen = [];
     said = [];
@@ -291,7 +293,9 @@ let figure t (person : World.person) =
       (* Whoever sits in it is drawn over it. *)
       | Vehicle { covered; _ } -> not covered
       | Commando | Soldier _ -> not person.alive
-      | Barrel | Station _ | House _ | Decoy | Thing _ | Scenery -> false
+      | Barrel | Station _ | House _ | Decoy | Thing _ | Dog _ | Device _
+      | Wagon _ | Scenery ->
+          false
     in
     drawn t person.one.animation ~at:(place person)
       ~angle:(Walk.angle person.one.walk) ~beneath (fun animation ->
@@ -415,7 +419,7 @@ let soldiers t =
       match person.one.role with
       | Soldier _ -> true
       | Commando | Barrel | Station _ | Vehicle _ | House _ | Decoy | Thing _
-      | Scenery ->
+      | Dog _ | Device _ | Wagon _ | Scenery ->
           false)
     (World.people t.world)
 
@@ -547,7 +551,7 @@ let house_at t ~x ~y =
             Some (person.number, hides)
           else None
       | Commando | Soldier _ | Barrel | Station _ | Vehicle _ | Decoy | Thing _
-      | Scenery ->
+      | Dog _ | Device _ | Wagon _ | Scenery ->
           None)
     (World.people t.world)
 
@@ -579,7 +583,7 @@ let is_for kind (person : World.person) =
       person.alive
   | ( _,
       ( Commando | Soldier _ | Barrel | Station _ | Vehicle _ | House _ | Decoy
-      | Thing _ | Scenery ) ) ->
+      | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ) ) ->
       false
 
 let is_gun = function
@@ -657,7 +661,7 @@ let aim t ~x ~y =
              match person.one.role with
              | Vehicle _ -> person.alive
              | Commando | Soldier _ | Barrel | Station _ | House _ | Decoy
-             | Thing _ | Scenery ->
+             | Thing _ | Dog _ | Device _ | Wagon _ | Scenery ->
                  false))
   in
   (* Whoever is in one already is to come out, wherever the click is. *)
@@ -756,8 +760,10 @@ let name_of t (person : World.person) =
     | Commando, "PILOTO" -> Some "0PIL"
     | Commando, "PRESO" -> Some "0PRE"
     | Commando, _ -> None
-    | Soldier { weapon = Nest; _ }, _ -> Some "0AMA"
-    | Soldier { weapon = Rifle | Pistol | Machine_gun; _ }, _ -> Some "0SOL"
+    | Soldier { weapon = Nest | Bunker _; _ }, _ -> Some "0AMA"
+    | Soldier { weapon = Rifle | Pistol | Machine_gun | Turret | Nothing; _ }, _
+      ->
+        Some "0SOL"
     | Barrel, _ -> Some "0BAR"
     | Vehicle { called; _ }, _ -> Some called
     | Decoy, _ -> Some "0SEN"
@@ -771,7 +777,7 @@ let name_of t (person : World.person) =
         | None, Rounds { weapon = "IT_METRALLETA"; _ } -> Some "MGN0"
         | None, Rounds { weapon = "IT_GRANADA"; _ } -> Some "GRN0"
         | None, Rounds _ -> Some "BULL")
-    | (Scenery | Station _ | House _), _ -> None
+    | (Scenery | Station _ | House _ | Dog _ | Device _ | Wagon _), _ -> None
   in
   Option.bind key (Desk.text t.desk)
 

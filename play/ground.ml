@@ -41,6 +41,7 @@ type block = {
 type wall = { foot : Place.t; top : Place.t }
 
 type t = {
+  drawn : Sectors.t;  (** what all else here is made of *)
   blocks : block array;  (** every sector *)
   sectors : sector option array;  (** [None] where one cannot stand *)
   bends : bend array;
@@ -119,7 +120,7 @@ let can_stand (sector : Sectors.sector) =
   && match sector.surface with Bare | Snow | Shallow -> true | Deep -> false
 
 (* What is over each side of a sector: the sector beside it, at its height. *)
-let neighbours ({ points; sectors } : Sectors.t) =
+let neighbours ({ points; sectors; _ } : Sectors.t) =
   let beside = Hashtbl.create (Array.length points * 2) in
   let key (a, b) = (Int.min a b, Int.max a b) in
   Array.iteri
@@ -172,7 +173,7 @@ let built over n (sector : Sectors.sector) ~points =
    there only if it is open more than half round. Its place is then a little
    way out, down the fan's middle. Both walls come to the same fan, so only the
    one that it opens to the left of counts. *)
-let bend_round over ({ points; sectors } : Sectors.t) n corner ~wall =
+let bend_round over ({ points; sectors; _ } : Sectors.t) n corner ~wall =
   let flat n =
     let x, y = points.(n) in
     { Place.x; y; z = 0. }
@@ -238,7 +239,7 @@ let seen_from sectors places ~from at =
         (straight sectors ~from at place))
     places
 
-let blocks ({ points; sectors } : Sectors.t) =
+let blocks ({ points; sectors; first_above; _ } : Sectors.t) =
   let beside = Hashtbl.create (Array.length points * 2) in
   let key (a, b) = (Int.min a b, Int.max a b) in
   Array.iteri
@@ -259,9 +260,16 @@ let blocks ({ points; sectors } : Sectors.t) =
         on_it = (one.x, one.y);
         outward = (out *. (other.y -. one.y), out *. (one.x -. other.x));
         beyond =
-          List.find_opt
-            (fun other -> other <> n)
-            (Hashtbl.find_all beside (key (a, b)));
+          (* A look goes on over the ground, not under a bridge. *)
+          (let others =
+             List.filter
+               (fun other -> other <> n)
+               (Hashtbl.find_all beside (key (a, b)))
+           in
+           match List.find_opt (fun other -> other < first_above) others with
+           | Some other -> Some other
+           | None -> (
+               match others with other :: _ -> Some other | [] -> None));
       }
     in
     {
@@ -289,10 +297,13 @@ let from_wall = 5.
 (* A lower wall than this is a step. *)
 let least_wall = 8.
 
-let walls ({ points; sectors } : Sectors.t) =
-  let sides_of n = List.map (fun side -> (side, n)) (sides sectors.(n)) in
-  let all = List.concat (List.init (Array.length sectors) sides_of) in
-  let same (a, b) (c, d) = (a = c && b = d) || (a = d && b = c) in
+let walls ({ points; sectors; _ } : Sectors.t) =
+  let beside = Hashtbl.create (Array.length points * 2) in
+  let key (a, b) = (Int.min a b, Int.max a b) in
+  Array.iteri
+    (fun n sector ->
+      List.iter (fun side -> Hashtbl.add beside (key side) n) (sides sector))
+    sectors;
   let wall n (a, b) other =
     let (ax, ay), (bx, by) = (points.(a), points.(b)) in
     let x = (ax +. bx) /. 2. and y = (ay +. by) /. 2. in
@@ -325,15 +336,15 @@ let walls ({ points; sectors } : Sectors.t) =
     (List.mapi
        (fun n (sector : Sectors.sector) ->
          if sector.climbed && can_stand sector then
-           List.filter_map
-             (fun (side, other) ->
-               if
-                 other <> n
-                 && can_stand sectors.(other)
-                 && List.exists (same side) (sides sector)
-               then wall n side other
-               else None)
-             all
+           List.concat_map
+             (fun side ->
+               List.filter_map
+                 (fun other ->
+                   if other <> n && can_stand sectors.(other) then
+                     wall n side other
+                   else None)
+                 (Hashtbl.find_all beside (key side)))
+             (sides sector)
          else [])
        (Array.to_list sectors))
 
@@ -369,6 +380,7 @@ let of_sectors (ground : Sectors.t) =
     { at; within; seen = lazy (seen_from sectors others ~from:within at) }
   in
   {
+    drawn = ground;
     blocks = blocks ground;
     sectors;
     bends = Array.of_list (List.mapi bend corners);
@@ -423,8 +435,21 @@ let legs ?(through_rocks = false) t ~within ~(from : Place.t) ~dx ~dy ~far =
   go within ~enters:0. ~horizon:Float.neg_infinity []
     ~left:(Array.length t.blocks)
 
-let block_of t place =
-  Array.find_opt (fun block -> holds block.shape place) t.blocks
+(* The highest that is not over the place. *)
+let block_of t (place : Place.t) =
+  let height block = height block.rise ~x:place.x ~y:place.y in
+  Array.fold_left
+    (fun found block ->
+      if not (holds block.shape place) then found
+      else
+        match found with
+        | None -> Some block
+        | Some other ->
+            let mine = height block in
+            if mine <= place.z +. highest_step && mine > height other then
+              Some block
+            else found)
+    None t.blocks
 
 let clear t ~from (goal : Place.t) =
   let far = between from goal in
@@ -524,17 +549,107 @@ let snow t place =
   Array.exists (fun block -> block.snow && holds block.shape place) t.blocks
 
 let stands t (place : Place.t) ~step =
-  List.find_map
-    (fun (_, sector) ->
+  let off (at : Place.t) = Float.abs (at.z -. place.z) in
+  List.fold_left
+    (fun found (_, sector) ->
       let on_it = on sector.slope ~x:place.x ~y:place.y in
-      if Float.abs (on_it.z -. place.z) <= step && holds sector.corners on_it
+      if
+        off on_it <= step
+        && Option.fold found ~none:true ~some:(fun other ->
+            off on_it < off other)
+        && holds sector.corners on_it
       then Some on_it
-      else None)
-    (standing t)
+      else found)
+    None (standing t)
 
 let sector_of t place =
   Option.map fst
     (List.find_opt (fun (_, sector) -> is_at sector place) (standing t))
+
+(* {1 Its parts} *)
+
+let place_of t (place : Place.t) =
+  let off n =
+    Float.abs (height t.blocks.(n).rise ~x:place.x ~y:place.y -. place.z)
+  in
+  let found = ref None in
+  Array.iteri
+    (fun n block ->
+      if
+        holds block.shape place
+        && Option.fold !found ~none:true ~some:(fun other -> off n < off other)
+      then found := Some n)
+    t.blocks;
+  !found
+
+let within t name place =
+  match (List.assoc_opt name t.drawn.zones, place_of t place) with
+  | Some sectors, Some n -> List.exists (Int.equal n) sectors
+  | None, _ | _, None -> false
+
+(* The nearest side that two sectors share. *)
+let side_near t (x, y) =
+  let far (ax, ay) (bx, by) =
+    let dx = bx -. ax and dy = by -. ay in
+    let length = (dx *. dx) +. (dy *. dy) in
+    let part =
+      if length > 0. then
+        Float.max 0.
+          (Float.min 1. ((((x -. ax) *. dx) +. ((y -. ay) *. dy)) /. length))
+      else 0.
+    in
+    Float.hypot (x -. ax -. (part *. dx)) (y -. ay -. (part *. dy))
+  in
+  let nearest = ref None in
+  Array.iter
+    (fun block ->
+      let count = Array.length block.shape in
+      Array.iteri
+        (fun n (a : Place.t) ->
+          let b = block.shape.((n + 1) mod count) in
+          let off = far (a.x, a.y) (b.x, b.y) in
+          if
+            Option.fold !nearest ~none:true ~some:(fun (least, _) ->
+                off < least)
+          then nearest := Some (off, (a, b)))
+        block.shape)
+    t.blocks;
+  Option.map snd !nearest
+
+let crosses ((a, b) : Place.t * Place.t) ~from to_ =
+  side a b from *. side a b to_ < 0. && side from to_ a *. side from to_ b <= 0.
+
+let shut t place =
+  match place_of t place with
+  | Some n -> not t.drawn.sectors.(n).walkable
+  | None -> false
+
+let same_part t a b = Option.equal Int.equal (place_of t a) (place_of t b)
+
+let top_part t ~x ~y =
+  let holding =
+    List.filter
+      (fun n -> holds t.blocks.(n).shape { Place.x; y; z = 0. })
+      (List.init (Array.length t.blocks) (fun n ->
+           Array.length t.blocks - 1 - n))
+  in
+  match holding with [] -> None | n :: _ -> Some (on t.blocks.(n).rise ~x ~y)
+
+let opened t place ~open_ =
+  match place_of t place with
+  | Some n when not (Bool.equal t.drawn.sectors.(n).walkable open_) ->
+      let sectors = Array.copy t.drawn.sectors in
+      sectors.(n) <- { (sectors.(n)) with walkable = open_ };
+      of_sectors { t.drawn with sectors }
+  | Some _ | None -> t
+
+let see_through t place =
+  match place_of t place with
+  | Some n when t.drawn.sectors.(n).blind ->
+      let sectors = Array.copy t.drawn.sectors in
+      sectors.(n) <- { (sectors.(n)) with blind = false };
+      of_sectors { t.drawn with sectors }
+  | Some _ | None -> t
 
 module Next = Set.Make (struct
   type t = float * int

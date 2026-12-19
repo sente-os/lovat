@@ -90,11 +90,7 @@ let test_trap () =
   in
   Alcotest.(check bool) "it spares him" true (alive across 0);
   let from = place 50. 250. in
-  let walk =
-    Walk.along
-      [ { at = trap; wait = 0.; angle = None } ]
-      Stay ~speed:2. ~from ~angle:0.
-  in
+  let walk = Walk.along [ Walk.stop trap ] Stay ~speed:2. ~from ~angle:0. in
   let blind = { (soldier 50. 250.) with watch = None; walk } in
   let trodden = World.after 100. (world [ blind; thing Trap trap.x trap.y ]) in
   Alcotest.(check bool) "but no soldier" false (alive trodden 0)
@@ -183,19 +179,21 @@ let look world =
   match person world 0 with Some { one; _ } -> one.animation | None -> ""
 
 let test_uniform () =
-  let walks began =
-    World.after 60. (World.go began [ 0 ] ~run:false [ place 250. 250. ])
-  in
-  let past = walks (spies [ spy 350. 150.; soldier 50. 150. ]) in
-  Alcotest.(check string) "he is seen, so not yet" "ESPIA" (look past);
-  let past = walks (spies [ spy 250. 150.; soldier ~angle:180. 50. 150. ]) in
-  Alcotest.(check string) "in uniform" "ESPIAA" (look past);
+  Alcotest.(check string)
+    "in uniform from the beginning" "ESPIAA"
+    (look (spies [ spy 350. 150.; soldier 50. 150. ]));
   let alone = spies [ spy ~begins:false 50. 50.; thing Uniform 50. 250. ] in
   let dressed = World.after 120. (World.collect alone 0 ~from:1 ~run:false) in
   Alcotest.(check string) "put on" "ESPIAA" (look dressed);
   Alcotest.(check bool)
     "and gone from there" true
-    (Option.is_none (person dressed 1))
+    (Option.is_none (person dressed 1));
+  let watched =
+    spies
+      [ spy ~begins:false 350. 50.; thing Uniform 350. 150.; soldier 50. 150. ]
+  in
+  let seen = World.after 35. (World.collect watched 0 ~from:1 ~run:false) in
+  Alcotest.(check string) "he is seen, so not yet" "ESPIA" (look seen)
 
 let test_seen () =
   (* He dresses behind the soldier, and goes before him. *)
@@ -209,7 +207,7 @@ let test_seen () =
   Alcotest.(check string) "but for his knife" "ESPIA" (look armed)
 
 let test_insignia () =
-  let stop x = { Walk.at = place x 150.; wait = 0.; angle = None } in
+  let stop x = Walk.stop (place x 150.) in
   let walk =
     Walk.along
       [ stop 50.; stop 350. ]

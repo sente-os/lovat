@@ -19,7 +19,14 @@ type sector = {
   climbed : bool;  (** whether a climber gets up and down its sides *)
 }
 
-type t = { points : (float * float) array; sectors : sector array }
+type t = {
+  points : (float * float) array;
+  sectors : sector array;
+  first_above : int;
+      (** from this place on they lie over others: bridges and floors *)
+  zones : (string * int list) list;
+      (** parts of the map, by name in capitals, as the places of sectors *)
+}
 
 type error =
   | Ends_early
@@ -29,6 +36,4 @@ type error =
 val error_to_string : error -> string
 
 val of_string : string -> (t, error) result
-(** What follows the sectors in the file is left: the named zones that sound an
-    alarm, and in some missions a few more sectors over others, which seem to be
-    bridges and doors. *)
+(** The pairs of sectors at the end of some files are left. *)

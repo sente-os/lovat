@@ -2,7 +2,16 @@
     ways they walk. *)
 
 type gait = Walking | Running | Crawling
-type weapon = Rifle | Pistol | Machine_gun | Nest  (** a gun that stands *)
+
+type weapon =
+  | Rifle
+  | Pistol
+  | Machine_gun
+  | Nest  (** a gun that stands *)
+  | Bunker of { far : float }
+      (** one in a building, which nothing else hurts *)
+  | Turret  (** that of the vehicle he is in *)
+  | Nothing
 
 type seat = {
   ahead : float;  (** of the vehicle's middle *)
@@ -15,14 +24,41 @@ type outline =
   | Round of float  (** that far each way *)
   | Box of { ahead : float; behind : float; aside : float }
 
+(** Which explosion harms: that of a bomb, of a barrel or a grenade, of a tank's
+    shell, of a vehicle or of a building. *)
+type blast = By_bomb | By_little | By_shell | By_vehicle | By_house
+
 type drive =
   | Rowed  (** on water *)
   | Driven of { reverses : float }
       (** on land, and backwards to what is more than so many degrees off *)
+  | Tracked of { reverses : float }  (** as a tank, which turns on the spot *)
+  | Motorcycle  (** never backwards *)
+  | Launch  (** on water, with an engine *)
+  | Submarine
+  | Railed of { gains : float }  (** speed, each tick *)
+  | Cabin of { ends : Formats.Place.t * Formats.Place.t; after : int }
+      (** from one end to the other, so many ticks after one gets in *)
+  | Flown
+  | Fixed of { turns : float }
+      (** a gun that stands, and turns so many degrees to each side *)
 
-(** Which explosion harms: that of a bomb, of a barrel or a grenade, of a tank's
-    shell, of a vehicle or of a building. *)
-type blast = By_bomb | By_little | By_shell | By_vehicle | By_house
+type shot =
+  | Bullets of { count : int; arc : float }
+      (** across so many degrees to each side *)
+  | Shell
+
+type turret = {
+  shot : shot;
+  rests : int;  (** ticks, between two shots or bursts *)
+  nearest : float;
+  farthest : float;
+  looks : string;  (** its pictures; [""] where the vehicle's show it *)
+  ahead : float;  (** of the vehicle's middle *)
+  above : float;  (** its foot *)
+  stops : bool;  (** the vehicle, to shoot *)
+}
+(** The gun of a vehicle. *)
 
 type vehicle = {
   drive : drive;
@@ -34,6 +70,9 @@ type vehicle = {
   explodes : explosion option;  (** [None], where nothing harms it *)
   seats : seat list;  (** the first is the driver's *)
   called : string;  (** the key of its name, as [0CAM] *)
+  needs : string option;  (** the skill to drive it; [None], nobody can *)
+  turret : turret option;
+  shares : bool;  (** what hits it, among those in it *)
 }
 
 and explosion = {
@@ -72,11 +111,17 @@ type role =
       lasts : int;  (** ticks *)
       ruin : Formats.Volumes.swap list;  (** what the map becomes *)
       falls_to : blast list;
+      blast : blast;  (** what its own is *)
+      sends : string option;  (** as it goes *)
+      after : string option;  (** and once it has gone *)
+      relays : string option;  (** to whom it hands on what hits it *)
     }  (** a building to blow up, which only an explosion does *)
   | Vehicle of vehicle
   | House of {
       hides : bool;
           (** the player's men can hide in it, as in no barracks or prison *)
+      jail : bool;
+      reserve : int;  (** the soldiers in it, to make good those lost *)
       building : string option;
           (** the thing it is the door of: with that, it blows up *)
       box : int * int * int * int;
@@ -85,12 +130,46 @@ type role =
     }  (** known by its door, which the map shows *)
   | Decoy  (** the player's, which draws soldiers by its sound *)
   | Thing of thing
+  | Dog of { master : string option; barks : bool  (** and no more *) }
+  | Device of {
+      does : Device.t;
+      explodes : explosion option;
+      slide : Device.slide option;
+    }
+  | Wagon of { behind : string; by : float; damage : int }
+      (** so far from the middle of what draws it, and what it does to whom it
+          runs over *)
   | Scenery
 
 type disguise = {
   look : string;  (** his pictures in it, as [ESPIAA] *)
   begins : bool;  (** the mission in it *)
 }
+
+(** What some do besides. *)
+type job =
+  | Engineer of {
+      spot : Formats.Place.t;  (** to where he runs when alarmed *)
+      switch : string;  (** which he throws there *)
+      calls : string;  (** the event that alarms the others *)
+      off : string option;  (** the event after which he need not *)
+    }
+  | Keeper of { barriers : string list; control : string option }
+  | Answers_telephone of { waits : int }
+  | Follows of { whom : string; behind : float; slack : float }
+  | Listens of string  (** a house that sends this event for a noise *)
+  | Crew  (** a boat that is its own gunner *)
+
+type duty = {
+  inside : string option;  (** that house or vehicle *)
+  wakes : string list;  (** the events that call him out of it *)
+  ways : Route.t list;  (** he leaves his round for the one an event names *)
+  column : int;  (** his place in his patrol *)
+  remade : bool;  (** once his whole patrol is dead, from the reserve *)
+}
+(** Where one begins, and what events do to him. *)
+
+val at_large : duty
 
 type one = {
   name : string;  (** as [COMANDO], in capitals; [""] where he has none *)
@@ -105,6 +184,10 @@ type one = {
   rounds : (string * int) list;
       (** how often his weapons can shoot, by their names, as [IT_MIRILLA] *)
   disguise : disguise option;  (** of one who can wear a uniform *)
+  skills : string list;  (** what he can drive, as [TIERRA] *)
+  duty : duty;
+  captive : bool;  (** to be freed before the player can lead him *)
+  job : job option;
 }
 
 val ours : one -> bool
@@ -123,9 +206,33 @@ type notebook = {
   y : float;
 }
 
+type alarm = { zone : string; event : string; blasts : bool }
+(** A noise in a part of the map, or an explosion there, sends an event. *)
+
+type trip = {
+  at : float * float;  (** on or near it *)
+  called : string;
+  whom : string list;  (** none: everybody *)
+  event : string;
+  one_way : bool;
+  its_own : bool;  (** it happens to who crossed, and to nobody else *)
+}
+(** A side between two sectors that sends an event when it is crossed. *)
+
+type escape = { vehicle : string; point : (float * float) option }
+
 type t = {
+  number : int;  (** of the rules it has of its own *)
   ones : one list;
   objectives : string list;  (** the names of what is to be blown up *)
+  escape : escape option;
+  point : (float * float) option;  (** the end of a training mission *)
+  par : int;  (** in ticks, for the best mark *)
+  alarms : alarm list;
+  trips : trip list;
+  strong : string list;  (** the buildings that only a bomb brings down *)
+  falls : Formats.Volumes.swap list;
+      (** what falls besides the houses of the map, and what it becomes *)
   knapsacks : (string * item list) list;
       (** what each of the player's men carries, by his name, in the order he is
           shown in *)

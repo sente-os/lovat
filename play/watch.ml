@@ -39,6 +39,7 @@ let facing t ~(at : Place.t) ~body =
       body +. (t.eyes.sweep *. sin (2. *. Float.pi *. t.ticks /. t.eyes.period))
   | None -> body
 
+let range t = t.eyes.range
 let raised (at : Place.t) by = { at with z = at.z +. by }
 
 let within_angle t ~(at : Place.t) ~body (place : Place.t) =
