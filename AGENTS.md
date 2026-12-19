@@ -24,6 +24,8 @@ picture/  a map drawn from its tiles, who is on it, behind what hides them, and
 play/     a mission: who is in it, the ways they walk, where one can, and
           whom a guard sees; what soldiers do about it, and what the player's
           men can do; how it is won and lost
+party/    a game together: what its computers tell each other, the host's say in
+          it, and the lines between them
 window/   SDL2, in C: a window that shows a picture, and its input
 sound/    SDL2, in C: sounds, several at once
 bin/      the program: game.ml is the mission, desk.ml the screen's pictures and

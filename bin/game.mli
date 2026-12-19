@@ -23,6 +23,40 @@ val start : t -> int * int
 val after : float -> t -> t
 (** [after seconds t] is the mission that much later. *)
 
+val ticks_in_a_second : float
+(** Of the original's. *)
+
+(** {1 With other players} *)
+
+val share : t -> mine:int list -> t
+(** The player leads [mine] alone, and their orders wait to be {!asked} for. A
+    man they wanted is led as soon as he is theirs. *)
+
+val alone : t -> t
+(** Not together any more. *)
+
+val asked : t -> t * Play.Command.t list * int option
+(** The orders since it was last called; and a man the player has clicked on who
+    is not among theirs. *)
+
+val goes_on :
+  t ->
+  seconds:float ->
+  world:Play.World.t ->
+  cues:Play.World.cue list ->
+  said:(int * Play.Voice.line) list ->
+  t
+(** {!after}, where somebody else says how the world is now. *)
+
+val start_world : t -> Play.World.t
+(** As the mission begins. *)
+
+val men_to_lead : t -> (int * string) list
+(** The player's men by their numbers, each with what he is called: neither dead
+    ones nor those who are to be freed. *)
+
+(** {1 A kept game} *)
+
 val write : t -> Play.Form.value
 (** How it stands, to be kept. *)
 

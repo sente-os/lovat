@@ -24,12 +24,35 @@
   test_machines
   test_pose
   test_films
-  test_settings
-  arena
-  made)
- (libraries formats picture play alcotest))
+  test_settings)
+ (libraries made arena formats picture play alcotest))
+
+(library
+ (name made)
+ (modules made)
+ (libraries formats))
+
+(library
+ (name arena)
+ (modules arena)
+ (libraries made formats play alcotest))
 
 (test
  (name test_sound)
  (modules test_sound)
  (libraries sound unix threads.posix alcotest))
+
+(test
+ (name test_party)
+ (modules test_party)
+ (libraries arena formats party play alcotest))
+
+(test
+ (name test_link)
+ (modules test_link)
+ (libraries party play unix alcotest))
+
+(test
+ (name test_session)
+ (modules test_session)
+ (libraries arena party play unix alcotest))

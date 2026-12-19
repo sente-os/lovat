@@ -10,11 +10,21 @@ module Volumes = Formats.Volumes
 module Walk = Play.Walk
 module Watch = Play.Watch
 module World = Play.World
+module Command = Play.Command
 module Looks = Map.Make (String)
 module Turned = Map.Make (Int)
 
 type reach = Look | Film | Ask
 type look = { animation : Animation.t; pictures : Wad.t }
+
+(* With other players: their orders go by way of the host, and are not carried
+   out here at once. *)
+type together = {
+  mine : int list;
+  orders : Command.t list;  (** to be sent, the last first *)
+  wants : int option;  (** a man the player clicked on who is not his *)
+  awaits : int option;  (** who is to be led once he is *)
+}
 
 type t = {
   slides : Wad.t option;  (** the pictures of what slides, where any does *)
@@ -28,6 +38,8 @@ type t = {
   mission : Mission.t;  (** as it began *)
   desk : Desk.t;
   led : Led.t;  (** the commandos the player leads, by their numbers *)
+  together : together option;
+  cues : World.cue list;
   chosen : int list;  (** since the last {!after} *)
   said : (string * Play.Voice.line) list;
   shown : int option;  (** the guard whose view is shown *)
@@ -195,6 +207,8 @@ let load files ~mission =
       mission;
       desk;
       led = Led.empty;
+      together = None;
+      cues = [];
       chosen = [];
       said = [];
       shown = None;
@@ -269,11 +283,24 @@ let lines words =
         (List.map String.trim (first :: List.map after_stroke rest))
 
 let why t = Option.fold (words t (World.why t.world)) ~none:[] ~some:lines
-let cues t = World.cues t.world
+let cues t = t.cues
 let said t = t.said
 
 (* They are led now, and whoever was not before says so. *)
 let leading t led =
+  let led, together =
+    match t.together with
+    | None -> (led, None)
+    | Some together ->
+        let mine, others =
+          Led.partition (fun n -> List.exists (Int.equal n) together.mine) led
+        in
+        let wants =
+          if Led.cardinal others = 1 then Led.choose_opt others else None
+        in
+        (mine, Some { together with wants })
+  in
+  let t = { t with together } in
   let news = Led.elements (Led.diff led t.led) in
   { t with led; chosen = t.chosen @ news }
 
@@ -410,11 +437,12 @@ let flashes t n =
       Float.to_int (left /. flash) mod 2 = 0)
 
 let prefer t ~halts ~warns =
-  { t with warns; world = World.submitting t.world halts }
+  match t.together with
+  | None -> { t with warns; world = World.submitting t.world halts }
+  | Some _ -> { t with warns }
 
-let after seconds t =
+let goes_on t ~seconds ~world ~cues ~said =
   let ticks = seconds *. ticks_in_a_second in
-  let world = World.after ticks t.world in
   let chosen = List.map (fun n -> (n, Play.Voice.Chosen)) t.chosen in
   let by_name (n, line) =
     Option.map
@@ -423,11 +451,46 @@ let after seconds t =
          (fun (person : World.person) -> person.number = n)
          (World.people world))
   in
-  let said = List.filter_map by_name (chosen @ World.said world) in
+  let said = List.filter_map by_name (chosen @ said) in
   let before = t.world in
-  { t with world; said; chosen = []; clock = t.clock +. ticks }
+  { t with world; cues; said; chosen = []; clock = t.clock +. ticks }
   |> turn ticks |> show_who_holds |> show_who_sees_mark
   |> flashing ticks ~before |> changed
+
+let after seconds t =
+  let world = World.after (seconds *. ticks_in_a_second) t.world in
+  goes_on t ~seconds ~world ~cues:(World.cues world) ~said:(World.said world)
+
+let share t ~mine =
+  let together =
+    match t.together with
+    | Some together -> { together with mine }
+    | None -> { mine; orders = []; wants = None; awaits = None }
+  in
+  let is_his n = List.exists (Int.equal n) mine in
+  let t = { t with led = Led.filter is_his t.led } in
+  match together.awaits with
+  | Some man when is_his man ->
+      leading
+        { t with together = Some { together with awaits = None } }
+        (Led.singleton man)
+  | Some _ | None -> { t with together = Some together }
+
+let alone t = { t with together = None }
+
+let asked t =
+  match t.together with
+  | None -> (t, [], None)
+  | Some ({ orders; wants; awaits; mine = _ } as together) ->
+      let awaits = if Option.is_some wants then wants else awaits in
+      ( {
+          t with
+          together = Some { together with orders = []; wants = None; awaits };
+        },
+        List.rev orders,
+        wants )
+
+let start_world t = (again t).world
 
 let drawn t name ~at ~angle ~beneath choose =
   let ( let* ) = Option.bind in
@@ -630,15 +693,20 @@ let choose t ~too n =
      else if too then Led.add n t.led
      else Led.singleton n)
 
+let give t orders =
+  match t.together with
+  | None -> { t with world = List.fold_left Command.carry_out t.world orders }
+  | Some together ->
+      let orders = List.rev_append orders together.orders in
+      { t with together = Some { together with orders } }
+
 (* Each of those who are led is told the same. *)
-let order f t =
-  {
-    t with
-    world =
-      List.fold_left
-        (fun world (person : World.person) -> f world person.number)
-        t.world (led t);
-  }
+let order deed t =
+  give t
+    (List.map
+       (fun (person : World.person) ->
+         Command.Does { who = person.number; deed })
+       (led t))
 
 (* {1 What they have in hand} *)
 
@@ -720,11 +788,11 @@ let panel t ~notebook ~seen ~width ~height ~side =
   in
   Desk.panel t.desk t.mission ~men:(men t) ~hand ~notebook ~width ~height ~side
 
-let put_away t = order (fun world n -> World.take world n None) t
+let put_away t = order (Take None) t
 
 let take_item t kind =
   if Option.equal String.equal (tool t) (Some kind) then put_away t
-  else order (fun world n -> World.take world n (Some kind)) t
+  else order (Take (Some kind)) t
 
 let items t = Desk.items t.desk t.mission ~men:(men t)
 
@@ -733,8 +801,8 @@ let take t kinds =
   let there kind = List.exists (String.equal kind) items in
   Option.fold (List.find_opt there kinds) ~none:t ~some:(take_item t)
 
-let lie_down t = order World.lie_down t
-let stand_up t = order World.stand_up t
+let lie_down t = order Lie_down t
+let stand_up t = order Stand_up t
 let reaching t = Option.is_some t.reach
 let give_up t = { t with reach = None }
 let show_no_view t = { t with shown = None; mark = None }
@@ -1049,28 +1117,27 @@ let act t ~x ~y ~double ~too =
   | Man (_ : int) when double -> t
   | Man number -> choose t ~too number
   | Target { number; reached = _ } ->
-      order (fun world n -> World.use world n ~on:number ~run:double) t
-  | Throw_to { at; reached = _ } ->
-      order (fun world n -> World.throw world n ~at) t
-  | Take_from from ->
-      order (fun world n -> World.collect world n ~from ~run:double) t
-  | Vehicle_at vehicle ->
-      order (fun world n -> World.embark world n ~vehicle ~run:double) t
-  | House_at house ->
-      order (fun world n -> World.enter world n ~house ~run:double) t
-  | Works_at on -> order (fun world n -> World.work world n ~on ~run:double) t
-  | Fire_at at -> order (fun world n -> World.fire world n ~at) t
+      order (Use { on = number; run = double }) t
+  | Throw_to { at; reached = _ } -> order (Throw at) t
+  | Take_from from -> order (Collect { from; run = double }) t
+  | Vehicle_at vehicle -> order (Embark { vehicle; run = double }) t
+  | House_at house -> order (Enter { house; run = double }) t
+  | Works_at on -> order (Work { on; run = double }) t
+  | Fire_at at -> order (Fire at) t
   | Nothing -> t
   | Ground_there ->
       let ground = World.ground t.world in
-      let numbers = List.map (fun (p : World.person) -> p.number) (led t) in
-      {
-        t with
-        world =
-          World.go t.world numbers ~run:double
-            ?water:(Ground.water_at ground ~x ~y)
-            (Ground.shown_at ground ~x ~y);
-      }
+      let who = List.map (fun (p : World.person) -> p.number) (led t) in
+      give t
+        [
+          Go
+            {
+              who;
+              run = double;
+              water = Ground.water_at ground ~x ~y;
+              places = Ground.shown_at ground ~x ~y;
+            };
+        ]
 
 (* The eye and the camera stay in hand until they are on someone. *)
 let click t ~x ~y ~double ~too =
@@ -1118,6 +1185,14 @@ let name_of t (person : World.person) =
         person.one.tip
   in
   Option.bind key (Desk.text t.desk)
+
+let men_to_lead t =
+  List.filter_map
+    (fun (person : World.person) ->
+      let name = person.one.name in
+      if person.one.captive then None
+      else Some (person.number, Option.value (name_of t person) ~default:name))
+    (ours t)
 
 let name_at t ~x ~y =
   match List.find_map (name_of t) (under t (World.people t.world) ~x ~y) with
