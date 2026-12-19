@@ -7,6 +7,7 @@ module Ground = Play.Ground
 module Led = Set.Make (Int)
 module Wad = Formats.Wad
 module Walk = Play.Walk
+module Watch = Play.Watch
 module Looks = Map.Make (String)
 
 type look = { animation : Animation.t; pictures : Wad.t }
@@ -17,6 +18,8 @@ type t = {
   ground : Ground.t;
   ones : Mission.one list;
   led : Led.t;  (** the commandos the player leads, by their place in [ones] *)
+  shown : int option;  (** the guard whose view is shown, by his *)
+  since_look : float;  (** ticks since the guards last looked, below 1 *)
 }
 
 let ( let* ) = Result.bind
@@ -133,7 +136,16 @@ let load ~folder ~mission =
           Ok (Looks.add one.animation look looks))
       (Ok Looks.empty) ones
   in
-  Ok { scene; looks; ground; ones; led = Led.empty }
+  Ok
+    {
+      scene;
+      looks;
+      ground;
+      ones;
+      led = Led.empty;
+      shown = None;
+      since_look = 0.;
+    }
 
 let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
@@ -143,20 +155,45 @@ let start t =
   | Some one -> Formats.Place.on_map (Walk.at one.walk)
   | None -> (width t / 2, height t / 2)
 
-(* A guess, to be checked against the original: a soldier's walk, of 33 steps of
-   the ground, then takes about a second at the usual speed of 2. *)
-let ticks_in_a_second = 16.
+let ticks_in_a_second = 20.
 
-let after seconds t =
-  let ticks = seconds *. ticks_in_a_second in
-  {
-    t with
-    ones =
-      List.map
-        (fun (one : Mission.one) ->
-          { one with walk = Walk.after ticks one.walk })
-        t.ones;
-  }
+let walk_on ticks t =
+  let on (one : Mission.one) = { one with walk = Walk.after ticks one.walk } in
+  { t with ones = List.map on t.ones }
+
+let look t =
+  let men =
+    List.filter_map
+      (fun (one : Mission.one) ->
+        if one.ours then
+          let lying =
+            match one.gait with Crawling -> true | Walking | Running -> false
+          in
+          Some { Watch.at = Walk.at one.walk; lying }
+        else None)
+      t.ones
+  in
+  let guard (one : Mission.one) =
+    let looked watch =
+      let sees =
+        Watch.sees t.ground watch ~at:(Walk.at one.walk)
+          ~body:(Walk.angle one.walk)
+      in
+      Watch.look watch
+        (Option.map (fun (man : Watch.seen) -> man.at) (List.find_opt sees men))
+    in
+    { one with watch = Option.map looked one.watch }
+  in
+  { t with ones = List.map guard t.ones }
+
+(* The guards look at each whole tick, however long a frame was. *)
+let rec pass ticks t =
+  let left = 1. -. t.since_look in
+  if ticks < left then
+    { (walk_on ticks t) with since_look = t.since_look +. ticks }
+  else pass (ticks -. left) { (look (walk_on left t)) with since_look = 0. }
+
+let after seconds t = pass (seconds *. ticks_in_a_second) t
 
 let figure t (one : Mission.one) =
   let ( let* ) = Option.bind in
@@ -247,8 +284,8 @@ let order f t =
   in
   { t with ones = put (numbered t) told }
 
-let click t ~x ~y ~double =
-  let under (_, one) =
+let under t ones ~x ~y =
+  let holds (_, one) =
     match edges t one with
     | Some (left, top, right, bottom) ->
         left <= x && x < right && top <= y && y < bottom
@@ -257,7 +294,10 @@ let click t ~x ~y ~double =
   let nearest_first (_, (a : Mission.one)) (_, (b : Mission.one)) =
     Float.compare (Walk.at b.walk).y (Walk.at a.walk).y
   in
-  match List.sort nearest_first (List.filter under (ours t)) with
+  List.sort nearest_first (List.filter holds ones)
+
+let click t ~x ~y ~double =
+  match under t (ours t) ~x ~y with
   (* The first click of a double one has chosen him already. *)
   | (_ : int * Mission.one) :: _ when double -> t
   | (n, _) :: _ ->
@@ -269,6 +309,49 @@ let click t ~x ~y ~double =
       let places = Ground.shown_at t.ground ~x ~y in
       order (Play.Order.go_together t.ground ~run:double places) t
 
+let guards t =
+  List.filter
+    (fun (_, (one : Mission.one)) -> Option.is_some one.watch)
+    (numbered t)
+
+let view_of t number =
+  let guard = List.filteri (fun n _ -> n = number - 1) (guards t) in
+  { t with shown = List.find_map (fun (n, _) -> Some n) guard }
+
+let show_view t ~x ~y =
+  let shown =
+    match (under t (guards t) ~x ~y, t.shown) with
+    | (n, _) :: _, Some shown when n = shown -> None
+    | (n, _) :: _, (Some _ | None) -> Some n
+    | [], (Some _ | None) -> None
+  in
+  { t with shown }
+
+(* RGB565: full and half green, full and half red. *)
+let view_colour ~watching ~near =
+  match (watching, near) with
+  | false, true -> 0x07e0
+  | false, false -> 0x03e0
+  | true, true -> 0xf800
+  | true, false -> 0x7800
+
+let view t =
+  let patches (one : Mission.one) watch =
+    let watching = Watch.watching watch in
+    List.map
+      (fun ({ outline; near } : Watch.patch) ->
+        { Scene.outline; colour = view_colour ~watching ~near })
+      (Watch.view t.ground watch ~at:(Walk.at one.walk)
+         ~body:(Walk.angle one.walk))
+  in
+  let shown =
+    Option.bind t.shown (fun shown ->
+        List.find_opt (fun (n, _) -> n = shown) (numbered t))
+  in
+  match shown with
+  | Some (_, ({ watch = Some watch; _ } as one)) -> patches one watch
+  | Some (_, { watch = None; _ }) | None -> []
+
 let lie_down t = order (List.map Play.Order.lie_down) t
 let stand_up t = order (List.map Play.Order.stand_up) t
 
@@ -279,4 +362,5 @@ let draw t canvas ~x ~y =
         if Led.mem n t.led then Some (Walk.at one.walk) else None)
       (numbered t)
   in
-  Scene.draw t.scene canvas ~x ~y ~rings (List.filter_map (figure t) t.ones)
+  Scene.draw t.scene canvas ~x ~y ~patches:(view t) ~rings
+    (List.filter_map (figure t) t.ones)

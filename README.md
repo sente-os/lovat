@@ -1,8 +1,9 @@
 # Commandos
 
 Plays Commandos: Behind Enemy Lines, from the files of your own copy. It is
-begun: it shows a mission, its soldiers walking their patrols, and your men go
-where you send them. Nobody sees them yet, so nothing can be won or lost.
+begun: it shows a mission, its soldiers walking their patrols and looking
+about, and your men go where you send them. A guard who sees one follows him
+with his eyes and does nothing more yet, so nothing can be won or lost.
 
 | To | Do this |
 |---|---|
@@ -12,6 +13,10 @@ where you send them. Nobody sees them yet, so nothing can be won or lost.
 | walk somewhere | click there; double-click to run |
 | lie down, and crawl | C |
 | stand up | S |
+| see what a guard sees | Shift-click him, and again to stop |
+
+Where a guard's view is bright he sees you even lying down; where it is faint,
+only standing. It turns red while he watches someone.
 
 ```sh
 dune exec bin/commandos.exe -- <the game's folder> --mission 0

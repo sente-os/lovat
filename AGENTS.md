@@ -19,9 +19,11 @@ lint` runs wherever litany does.
 ```
 formats/  the original's files: its archive, pictures, maps, animations, scripts
 picture/  a map drawn from its tiles, and who is on it, behind what hides them
-play/     a mission: who is in it, the ways they walk, and where one can
+play/     a mission: who is in it, the ways they walk, where one can, and
+          whom a guard sees
 window/   SDL2, in C: a window that shows part of a picture, and its input
 bin/      the program
+docs/     rules.md: how the original behaves, in words
 test/     tests, on files they make themselves
 ```
 
@@ -30,8 +32,9 @@ test/     tests, on files they make themselves
 - Nothing of the game's is in this repository: no file, picture, sound or
   text of it, in a test either. A test makes the bytes it reads.
 - The original's program is studied apart from this code: what is learnt is
-  written in words, and the engine is written from the words. Neither its
-  machine code nor a decompiler's output is copied or translated here.
+  written in words, in `docs/rules.md`, and the engine is written from them.
+  Neither its machine code nor a decompiler's output is copied or translated
+  here.
 - The copy studied is one we may have: the free demo of 1998, or a bought game.
 - A number guessed, and not read from the game's files, says so where it
   stands, until it is checked against the original.

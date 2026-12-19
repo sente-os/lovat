@@ -10,6 +10,8 @@ type figure = {
   mirrored : bool;
 }
 
+type patch = { outline : Place.t list; colour : int }
+
 type standing = {
   volume : Volumes.volume;
   shown : (Sprite.t * Volumes.tile) list;
@@ -102,8 +104,16 @@ let draw_ring canvas ~x ~y place =
     dot 14.
   done
 
-let draw t canvas ~x ~y ~rings figures =
+let draw_patch canvas ~x ~y { outline; colour } =
+  let corner place =
+    let map_x, map_y = Place.projected place in
+    (map_x -. float_of_int x, map_y -. float_of_int y)
+  in
+  Canvas.mix_within canvas (List.map corner outline) colour
+
+let draw t canvas ~x ~y ~patches ~rings figures =
   Canvas.copy_part ~from:t.map ~x ~y canvas;
+  List.iter (draw_patch canvas ~x ~y) patches;
   List.iter (draw_ring canvas ~x ~y) rings;
   let in_view figure =
     let foot_x, foot_y = Place.on_map figure.at in

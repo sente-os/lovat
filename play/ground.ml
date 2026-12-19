@@ -20,7 +20,23 @@ type bend = {
       (** the bends in a straight line from it, and how far each is *)
 }
 
+(* A side of a sector, for a look to go out by: whether one or not can walk
+   there. *)
+type edge = {
+  on_it : float * float;
+  outward : float * float;
+  beyond : int option;  (** [None] at the map's edge *)
+}
+
+type block = {
+  shape : Place.t array;
+  rise : float * float * float;
+  edges : edge list;
+  blind : bool;
+}
+
 type t = {
+  blocks : block array;  (** every sector *)
   sectors : sector option array;  (** [None] where one cannot stand *)
   bends : bend array;
 }
@@ -216,6 +232,41 @@ let seen_from sectors places ~from at =
         (straight sectors ~from at place))
     places
 
+let blocks ({ points; sectors } : Sectors.t) =
+  let beside = Hashtbl.create (Array.length points * 2) in
+  let key (a, b) = (Int.min a b, Int.max a b) in
+  Array.iteri
+    (fun n sector ->
+      List.iter (fun side -> Hashtbl.add beside (key side) n) (sides sector))
+    sectors;
+  let block n (sector : Sectors.sector) =
+    let place corner =
+      let x, y = points.(corner) in
+      on sector.slope ~x ~y
+    in
+    let shape = Array.map place sector.corners in
+    let inside = middle shape in
+    let edge (a, b) =
+      let one = place a and other = place b in
+      let out = if side one other inside > 0. then 1. else -1. in
+      {
+        on_it = (one.x, one.y);
+        outward = (out *. (other.y -. one.y), out *. (one.x -. other.x));
+        beyond =
+          List.find_opt
+            (fun other -> other <> n)
+            (Hashtbl.find_all beside (key (a, b)));
+      }
+    in
+    {
+      shape;
+      rise = sector.slope;
+      edges = List.map edge (sides sector);
+      blind = sector.blind;
+    }
+  in
+  Array.mapi block sectors
+
 let of_sectors (ground : Sectors.t) =
   let over = neighbours ground in
   let sectors =
@@ -247,7 +298,106 @@ let of_sectors (ground : Sectors.t) =
     let others = List.filter (fun (other, _) -> other <> n) places in
     { at; within; seen = lazy (seen_from sectors others ~from:within at) }
   in
-  { sectors; bends = Array.of_list (List.mapi bend corners) }
+  {
+    blocks = blocks ground;
+    sectors;
+    bends = Array.of_list (List.mapi bend corners);
+  }
+
+(* A look's way through one sector, as distances along it. Below [horizon], as
+   height for distance, what it has passed hides everything. *)
+type leg = { through : block; enters : float; leaves : float; horizon : float }
+
+(* The legs of a look from [from], the first last, and whether it got as far as
+   [far] before the map's edge or a rock. *)
+let legs t ~within ~(from : Place.t) ~dx ~dy ~far =
+  let ground_at block along =
+    height block.rise ~x:(from.x +. (along *. dx)) ~y:(from.y +. (along *. dy))
+  in
+  let rec go block ~enters ~horizon legs ~left =
+    let out =
+      List.fold_left
+        (fun out edge ->
+          let x, y = edge.on_it and out_x, out_y = edge.outward in
+          let leaving = (out_x *. dx) +. (out_y *. dy) in
+          if leaving <= 0. then out
+          else
+            let along =
+              ((out_x *. (x -. from.x)) +. (out_y *. (y -. from.y))) /. leaving
+            in
+            match out with
+            | Some (least, _) when least <= along -> out
+            | Some _ | None -> Some (along, edge))
+        None block.edges
+    in
+    match out with
+    | Some (along, edge) when along < far -> (
+        let leaves = Float.max enters along in
+        let legs = { through = block; enters; leaves; horizon } :: legs in
+        match Option.map (fun beyond -> t.blocks.(beyond)) edge.beyond with
+        | Some next when left > 0 && not next.blind ->
+            let top =
+              Float.max (ground_at block leaves) (ground_at next leaves)
+            in
+            (* At no distance at all, nothing hides anything. *)
+            let horizon =
+              if leaves > 0.01 then Float.max horizon ((top -. from.z) /. leaves)
+              else horizon
+            in
+            go next ~enters:leaves ~horizon legs ~left:(left - 1)
+        | Some _ | None -> (legs, false))
+    | Some _ | None ->
+        ({ through = block; enters; leaves = far; horizon } :: legs, true)
+  in
+  go within ~enters:0. ~horizon:Float.neg_infinity []
+    ~left:(Array.length t.blocks)
+
+let block_of t place =
+  Array.find_opt (fun block -> holds block.shape place) t.blocks
+
+let clear t ~from (goal : Place.t) =
+  let far = between from goal in
+  if far < 0.01 then true
+  else
+    let dx = (goal.x -. from.x) /. far and dy = (goal.y -. from.y) /. far in
+    match block_of t from with
+    | None -> false
+    | Some within -> (
+        match legs t ~within ~from ~dx ~dy ~far with
+        | last :: _, true -> (goal.z -. from.z) /. far >= last.horizon
+        | _, (true | false) -> false)
+
+let seen_along t ~within ~(from : Place.t) ~angle ~far ~tall =
+  let turn = angle *. Float.pi /. 180. in
+  let dx = cos turn and dy = sin turn in
+  let place leg along =
+    on leg.through.rise ~x:(from.x +. (along *. dx)) ~y:(from.y +. (along *. dy))
+  in
+  let seen leg =
+    (* How far a thing's top is above the horizon changes evenly along it. *)
+    let above along =
+      (place leg along).z +. tall -. from.z
+      -. if along > 0. then leg.horizon *. along else 0.
+    in
+    let near = above leg.enters and end_ = above leg.leaves in
+    let crosses =
+      leg.enters +. ((leg.leaves -. leg.enters) *. near /. (near -. end_))
+    in
+    let stretch a b = if a < b then Some (place leg a, place leg b) else None in
+    if near >= 0. && end_ >= 0. then stretch leg.enters leg.leaves
+    else if near >= 0. then stretch leg.enters crosses
+    else if end_ >= 0. then stretch crosses leg.leaves
+    else None
+  in
+  List.filter_map seen (List.rev (fst (legs t ~within ~from ~dx ~dy ~far)))
+
+let seen t ~from ~far ~tall angles =
+  match block_of t from with
+  | None -> List.map (fun _ -> []) angles
+  | Some within ->
+      List.map
+        (fun angle -> seen_along t ~within ~from ~angle ~far ~tall)
+        angles
 
 let standing t =
   List.filter_map Fun.id

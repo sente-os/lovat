@@ -24,10 +24,19 @@ val click : t -> x:int -> y:int -> double:bool -> t
 (** On the map's picture: on a commando, he is led, or no longer if he was; on
     the ground, those who are led walk there, and run if it is [double]. *)
 
+val show_view : t -> x:int -> y:int -> t
+(** On the map's picture: on a guard, what he sees is shown, or no longer if it
+    was; anywhere else, no view is. *)
+
+val view_of : t -> int -> t
+(** What guard [n] sees is shown, as the script counts them from 1. *)
+
 val lie_down : t -> t
 (** Those who are led, as {!stand_up}. *)
 
 val stand_up : t -> t
 
 val draw : t -> Picture.Canvas.t -> x:int -> y:int -> unit
-(** As {!Picture.Scene.draw}, with a ring round whoever is led. *)
+(** As {!Picture.Scene.draw}, with a ring round whoever is led, and the ground
+    that the guard whose view is shown sees: green, and fainter where he would
+    miss one who lies down; red while he watches someone. *)

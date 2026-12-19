@@ -31,6 +31,47 @@ let mix t ~x ~y colour =
       ((t.pixels.{at} land without_lowest) lsr 1)
       + ((colour land without_lowest) lsr 1)
 
+let mix_within t corners colour =
+  match corners with
+  | [] -> ()
+  | ((_, first_y) as first) :: _ ->
+      let top, bottom =
+        List.fold_left
+          (fun (top, bottom) (_, y) -> (Float.min top y, Float.max bottom y))
+          (first_y, first_y) corners
+      in
+      (* The first whose middle is not before [at]. *)
+      let first_from at = Float.to_int (Float.ceil (at -. 0.5)) in
+      let rec sides = function
+        | a :: (b :: _ as rest) -> (a, b) :: sides rest
+        | [ last ] -> [ (last, first) ]
+        | [] -> []
+      in
+      let sides = sides corners in
+      for
+        y = Int.max 0 (first_from top)
+        to Int.min t.height (first_from bottom) - 1
+      do
+        let middle = float_of_int y +. 0.5 in
+        let left, right =
+          List.fold_left
+            (fun (left, right) ((x0, y0), (x1, y1)) ->
+              if Bool.equal (y0 <= middle) (y1 <= middle) then (left, right)
+              else
+                let x = x0 +. ((middle -. y0) /. (y1 -. y0) *. (x1 -. x0)) in
+                (Float.min left x, Float.max right x))
+            (Float.infinity, Float.neg_infinity)
+            sides
+        in
+        if left < right then
+          for
+            x = Int.max 0 (first_from left)
+            to Int.min t.width (first_from right) - 1
+          do
+            mix t ~x ~y colour
+          done
+      done
+
 let lay t ~x ~y (pixel : Formats.Sprite.pixel) =
   match pixel with
   | Clear -> ()

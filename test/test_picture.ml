@@ -51,7 +51,7 @@ let test_scene () =
       | Ok scene ->
           let shown at =
             let canvas = Canvas.create ~width:2 ~height:1 in
-            Picture.Scene.draw scene canvas ~x:1 ~y:0 ~rings:[]
+            Picture.Scene.draw scene canvas ~x:1 ~y:0 ~patches:[] ~rings:[]
               [
                 {
                   at;
@@ -71,6 +71,33 @@ let test_scene () =
             "behind it" [ 4; 2 ]
             (shown { x = 1.; y = 1.; z = 0. }))
   | Error _, _ | _, Error _ -> Alcotest.fail "the map was refused"
+
+(* Two shapes side by side, over every pixel of a canvas 4 by 2, each once. *)
+let test_tint () =
+  let canvas = Picture.Canvas.create ~width:4 ~height:2 in
+  let tint left right =
+    Picture.Canvas.mix_within canvas
+      [ (left, -1.); (right, -1.); (right, 5.); (left, 5.) ]
+      0xffff
+  in
+  tint (-3.) 1.5;
+  tint 1.5 9.;
+  let once = Picture.Canvas.create ~width:4 ~height:2 in
+  for y = 0 to 1 do
+    for x = 0 to 3 do
+      Picture.Canvas.mix once ~x ~y 0xffff
+    done
+  done;
+  Alcotest.(check string)
+    "every pixel once"
+    (Picture.Canvas.to_ppm once)
+    (Picture.Canvas.to_ppm canvas);
+  Picture.Canvas.mix_within canvas [] 0;
+  Picture.Canvas.mix_within canvas [ (1., 1.) ] 0;
+  Alcotest.(check string)
+    "nothing, for no shape"
+    (Picture.Canvas.to_ppm once)
+    (Picture.Canvas.to_ppm canvas)
 
 let () =
   let case name f = Alcotest.test_case name `Quick f in
@@ -99,4 +126,5 @@ let () =
           case "a picture missing" test_missing;
         ] );
       ("scene", [ case "before and behind" test_scene ]);
+      ("canvas", [ case "tinted" test_tint ]);
     ]

@@ -8,7 +8,9 @@ type one = {
   ours : bool;  (** a commando, whom the player leads *)
   gait : gait;
       (** how one moves; [Crawling], one lies on the ground when still *)
+  run : float;  (** how fast one runs *)
   walk : Walk.t;
+  watch : Watch.t option;  (** the eyes of one who looks for commandos *)
 }
 
 type error =

@@ -22,6 +22,10 @@ val mix : t -> x:int -> y:int -> int -> unit
 (** [mix t ~x ~y colour] is halfway between what is there and [colour]. Outside
     the canvas, nothing. *)
 
+val mix_within : t -> (float * float) list -> int -> unit
+(** {!mix}es each pixel whose middle is within a shape with no corner pointing
+    in, given by its corners in order. Shapes side by side share no pixel. *)
+
 val lay : t -> x:int -> y:int -> Formats.Sprite.pixel -> unit
 (** A picture's pixel over what is there, by {!set} or {!mix}. *)
 

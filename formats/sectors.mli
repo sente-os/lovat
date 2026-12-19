@@ -13,6 +13,9 @@ type sector = {
           [(a * x) + (b * y) + c] *)
   surface : surface;
   walkable : bool;  (** whether one can be on it at all: not a rock, say *)
+  blind : bool;
+      (** whether it stops every look, however low the file says it is: a rock
+          or a cliff *)
 }
 
 type t = { points : (float * float) array; sectors : sector array }

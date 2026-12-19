@@ -84,6 +84,22 @@ let mission =
     [ .CLASS MACRO .MACRO GUARD ] ]
 ]|}
 
+(* What the original does where a script says nothing. *)
+let plain =
+  {|.FASE0000 [
+  .PATRULLAS [ ]
+  .ELEMENTOS [
+    [ .CLASS BICHO .TOKEN A .XYZ [ 0 0 0 ] .GRAPH [ .ANIM ONE ]
+      .ORGANOS [ .VISTA [ Vista01 [ ] ] ]
+      .ACCIONES [ [ acVigilar [ ] ] [ acPatrulla [ .PATRULLA [ [
+        .RUTA [ [ .XYZ [ 0 0 0 ] ] [ .XYZ [ 30 0 0 ] ] ] ] ] ] ] ] ]
+    [ .CLASS BICHO .TOKEN B .XYZ [ 0 0 0 ] .GRAPH [ .ANIM TWO ]
+      .ORGANOS [ .VISTA [ Vista01 [ .MOD 100 .ANG 90 ] ] ]
+      .ACCIONES [ [ acVigilar [ .ANGBARRIDO 0 ] ] ] ]
+    [ .CLASS BICHOALIADO .TOKEN COMANDO .XYZ [ 0 0 0 ] .GRAPH [ .ANIM US ] ]
+    [ .CLASS BICHOALIADO .TOKEN LANCHERO .XYZ [ 0 0 0 ] .GRAPH [ .ANIM US ] ] ]
+]|}
+
 let macro = function
   | "GUARD" ->
       Some
@@ -120,26 +136,16 @@ let test_mission () =
       in
       Alcotest.(check (list (float 0.001)))
         "where they begin"
-        [ 100.; 70.; 1.; 5.; 7.; 7. ]
+        [ 100.; 60.; 1.; 5.; 7.; 7. ]
         (after 0.);
       Alcotest.(check (list (float 0.001)))
         "and where they go"
-        [ 120.; 90.; 1.; 15.; 7.; 7. ]
+        [ 115.; 75.; 1.; 15.; 7.; 7. ]
         (after 10.);
       Alcotest.(check (list (float 0.)))
         "the way they face"
         [ 0.; 0.; 135.; 30.; 45.; 45. ]
         (List.map (fun (one : Play.Mission.one) -> Walk.angle one.walk) ones)
-
-let test_bad_mission () =
-  (match Play.Mission.of_string ~macro:(fun _ -> None) mission with
-  | Error (No_macro name) -> Alcotest.(check string) "its name" "GUARD" name
-  | Error (Bad_script _ | Not_a_mission) | Ok _ ->
-      Alcotest.fail "a missing macro was passed over");
-  match Play.Mission.of_string ~macro "" with
-  | Error Not_a_mission -> ()
-  | Error (Bad_script _ | No_macro _) | Ok _ ->
-      Alcotest.fail "an empty mission was taken"
 
 (* Squares 100 wide, four across and three down, each of the height, surface and
    flags given for its place, from the top left. *)
@@ -164,6 +170,43 @@ let field = ("0 0 0", 0, 384)
 let rock = ("0 0 0", 0, 260)
 let roof = ("0 0 90", 0, 384)
 let deep = ("0 0 0", 3, 384)
+
+let test_plain () =
+  match Play.Mission.of_string ~macro plain with
+  | Error error -> Alcotest.fail (Play.Mission.error_to_string error)
+  | Ok ([ one; two; green_beret; marine ] : Play.Mission.one list) ->
+      let x ticks = (Walk.at (Walk.after ticks one.walk)).x in
+      Alcotest.(check (float 0.001)) "at 1.5" 15. (x 10.);
+      Alcotest.(check (float 0.001)) "and round again" 15. (x 50.);
+      Alcotest.(check (list (float 0.)))
+        "who runs how fast" [ 6.; 5. ]
+        [ green_beret.run; marine.run ];
+      let ground = ground (List.init 12 (fun _ -> field)) in
+      let sees (one : Play.Mission.one) at =
+        match one.watch with
+        | None -> Alcotest.fail "he has no eyes"
+        | Some watch ->
+            Play.Watch.sees ground watch ~at:(place 10. 150.) ~body:0.
+              { at; lying = false }
+      in
+      Alcotest.(check bool)
+        "as far as it says, twice" true
+        (sees two (place 205. 150.));
+      Alcotest.(check bool) "and no further" false (sees two (place 215. 150.));
+      Alcotest.(check bool)
+        "no commando watches" true
+        (Option.is_none marine.watch)
+  | Ok _ -> Alcotest.fail "not all are in it"
+
+let test_bad_mission () =
+  (match Play.Mission.of_string ~macro:(fun _ -> None) mission with
+  | Error (No_macro name) -> Alcotest.(check string) "its name" "GUARD" name
+  | Error (Bad_script _ | Not_a_mission) | Ok _ ->
+      Alcotest.fail "a missing macro was passed over");
+  match Play.Mission.of_string ~macro "" with
+  | Error Not_a_mission -> ()
+  | Error (Bad_script _ | No_macro _) | Ok _ ->
+      Alcotest.fail "an empty mission was taken"
 
 let length ~from way =
   fst
@@ -288,6 +331,8 @@ let commando at =
     Play.Mission.animation = "HERO";
     ours = true;
     gait = Walking;
+    run = 6.;
+    watch = None;
     walk = Walk.standing at ~angle:0.;
   }
 
@@ -303,13 +348,165 @@ let test_orders () =
   let running = gone (sent ~run:true here) in
   let lying = Play.Order.lie_down here in
   let crawling = gone (sent ~run:true lying) in
-  Alcotest.(check bool) "one goes" true (walking > 0.);
-  Alcotest.(check bool) "faster running" true (running > walking);
-  Alcotest.(check bool) "slower lying down" true (crawling < walking);
+  Alcotest.(check (list (float 0.001)))
+    "walking, running, and crawling however he is sent" [ 25.; 60.; 25. ]
+    [ walking; running; crawling ];
   let up = Play.Order.stand_up (sent ~run:false lying) in
   Alcotest.(check (float 0.001)) "and goes on, standing up" walking (gone up);
   let nowhere = Play.Order.go ground ~run:false [ place 900. 0. ] here in
   Alcotest.(check bool) "nowhere to go" false (Walk.moving nowhere.walk)
+
+let all_round = { Play.Watch.usual with sweep = 0. }
+let guard = Play.Watch.make all_round ~name:"GUARD"
+
+let sees ?(watch = guard) ?(body = 0.) ?(lying = false) ?(at = place 50. 50.)
+    ground there =
+  Play.Watch.sees ground watch ~at ~body { at = there; lying }
+
+let open_ground = lazy (ground (List.init 12 (fun _ -> field)))
+
+let test_angle () =
+  let ground = Lazy.force open_ground in
+  let check what expected there =
+    Alcotest.(check bool) what expected (sees ground there)
+  in
+  check "in front" true (place 250. 50.);
+  check "behind" false (place 10. 50.);
+  (* 35 degrees to each side, where 200 away is 140 across. *)
+  check "just within" true (place 250. 180.);
+  (* By his shoulder. *)
+  check "and half within" true (place 250. 200.);
+  check "beyond it" false (place 250. 220.);
+  Alcotest.(check bool)
+    "once he turns" true
+    (sees ground ~body:90. (place 50. 250.))
+
+let test_range () =
+  let ground = Lazy.force open_ground in
+  let watch = Play.Watch.make { all_round with range = 200. } ~name:"GUARD" in
+  let sees ?lying there = sees ~watch ?lying ground there in
+  Alcotest.(check (list bool))
+    "near, far and too far, standing" [ true; true; false ]
+    [ sees (place 140. 50.); sees (place 240. 50.); sees (place 260. 50.) ];
+  Alcotest.(check (list bool))
+    "and lying down" [ true; false; false ]
+    (List.map (fun x -> sees ~lying:true (place x 50.)) [ 140.; 240.; 260. ])
+
+let test_hidden () =
+  let behind obstacle =
+    ground [ field; obstacle; field; field; field; field; field; field ]
+  in
+  let there = place 350. 50. in
+  let low = ("0 0 10", 0, 384) in
+  let cliff = ("0 0 0", 0, 276) in
+  Alcotest.(check (list bool))
+    "by a wall, a cliff, and not by a rock one sees over or water"
+    [ false; false; true; true ]
+    (List.map
+       (fun obstacle -> sees (behind obstacle) there)
+       [ roof; cliff; rock; deep ]);
+  let just_behind = place 215. 50. in
+  Alcotest.(check (list bool))
+    "lying down behind a low wall, but not far behind it" [ true; false; true ]
+    [
+      sees (behind low) just_behind;
+      sees ~lying:true (behind low) just_behind;
+      sees ~lying:true (behind low) there;
+    ];
+  let roofed x = sees (behind roof) { (place x 50.) with z = 90. } in
+  Alcotest.(check (list bool))
+    "on a roof, from the ground: at its edge, not further in" [ true; false ]
+    [ roofed 105.; roofed 150. ];
+  Alcotest.(check bool)
+    "and from it, over its edge" true
+    (sees ~at:{ (place 195. 50.) with z = 90. } (behind roof) there);
+  Alcotest.(check bool)
+    "but not right below it" false
+    (sees ~at:{ (place 110. 50.) with z = 90. } (behind roof) (place 210. 50.))
+
+let test_sweep () =
+  let ground = Lazy.force open_ground in
+  let watch = Play.Watch.make Play.Watch.usual ~name:"GUARD" in
+  let rec over n watch =
+    if n = 0 then []
+    else
+      sees ~watch ground (place 100. 130.)
+      :: over (n - 1) (Play.Watch.look watch None)
+  in
+  (* 58 degrees to one side: within reach of a head that turns, not for long. *)
+  let seen = List.length (List.filter Fun.id (over 100 watch)) in
+  Alcotest.(check bool) "now and then" true (seen > 20 && seen < 80)
+
+let test_holds () =
+  let ground = Lazy.force open_ground in
+  let behind = place 10. 150. in
+  let watching = Play.Watch.look guard (Some behind) in
+  Alcotest.(check bool)
+    "his eyes stay on him" true
+    (sees ~watch:watching ground behind);
+  let rec unseen n watch =
+    if n = 0 then watch else unseen (n - 1) (Play.Watch.look watch None)
+  in
+  Alcotest.(check (list bool))
+    "until he has not been seen for four looks" [ true; true; false ]
+    (List.map (fun n -> Play.Watch.watching (unseen n watching)) [ 0; 3; 4 ])
+
+(* What is shown of a view is what is seen: each place of it, and no other. *)
+let test_view () =
+  let hilly =
+    ground
+      [
+        field; field; roof; field;
+        field; ("0.2 0 -20", 0, 384); field; rock;
+        field; ("0 0 25", 0, 384); field; field;
+      ] [@ocamlformat "disable"]
+  in
+  let at = place 20. 150. in
+  let patches = Play.Watch.view hilly guard ~at ~body:0. in
+  let within (p : Formats.Place.t) outline =
+    match outline with
+    | [] -> false
+    | first :: _ ->
+        let rec sides = function
+          | a :: (b :: _ as rest) -> (a, b) :: sides rest
+          | [ last ] -> [ (last, first) ]
+          | [] -> []
+        in
+        let values =
+          List.map
+            (fun ((a : Formats.Place.t), (b : Formats.Place.t)) ->
+              ((b.x -. a.x) *. (p.y -. a.y)) -. ((b.y -. a.y) *. (p.x -. a.x)))
+            (sides outline)
+        in
+        List.for_all (fun v -> v >= 0.) values
+        || List.for_all (fun v -> v <= 0.) values
+  in
+  let wrong = ref 0 and shown = ref 0 and asked = ref 0 in
+  for x = 2 to 38 do
+    for y = 1 to 29 do
+      let x = float_of_int x *. 10.1 and y = float_of_int y *. 10.1 in
+      (* On top of what is there: the slope and the roofs stand in columns. *)
+      let z =
+        if x > 200. && x < 300. && y < 100. then 90.
+        else if x > 100. && x < 200. && y > 100. && y < 200. then
+          (0.2 *. x) -. 20.
+        else if x > 100. && x < 200. && y >= 200. then 25.
+        else 0.
+      in
+      let there = { Formats.Place.x; y; z } in
+      let drawn =
+        List.exists
+          (fun (patch : Play.Watch.patch) -> within there patch.outline)
+          patches
+      in
+      incr asked;
+      if drawn then incr shown;
+      if not (Bool.equal drawn (sees ~at hilly there)) then incr wrong
+    done
+  done;
+  Alcotest.(check bool) "some of it" true (!shown > 100 && !shown < !asked - 100);
+  (* At its sides, where half a man is enough to be seen. *)
+  Alcotest.(check bool) "what is seen" true (!wrong * 20 < !asked)
 
 let test_together () =
   let ground = ground (List.init 12 (fun _ -> field)) in
@@ -378,6 +575,19 @@ let () =
         [
           case "walk, run and crawl" test_orders; case "together" test_together;
         ] );
+      ( "eyes",
+        [
+          case "to each side" test_angle;
+          case "how far" test_range;
+          case "what hides one" test_hidden;
+          case "turn from side to side" test_sweep;
+          case "stay on whom they see" test_holds;
+          case "as they are shown" test_view;
+        ] );
       ( "missions",
-        [ case "who is where" test_mission; case "damaged" test_bad_mission ] );
+        [
+          case "who is where" test_mission;
+          case "where it says nothing" test_plain;
+          case "damaged" test_bad_mission;
+        ] );
     ]

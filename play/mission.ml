@@ -2,7 +2,15 @@ module Place = Formats.Place
 module Script = Formats.Script
 
 type gait = Walking | Running | Crawling
-type one = { animation : string; ours : bool; gait : gait; walk : Walk.t }
+
+type one = {
+  animation : string;
+  ours : bool;
+  gait : gait;
+  run : float;
+  walk : Walk.t;
+  watch : Watch.t option;
+}
 
 type error =
   | Bad_script of { file : string; error : Script.error }
@@ -16,12 +24,12 @@ let error_to_string = function
 
 let ( let* ) = Result.bind
 
-(* The commonest in the original's missions, for a route that gives none. *)
-let usual_speed = 2.
+(* For a route that gives none. *)
+let usual_speed = 1.5
 
-(* A guess, to be checked against the original: one behind another, this far
-   apart. *)
-let patrol_spacing = 30.
+(* One behind another. In the original a patrol's places are 40 one way and 30
+   the other: a guess, that 40 is the way they march. *)
+let patrol_spacing = 40.
 
 let stop = function
   | Script.Word _ -> None
@@ -43,8 +51,9 @@ let walk route ~from ~angle =
     match Option.map String.uppercase_ascii (Script.word route "TIPORUTA") with
     | Some "LOOP" -> Walk.Round
     | Some "PINGPONG" -> Back
-    (* STOPPED, and for now EXIT and JUMP, which leave the map. *)
-    | Some _ | None -> Stay
+    (* For now EXIT and JUMP stop too, which leave the map. *)
+    | Some ("STOPPED" | "EXIT" | "JUMP") -> Stay
+    | Some _ | None -> Round
   in
   let speed = Option.value (Script.number route "VEL") ~default:usual_speed in
   Walk.along stops ending ~speed ~from ~angle
@@ -55,6 +64,59 @@ let first_route items name =
   | Some (List _ | Word _) | None -> None
 
 let angle items = Option.value (Script.number items "ANGULO") ~default:0.
+
+(* Of the player's men, by the names the original's scripts give them. *)
+let run_of items =
+  match Option.map String.uppercase_ascii (Script.word items "TOKEN") with
+  | Some ("COMANDO" | "CONDUC") -> 6.
+  | Some _ | None -> 5.
+
+(* The fields of a soldier's way of looking about, [AcVigilar]. *)
+let rec looking_about items =
+  let is_it name = String.equal (String.uppercase_ascii name) "ACVIGILAR" in
+  match items with
+  | Script.Word name :: Script.List fields :: _ when is_it name -> Some fields
+  | Script.List inner :: rest -> (
+      match looking_about inner with
+      | Some fields -> Some fields
+      | None -> looking_about rest)
+  | Word _ :: rest -> looking_about rest
+  | [] -> None
+
+let eyes ~sight ~about =
+  let usual = Watch.usual in
+  let or_usual fields name usual =
+    Option.value (Script.number fields name) ~default:usual
+  in
+  {
+    Watch.range =
+      (match Script.number sight "MOD" with
+      | Some half -> 2. *. half
+      | None -> usual.range);
+    angle = or_usual sight "ANG" usual.angle;
+    sweep =
+      (match about with
+      | Some fields -> or_usual fields "ANGBARRIDO" usual.sweep
+      | None -> 0.);
+    period =
+      (match about with
+      | Some fields -> or_usual fields "DEMORA" usual.period
+      | None -> usual.period);
+  }
+
+(* [Vista02], a shape of its own, as a gun's is, is not read yet. *)
+let watch items ~name =
+  match Script.anywhere items "VISTA" with
+  | Some (List [ Word kind; List sight ])
+    when String.equal (String.uppercase_ascii kind) "VISTA01" ->
+      Some (Watch.make (eyes ~sight ~about:(looking_about items)) ~name)
+  | Some (List _ | Word _) | None -> None
+
+(* By his name and where he begins: not every one has a name. *)
+let name_of items ~(at : Place.t) =
+  Printf.sprintf "%s %g %g"
+    (Option.value (Script.word items "TOKEN") ~default:"")
+    at.x at.y
 
 let thing items ~at =
   let angle = angle items in
@@ -70,7 +132,10 @@ let thing items ~at =
         | Some name -> String.equal (String.uppercase_ascii name) "BICHOALIADO"
         | None -> false
       in
-      { animation; ours; gait = Walking; walk })
+      let watch =
+        if ours then None else watch items ~name:(name_of items ~at)
+      in
+      { animation; ours; gait = Walking; run = run_of items; walk; watch })
     (Option.bind (Script.list items "GRAPH") (fun graph ->
          Script.word graph "ANIM"))
 
@@ -171,6 +236,17 @@ let patrol items =
                 animation;
                 ours = false;
                 gait = Walking;
+                run = run_of items;
+                watch =
+                  Some
+                    (Watch.make
+                       (eyes ~sight:[]
+                          ~about:
+                            (Some
+                               (Option.value
+                                  (Script.list items "VIGILARDEF")
+                                  ~default:[])))
+                       ~name:(name_of items ~at:from));
                 walk =
                   walk route ~from
                     ~angle:

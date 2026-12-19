@@ -81,7 +81,7 @@ value commandos_window_input(value window) {
   CAMLlocal2(input, text);
   struct window *w = Window_val(window);
   SDL_Event event;
-  int quit = 0, x, y, wide, high, clicks = 0, click_x = 0, click_y = 0;
+  int quit = 0, x, y, wide, high, clicks = 0, click_x = 0, click_y = 0, shift = 0;
   char typed[32];
   size_t letters = 0;
   Uint32 buttons;
@@ -104,6 +104,7 @@ value commandos_window_input(value window) {
       clicks = event.button.clicks;
       click_x = event.button.x;
       click_y = event.button.y;
+      shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
     }
   }
   typed[letters] = '\0';
@@ -113,7 +114,7 @@ value commandos_window_input(value window) {
   SDL_RenderGetLogicalSize(w->renderer, &wide, &high);
 
   text = caml_copy_string(typed);
-  input = caml_alloc_tuple(13);
+  input = caml_alloc_tuple(14);
   Store_field(input, 0, Val_bool(quit));
   Store_field(input, 1, Val_bool(keys[SDL_SCANCODE_LEFT]));
   Store_field(input, 2, Val_bool(keys[SDL_SCANCODE_RIGHT]));
@@ -127,8 +128,9 @@ value commandos_window_input(value window) {
   Store_field(input, 8, Val_int(clicks));
   Store_field(input, 9, Val_int(click_x));
   Store_field(input, 10, Val_int(click_y));
-  Store_field(input, 11, Val_bool((buttons & SDL_BUTTON_RMASK) != 0));
-  Store_field(input, 12, text);
+  Store_field(input, 11, Val_bool(shift));
+  Store_field(input, 12, Val_bool((buttons & SDL_BUTTON_RMASK) != 0));
+  Store_field(input, 13, text);
   CAMLreturn(input);
 }
 

@@ -5,6 +5,7 @@ type sector = {
   slope : float * float * float;
   surface : surface;
   walkable : bool;
+  blind : bool;
 }
 
 type t = { points : (float * float) array; sectors : sector array }
@@ -50,9 +51,10 @@ let surface = function
   | 3 -> Some Deep
   | _ -> None
 
-(* Every guard's route in the original keeps to the sectors with this flag. The
-   others are not known. *)
+(* Every guard's route in the original keeps to the sectors with this flag. Of
+   the others only the next is known. *)
 let walkable flags = flags land 128 <> 0
+let blind flags = flags land 16 <> 0
 
 (* The two numbers before the flags are not known: heights, it seems. *)
 let sector ~points n words =
@@ -74,6 +76,7 @@ let sector ~points n words =
             slope = (a, b, c);
             surface;
             walkable = walkable flags;
+            blind = blind flags;
           },
           words )
   | Some _ | None -> Error (Bad_sector n)

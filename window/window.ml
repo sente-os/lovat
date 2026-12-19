@@ -19,11 +19,12 @@ type raw_input = {
   raw_clicks : int;
   raw_click_x : int;
   raw_click_y : int;
+  raw_click_shift : bool;
   raw_marking : bool;
   raw_typed : string;
 }
 
-type click = { at : int * int; double : bool }
+type click = { at : int * int; double : bool; shift : bool }
 
 type input = {
   quit : bool;
@@ -72,6 +73,7 @@ let input t =
            {
              at = (raw.raw_click_x, raw.raw_click_y);
              double = raw.raw_clicks > 1;
+             shift = raw.raw_click_shift;
            }
        else None);
     marking = raw.raw_marking;

@@ -1,12 +1,9 @@
 module Place = Formats.Place
 
-(* Guesses, to be checked against the original: the legs take as long over a
-   stride at any of them, as its pictures show, 33 of the ground walking and 75
-   running; a crawl is slower than that would make it. *)
-let speed = function
-  | Mission.Walking -> 2.
-  | Running -> 2. *. 75. /. 33.
-  | Crawling -> 1.
+(* Lying down, one goes as fast as walking. *)
+let speed (one : Mission.one) = function
+  | Mission.Walking | Crawling -> 2.5
+  | Running -> one.run
 
 let go ground ~run places (one : Mission.one) =
   let from = Walk.at one.walk in
@@ -22,7 +19,7 @@ let go ground ~run places (one : Mission.one) =
         List.map (fun at -> { Walk.at; wait = 0.; angle = None }) way
       in
       let walk =
-        Walk.along stops Stay ~speed:(speed gait) ~from
+        Walk.along stops Stay ~speed:(speed one gait) ~from
           ~angle:(Walk.angle one.walk)
       in
       { one with gait; walk }
@@ -53,7 +50,7 @@ let go_together ground ~run places ones =
         ones
 
 let with_gait gait (one : Mission.one) =
-  { one with gait; walk = Walk.at_speed (speed gait) one.walk }
+  { one with gait; walk = Walk.at_speed (speed one gait) one.walk }
 
 let lie_down one = with_gait Crawling one
 

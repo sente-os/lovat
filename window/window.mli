@@ -19,6 +19,7 @@ val close : t -> unit
 type click = {
   at : int * int;  (** in what is shown *)
   double : bool;  (** the second of two *)
+  shift : bool;  (** with Shift held down *)
 }
 
 type input = {

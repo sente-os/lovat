@@ -33,6 +33,12 @@ let moving t =
 let between (a : Place.t) (b : Place.t) = Float.hypot (b.x -. a.x) (b.y -. a.y)
 
 let along stops ending ~speed ~from ~angle =
+  (* One stop is no round: he goes there and stays. *)
+  let ending =
+    match (stops, ending) with
+    | [ _ ], _ -> Stay
+    | _, (Round | Back | Stay) -> ending
+  in
   let still = standing from ~angle in
   (* Stops all in one place would be reached again and again in no time. *)
   let somewhere =

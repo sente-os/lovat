@@ -16,15 +16,22 @@ val make :
 val map : t -> Canvas.t
 (** The map with nobody on it. Not a copy. *)
 
+type patch = {
+  outline : Formats.Place.t list;  (** its corners, in order *)
+  colour : int;  (** RGB565 *)
+}
+(** A piece of the ground that is tinted. *)
+
 val draw :
   t ->
   Canvas.t ->
   x:int ->
   y:int ->
+  patches:patch list ->
   rings:Formats.Place.t list ->
   figure list ->
   unit
 (** Fills the canvas with the part of the map whose top left corner is at [x],
-    [y], and the figures on it, each behind what hides it, and each ring round
-    the feet of whoever stands there, hidden by nothing but them.
+    [y], the patches, and the figures, each behind what hides it, and each ring
+    round the feet of whoever stands there, hidden by nothing but them.
     @raise Invalid_argument where that part is not all within the map. *)

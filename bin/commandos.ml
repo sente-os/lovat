@@ -88,8 +88,10 @@ let view game ~frames =
       let game = String.fold_left typed game input.typed in
       let game =
         match input.click with
-        | Some { at = click_x, click_y; double } ->
-            Game.click game ~x:(left + click_x) ~y:(top + click_y) ~double
+        | Some { at = click_x, click_y; double; shift } ->
+            let x = left + click_x and y = top + click_y in
+            if shift then Game.show_view game ~x ~y
+            else Game.click game ~x ~y ~double
         | None -> game
       in
       (* From where the right button went down to where the mouse is, on the
@@ -144,8 +146,8 @@ let save game path =
   | exception Sys_error message -> Error message
 
 let usage =
-  "commandos <the game's folder> [--mission N] [--after SECONDS] [--picture \
-   FILE.ppm | --frames N]"
+  "commandos <the game's folder> [--mission N] [--after SECONDS] [--view N] \
+   [--picture FILE.ppm | --frames N]"
 
 let () =
   let folder = ref None in
@@ -153,6 +155,7 @@ let () =
   let seconds = ref 0. in
   let picture = ref None in
   let frames = ref None in
+  let view_of = ref None in
   Arg.parse
     [
       ("--mission", Arg.Set_int mission, "N the mission's number, from 0");
@@ -162,6 +165,9 @@ let () =
       ( "--picture",
         Arg.String (fun path -> picture := Some path),
         "FILE save the whole map as a PPM file, and open no window" );
+      ( "--view",
+        Arg.Int (fun n -> view_of := Some n),
+        "N show what guard N sees, counted from 1" );
       ( "--frames",
         Arg.Int (fun n -> frames := Some n),
         "N scroll by itself for N frames, and say how fast they were" );
@@ -174,6 +180,7 @@ let () =
     | Some folder -> (
         let* game = Game.load ~folder ~mission:!mission in
         let game = Game.after !seconds game in
+        let game = Option.fold !view_of ~none:game ~some:(Game.view_of game) in
         match !picture with
         | Some path -> save game path
         | None -> view game ~frames:!frames)
