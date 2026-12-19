@@ -99,6 +99,76 @@ let test_tint () =
     (Picture.Canvas.to_ppm once)
     (Picture.Canvas.to_ppm canvas)
 
+(* Of one colour throughout, each pixel shown. *)
+let block ~width ~height colour =
+  match
+    Formats.Sprite.make ~width ~height ~palette:(Array.make 256 colour)
+      ~colours:(Bytes.make (width * height) '\000')
+      ~cover:(Bytes.make (width * height) '\002')
+  with
+  | Ok sprite -> sprite
+  | Error `Sizes_differ -> Alcotest.fail "a block's own sizes"
+
+module Panel = Picture.Panel
+
+let panel ?(health = 1.) ?(height = 300) buttons =
+  let face =
+    { Panel.portrait = block ~width:38 ~height:38 2; health; led = false }
+  in
+  Panel.make
+    ~frame:(block ~width:62 ~height:44 1)
+    ~blood:(block ~width:9 ~height:40 3)
+    ~width:400 ~height [ face; face ]
+    (List.map
+       (fun (width, height) ->
+         {
+           Panel.button = block ~width ~height 4;
+           outline = None;
+           chosen = false;
+         })
+       buttons)
+
+let part =
+  Alcotest.testable
+    (fun ppf -> function
+      | Panel.Face n -> Format.fprintf ppf "face %d" n
+      | Panel.Item n -> Format.fprintf ppf "item %d" n)
+    (fun a b ->
+      match (a, b) with
+      | Panel.Face a, Panel.Face b | Panel.Item a, Panel.Item b -> Int.equal a b
+      | (Panel.Face _ | Panel.Item _), _ -> false)
+
+let test_clicks () =
+  let on what expected panel (x, y) =
+    Alcotest.(check (option part)) what expected (Panel.at panel ~x ~y)
+  in
+  let wide = panel [ (50, 100); (20, 100) ] in
+  on "a face" (Some (Panel.Face 0)) wide (10, 10);
+  on "the second" (Some (Panel.Face 1)) wide (80, 10);
+  on "the map" None wide (200, 200);
+  on "an item" (Some (Panel.Item 0)) wide (390, 50);
+  on "one under it, in the middle" (Some (Panel.Item 1)) wide (369, 150);
+  on "beside that" None wide (390, 150);
+  let low = panel ~height:150 [ (50, 100); (20, 100) ] in
+  on "no room under it" (Some (Panel.Item 1)) low (330, 50);
+  on "taller than the picture" (Some (Panel.Item 0))
+    (panel ~height:50 [ (50, 100) ])
+    (390, 10)
+
+let test_health () =
+  let blood health =
+    let canvas = Canvas.create ~width:400 ~height:300 in
+    Panel.draw (panel ~health []) canvas;
+    let pixels = Canvas.pixels canvas in
+    List.length
+      (List.filter
+         (fun y -> Int.equal pixels.{(y * 400) + 55} 3)
+         (List.init 300 Fun.id))
+  in
+  Alcotest.(check (list int))
+    "how high it stands" [ 40; 20; 1; 0; 40 ]
+    (List.map blood [ 1.; 0.5; 0.001; 0.; 7. ])
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "picture"
@@ -127,4 +197,9 @@ let () =
         ] );
       ("scene", [ case "before and behind" test_scene ]);
       ("canvas", [ case "tinted" test_tint ]);
+      ( "panel",
+        [
+          case "what a click is on" test_clicks;
+          case "a man's health" test_health;
+        ] );
     ]

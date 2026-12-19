@@ -82,6 +82,10 @@ let mission =
     [ .CLASS MACRO .MACRO NEST .XYZ [ 7 0 0 ] .Angulo 45 ]
     [ .CLASS MACRO .MACRO TESTIGO .XYZ [ 0 0 0 ] ]
     [ .CLASS MACRO .MACRO GUARD ] ]
+  .INTERFACE [ .SUBINTERFACES [
+    [ SUBINTERFACEMULTIPLE [ .TOKEN MULTIPLE ] ]
+    [ SUBINTERFACEALIADO [ .TOKEN Comando .ITEMS [
+      [ .TOKEN IT_PISTOLA ] [ .TOKEN IT_SWITCH .DISPONIBLE NO ] ] ] ] ] ]
 ]|}
 
 (* What the original does where a script says nothing. *)
@@ -114,7 +118,17 @@ let macro = function
 let test_mission () =
   match Play.Mission.of_string ~macro mission with
   | Error error -> Alcotest.fail (Play.Mission.error_to_string error)
-  | Ok ones ->
+  | Ok { ones; knapsacks } ->
+      Alcotest.(check (list (pair string (list (pair string bool)))))
+        "what the men carry"
+        [ ("COMANDO", [ ("IT_PISTOLA", true); ("IT_SWITCH", false) ]) ]
+        (List.map
+           (fun (man, items) ->
+             ( man,
+               List.map
+                 (fun (item : Play.Mission.item) -> (item.kind, item.at_hand))
+                 items ))
+           knapsacks);
       Alcotest.(check (list (pair string bool)))
         "who is in it"
         [
@@ -174,7 +188,7 @@ let deep = ("0 0 0", 3, 384)
 let test_plain () =
   match Play.Mission.of_string ~macro plain with
   | Error error -> Alcotest.fail (Play.Mission.error_to_string error)
-  | Ok ([ one; two; green_beret; marine ] : Play.Mission.one list) ->
+  | Ok { ones = [ one; two; green_beret; marine ]; _ } ->
       let x ticks = (Walk.at (Walk.after ticks one.walk)).x in
       Alcotest.(check (float 0.001)) "at 1.5" 15. (x 10.);
       Alcotest.(check (float 0.001)) "and round again" 15. (x 50.);
@@ -328,7 +342,8 @@ let test_shown () =
 
 let commando at =
   {
-    Play.Mission.animation = "HERO";
+    Play.Mission.name = "COMANDO";
+    animation = "HERO";
     ours = true;
     gait = Walking;
     run = 6.;

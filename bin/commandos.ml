@@ -88,10 +88,14 @@ let view game ~frames =
       let game = String.fold_left typed game input.typed in
       let game =
         match input.click with
-        | Some { at = click_x, click_y; double; shift } ->
+        | Some { at = click_x, click_y; double; shift } -> (
             let x = left + click_x and y = top + click_y in
-            if shift then Game.show_view game ~x ~y
-            else Game.click game ~x ~y ~double
+            let panel = Game.panel game ~width ~height in
+            match Picture.Panel.at panel ~x:click_x ~y:click_y with
+            | Some part -> Game.click_panel game part
+            | None ->
+                if shift then Game.show_view game ~x ~y
+                else Game.click game ~x ~y ~double)
         | None -> game
       in
       (* From where the right button went down to where the mouse is, on the
@@ -110,6 +114,7 @@ let view game ~frames =
         | None, _ -> (game, None)
       in
       Game.draw game canvas ~x:left ~y:top;
+      Picture.Panel.draw (Game.panel game ~width ~height) canvas;
       Option.iter
         (fun ((x0, y0), (x1, y1)) ->
           mark (x0 - left, y0 - top) (x1 - left, y1 - top) (draw_mark canvas))
@@ -138,6 +143,9 @@ let save game path =
     Canvas.create ~width:(Game.width game) ~height:(Game.height game)
   in
   Game.draw game canvas ~x:0 ~y:0;
+  Picture.Panel.draw
+    (Game.panel game ~width:(Game.width game) ~height:(Game.height game))
+    canvas;
   match
     Out_channel.with_open_bin path (fun channel ->
         Out_channel.output_string channel (Canvas.to_ppm canvas))
@@ -147,7 +155,7 @@ let save game path =
 
 let usage =
   "commandos <the game's folder> [--mission N] [--after SECONDS] [--view N] \
-   [--picture FILE.ppm | --frames N]"
+   [--lead N] [--picture FILE.ppm | --frames N]"
 
 let () =
   let folder = ref None in
@@ -156,6 +164,7 @@ let () =
   let picture = ref None in
   let frames = ref None in
   let view_of = ref None in
+  let lead = ref 0 in
   Arg.parse
     [
       ("--mission", Arg.Set_int mission, "N the mission's number, from 0");
@@ -168,6 +177,7 @@ let () =
       ( "--view",
         Arg.Int (fun n -> view_of := Some n),
         "N show what guard N sees, counted from 1" );
+      ("--lead", Arg.Set_int lead, "N begin with commando N chosen, from 1");
       ( "--frames",
         Arg.Int (fun n -> frames := Some n),
         "N scroll by itself for N frames, and say how fast they were" );
@@ -180,6 +190,7 @@ let () =
     | Some folder -> (
         let* game = Game.load ~folder ~mission:!mission in
         let game = Game.after !seconds game in
+        let game = Game.lead game !lead in
         let game = Option.fold !view_of ~none:game ~some:(Game.view_of game) in
         match !picture with
         | Some path -> save game path

@@ -8,7 +8,7 @@ with his eyes and does nothing more yet, so nothing can be won or lost.
 | To | Do this |
 |---|---|
 | look around | the arrow keys, or the mouse at an edge |
-| choose a man | click him, or press his number; 0 chooses nobody |
+| choose a man | click him or his face, or press its number from the left; 0 chooses nobody |
 | choose several | drag round them with the right button |
 | walk somewhere | click there; double-click to run |
 | lie down, and crawl | C |

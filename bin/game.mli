@@ -14,8 +14,14 @@ val after : float -> t -> t
 (** [after seconds t] is the mission that much later. *)
 
 val lead : t -> int -> t
-(** [lead t n] is [t] with the player leading commando [n] alone, as the script
-    counts them from 1; [lead t 0], with nobody led. *)
+(** [lead t n] is [t] with the player leading commando [n] alone, as the panel
+    shows them, from 1; [lead t 0], with nobody led. *)
+
+val panel : t -> width:int -> height:int -> Picture.Panel.t
+(** What lies over a view of the map of that size. *)
+
+val click_panel : t -> Picture.Panel.part -> t
+(** On a face, that commando is led alone, or no longer if he was. *)
 
 val lead_within : t -> left:int -> top:int -> right:int -> bottom:int -> t
 (** Those who stand in that part of the map's picture. *)

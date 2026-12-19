@@ -17,6 +17,8 @@ type t = {
   looks : look Looks.t;
   ground : Ground.t;
   ones : Mission.one list;
+  mission : Mission.t;  (** as it began *)
+  desk : Desk.t;
   led : Led.t;  (** the commandos the player leads, by their place in [ones] *)
   shown : int option;  (** the guard whose view is shown, by his *)
   since_look : float;  (** ticks since the guards last looked, below 1 *)
@@ -88,14 +90,14 @@ let ground archive ~mission =
    with nobody on them. *)
 let packed script = String.starts_with ~prefix:"SAVB" script
 
-let ones archive ~mission =
+let people archive ~mission =
   let* script =
     in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.MIS" mission)
   in
   if packed script then (
     prerr_endline
       "commandos: the demo's missions are packed: the map is shown empty";
-    Ok [])
+    Ok { Mission.ones = []; knapsacks = [] })
   else
     let macro name =
       Archive.find archive (Printf.sprintf "DATOS/MISIONES/%s.MAC" name)
@@ -125,7 +127,12 @@ let load ~folder ~mission =
   in
   let* scene = scene archive ~folder ~mission in
   let* ground = ground archive ~mission in
-  let* ones = ones archive ~mission in
+  let* mission = people archive ~mission in
+  let* desk =
+    Desk.load mission ~wad:(fun path ->
+        let* bytes = in_archive archive path in
+        wad bytes)
+  in
   let* looks =
     List.fold_left
       (fun looks (one : Mission.one) ->
@@ -134,14 +141,16 @@ let load ~folder ~mission =
         else
           let* look = look archive one.animation in
           Ok (Looks.add one.animation look looks))
-      (Ok Looks.empty) ones
+      (Ok Looks.empty) mission.ones
   in
   Ok
     {
       scene;
       looks;
       ground;
-      ones;
+      ones = mission.ones;
+      mission;
+      desk;
       led = Led.empty;
       shown = None;
       since_look = 0.;
@@ -241,13 +250,38 @@ let figure t (one : Mission.one) =
 let numbered t = List.mapi (fun n one -> (n, one)) t.ones
 let ours t = List.filter (fun (_, (one : Mission.one)) -> one.ours) (numbered t)
 
+(* Whose face is at that place in the panel, where he is in the mission. *)
+let of_face t number =
+  Option.bind (List.nth_opt t.mission.knapsacks number) (fun (man, _) ->
+      List.find_map
+        (fun (n, (one : Mission.one)) ->
+          if String.equal man one.name then Some n else None)
+        (ours t))
+
 let lead t number =
+  let one = if number > 0 then of_face t (number - 1) else None in
+  { t with led = Option.fold one ~none:Led.empty ~some:Led.singleton }
+
+(* Alone, or nobody where he was led. *)
+let choose t n =
+  {
+    t with
+    led = (if Led.mem n t.led then Led.remove n t.led else Led.singleton n);
+  }
+
+let panel t ~width ~height =
   let led =
-    match List.filteri (fun n _ -> n = number - 1) (ours t) with
-    | (n, _) :: _ -> Led.singleton n
-    | [] -> Led.empty
+    List.filter_map
+      (fun (n, (one : Mission.one)) ->
+        if Led.mem n t.led then Some one.name else None)
+      (ours t)
   in
-  { t with led }
+  Desk.panel t.desk t.mission ~led ~width ~height
+
+let click_panel t = function
+  | Picture.Panel.Face number ->
+      Option.fold (of_face t number) ~none:t ~some:(choose t)
+  | Item _ -> t
 
 (* The edges of the picture one is drawn with, on the map. *)
 let edges t one =
@@ -300,11 +334,7 @@ let click t ~x ~y ~double =
   match under t (ours t) ~x ~y with
   (* The first click of a double one has chosen him already. *)
   | (_ : int * Mission.one) :: _ when double -> t
-  | (n, _) :: _ ->
-      let led =
-        if Led.mem n t.led then Led.remove n t.led else Led.singleton n
-      in
-      { t with led }
+  | (n, _) :: _ -> choose t n
   | [] ->
       let places = Ground.shown_at t.ground ~x ~y in
       order (Play.Order.go_together t.ground ~run:double places) t

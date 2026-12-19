@@ -4,6 +4,7 @@
 type gait = Walking | Running | Crawling
 
 type one = {
+  name : string;  (** as [COMANDO], in capitals; [""] where he has none *)
   animation : string;  (** as [ALEMAN2] *)
   ours : bool;  (** a commando, whom the player leads *)
   gait : gait;
@@ -13,6 +14,19 @@ type one = {
   watch : Watch.t option;  (** the eyes of one who looks for commandos *)
 }
 
+type item = {
+  kind : string;  (** as [IT_PISTOLA], in capitals *)
+  at_hand : bool;
+      (** to be used now, not only once another has been, as a decoy's switch *)
+}
+
+type t = {
+  ones : one list;
+  knapsacks : (string * item list) list;
+      (** what each of the player's men carries, by his name, in the order he is
+          shown in *)
+}
+
 type error =
   | Bad_script of { file : string; error : Formats.Script.error }
   | Not_a_mission
@@ -20,7 +34,6 @@ type error =
 
 val error_to_string : error -> string
 
-val of_string :
-  macro:(string -> string option) -> string -> (one list, error) result
+val of_string : macro:(string -> string option) -> string -> (t, error) result
 (** [macro "BAP2"] is the text of [BAP2.MAC], which says what many of the
     mission's things have in common. *)

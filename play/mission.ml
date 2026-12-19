@@ -4,6 +4,7 @@ module Script = Formats.Script
 type gait = Walking | Running | Crawling
 
 type one = {
+  name : string;
   animation : string;
   ours : bool;
   gait : gait;
@@ -11,6 +12,9 @@ type one = {
   walk : Walk.t;
   watch : Watch.t option;
 }
+
+type item = { kind : string; at_hand : bool }
+type t = { ones : one list; knapsacks : (string * item list) list }
 
 type error =
   | Bad_script of { file : string; error : Script.error }
@@ -30,6 +34,9 @@ let usual_speed = 1.5
 (* One behind another. In the original a patrol's places are 40 one way and 30
    the other: a guess, that 40 is the way they march. *)
 let patrol_spacing = 40.
+
+let name items =
+  String.uppercase_ascii (Option.value (Script.word items "TOKEN") ~default:"")
 
 let stop = function
   | Script.Word _ -> None
@@ -66,10 +73,7 @@ let first_route items name =
 let angle items = Option.value (Script.number items "ANGULO") ~default:0.
 
 (* Of the player's men, by the names the original's scripts give them. *)
-let run_of items =
-  match Option.map String.uppercase_ascii (Script.word items "TOKEN") with
-  | Some ("COMANDO" | "CONDUC") -> 6.
-  | Some _ | None -> 5.
+let run_of items = match name items with "COMANDO" | "CONDUC" -> 6. | _ -> 5.
 
 (* The fields of a soldier's way of looking about, [AcVigilar]. *)
 let rec looking_about items =
@@ -114,9 +118,7 @@ let watch items ~name =
 
 (* By his name and where he begins: not every one has a name. *)
 let name_of items ~(at : Place.t) =
-  Printf.sprintf "%s %g %g"
-    (Option.value (Script.word items "TOKEN") ~default:"")
-    at.x at.y
+  Printf.sprintf "%s %g %g" (name items) at.x at.y
 
 let thing items ~at =
   let angle = angle items in
@@ -135,7 +137,15 @@ let thing items ~at =
       let watch =
         if ours then None else watch items ~name:(name_of items ~at)
       in
-      { animation; ours; gait = Walking; run = run_of items; walk; watch })
+      {
+        name = name items;
+        animation;
+        ours;
+        gait = Walking;
+        run = run_of items;
+        walk;
+        watch;
+      })
     (Option.bind (Script.list items "GRAPH") (fun graph ->
          Script.word graph "ANIM"))
 
@@ -233,6 +243,7 @@ let patrol items =
           Option.map
             (fun animation ->
               {
+                name = name items;
                 animation;
                 ours = false;
                 gait = Walking;
@@ -256,6 +267,32 @@ let patrol items =
                (if place = 0 then "ANIMCABO" else "ANIMSOLDADO")))
         (List.init (Int.max 0 count) Fun.id)
 
+let lists items name =
+  List.filter_map
+    (function Script.List items -> Some items | Word _ -> None)
+    (Option.value (Script.list items name) ~default:[])
+
+let item fields =
+  Option.map
+    (fun kind ->
+      {
+        kind = String.uppercase_ascii kind;
+        at_hand =
+          (match
+             Option.map String.uppercase_ascii (Script.word fields "DISPONIBLE")
+           with
+          | Some "NO" -> false
+          | Some _ | None -> true);
+      })
+    (Script.word fields "TOKEN")
+
+(* [SUBINTERFACEALIADO] is one man's; the others are of things he uses. *)
+let knapsack = function
+  | [ Script.Word kind; Script.List fields ]
+    when String.equal (String.uppercase_ascii kind) "SUBINTERFACEALIADO" ->
+      Some (name fields, List.filter_map item (lists fields "ITEMS"))
+  | _ -> None
+
 let of_string ~macro text =
   let* items = script ~file:"the mission" text in
   let* mission =
@@ -263,17 +300,17 @@ let of_string ~macro text =
     | [ Word _; List mission ] -> Ok mission
     | _ -> Error Not_a_mission
   in
-  let lists name =
-    List.filter_map
-      (function Script.List items -> Some items | Word _ -> None)
-      (Option.value (Script.list mission name) ~default:[])
-  in
-  let patrols = List.concat_map patrol (lists "PATRULLAS") in
+  let patrols = List.concat_map patrol (lists mission "PATRULLAS") in
   let rec elements read = function
     | [] -> Ok (List.concat (List.rev read))
     | items :: rest ->
         let* ones = element ~macro items in
         elements (ones :: read) rest
   in
-  let* things = elements [] (lists "ELEMENTOS") in
-  Ok (patrols @ things)
+  let* things = elements [] (lists mission "ELEMENTOS") in
+  let interface = Option.value (Script.list mission "INTERFACE") ~default:[] in
+  Ok
+    {
+      ones = patrols @ things;
+      knapsacks = List.filter_map knapsack (lists interface "SUBINTERFACES");
+    }
