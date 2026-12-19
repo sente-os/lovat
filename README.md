@@ -1,9 +1,13 @@
 # Commandos
 
 Plays Commandos: Behind Enemy Lines, from the files of your own copy. It is
-begun: it shows a mission, its soldiers walking their patrols and looking
-about, and your men go where you send them. A guard who sees one follows him
-with his eyes and does nothing more yet, so nothing can be won or lost.
+begun: the first mission can be played and won, and the others open but have
+rules of their own that are not there yet. There are no menus and no saved
+games.
+
+The first mission is won when the radio station has blown up and all three of
+your men are alive. A shot sets off a barrel of fuel, and the Green Beret can
+carry one.
 
 | To | Do this |
 |---|---|
@@ -14,6 +18,20 @@ with his eyes and does nothing more yet, so nothing can be won or lost.
 | lie down, and crawl | C |
 | stand up | S |
 | see what a guard sees | Shift-click him, and again to stop |
+| take something in hand | click it at the right, or press its key |
+| use it | click who or what it is for; double-click to run there |
+| put it away, put down what he carries, come out of hiding | click with the right button |
+| climb a wall, with the Green Beret | click on top of it |
+| get into the dinghy | click it; the Marine rows |
+| begin again, once it is over | Enter |
+
+| Key | What it takes | Key | What it takes |
+|---|---|---|---|
+| X | the knife | K | the first-aid kit |
+| G | the pistol | F | the spade, to hide in snow |
+| M | the submachine gun | D | the diving gear |
+| J | the harpoon | Q | the decoy, to put it down |
+| H | the hand, for bodies, barrels and the decoy | I | the decoy's switch |
 
 Where a guard's view is bright he sees you even lying down; where it is faint,
 only standing. It turns red while he watches someone.

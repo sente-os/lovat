@@ -21,7 +21,8 @@ formats/  the original's files: its archive, pictures, maps, animations, scripts
 picture/  a map drawn from its tiles, who is on it, behind what hides them, and
           the panel over it
 play/     a mission: who is in it, the ways they walk, where one can, and
-          whom a guard sees
+          whom a guard sees; what soldiers do about it, and what the player's
+          men can do; how it is won and lost
 window/   SDL2, in C: a window that shows part of a picture, and its input
 sound/    SDL2, in C: sounds, several at once
 bin/      the program
