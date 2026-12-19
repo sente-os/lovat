@@ -8,6 +8,7 @@ type figure = {
   dx : int;
   dy : int;
   mirrored : bool;
+  beneath : bool;
 }
 
 type patch = { outline : Place.t list; colour : int }
@@ -17,29 +18,49 @@ type standing = {
   shown : (Sprite.t * Volumes.tile) list;
 }
 
-type t = { map : Canvas.t; standing : standing list }
+type t = {
+  volumes : Volumes.t;
+  wad : Formats.Wad.t;
+  map : Canvas.t;
+  standing : standing list;
+}
 
-let make (volumes : Volumes.t) wad =
-  Result.map
-    (fun map ->
-      let standing =
-        List.map
-          (fun (volume : Volumes.volume) ->
-            let shown =
-              List.filter_map
-                (fun (tile : Volumes.tile) ->
-                  if Map.hidden tile then None
-                  else
-                    Option.map
-                      (fun sprite -> (sprite, tile))
-                      (Formats.Wad.find wad tile.picture))
-                volume.tiles
-            in
-            { volume; shown })
-          (List.stable_sort Map.furthest_first volumes.volumes)
-      in
-      { map; standing })
-    (Map.draw volumes wad)
+let of_map (volumes : Volumes.t) wad map =
+  let shown (tile : Volumes.tile) =
+    if tile.hidden then None
+    else
+      Option.map
+        (fun sprite -> (sprite, tile))
+        (Formats.Wad.find wad tile.picture)
+  in
+  let standing =
+    List.map
+      (fun (volume : Volumes.volume) ->
+        { volume; shown = List.filter_map shown volume.tiles })
+      (List.stable_sort Map.furthest_first volumes.volumes)
+  in
+  { volumes; wad; map; standing }
+
+let make volumes wad = Result.map (of_map volumes wad) (Map.draw volumes wad)
+
+let change t swaps =
+  let same a b =
+    String.equal (String.uppercase_ascii a) (String.uppercase_ascii b)
+  in
+  let changes (volume : Volumes.volume) =
+    List.exists
+      (fun (swap : Volumes.swap) -> same swap.volume volume.name)
+      swaps
+  in
+  let where =
+    List.concat_map
+      (fun (volume : Volumes.volume) ->
+        if changes volume then volume.tiles else [])
+      t.volumes.volumes
+  in
+  let volumes = Volumes.swap t.volumes swaps in
+  Result.map (of_map volumes t.wad)
+    (Map.draw_changed t.map volumes t.wad ~where)
 
 let map t = t.map
 
@@ -126,5 +147,8 @@ let draw t canvas ~x ~y ~patches ~rings figures =
   List.iter
     (draw_figure t canvas ~x ~y)
     (List.stable_sort
-       (fun a b -> Float.compare a.at.y b.at.y)
+       (fun a b ->
+         match Bool.compare b.beneath a.beneath with
+         | 0 -> Float.compare a.at.y b.at.y
+         | order -> order)
        (List.filter in_view figures))

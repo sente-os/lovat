@@ -66,6 +66,7 @@ type person = {
   move : move option;
   tool : string option;
   load : Mission.role option;
+  aims_at : int option;
   aboard : bool;
 }
 
@@ -756,7 +757,7 @@ let shoot t n body tool (gun : gun) target_number target =
     if String.equal tool machine_gun then
       spray (noise (cue t "METRALL0" from) ~by:n from 400.) body target
     else if String.equal tool harpoon then
-      hit (cue t "BALLESTA" from) target_number ~damage:100 Harpoon
+      hit t target_number ~damage:100 Harpoon
     else
       hit
         (noise (cue t "PISTOLA" from) ~by:n from 600.)
@@ -941,14 +942,18 @@ let fire t n ~at:target =
   | _, _ -> t
 
 (* One bullet of a burst, which goes across his aim from one side to the other.
-   Each is as wide as 5 to each side. *)
+   Each is as wide as 5 to each side, and lands up to 5 off, each way. *)
 let burst t n body { aim; left } =
   let from = place body in
   let side =
     10. -. (20. *. float_of_int (left - 1) /. float_of_int (shots - 1))
   in
+  let off way = float_of_int ((Hashtbl.hash (n, t.clock, way) mod 11) - 5) in
   let lands =
-    towards from ~angle:(facing from aim +. side) ~far:(distance from aim)
+    let at =
+      towards from ~angle:(facing from aim +. side) ~far:(distance from aim)
+    in
+    { at with x = at.x +. off `X; y = at.y +. off `Y }
   in
   let t =
     change t n (fun body ->
@@ -1307,6 +1312,7 @@ let people t =
             one = body.man;
             health = float_of_int body.life /. float_of_int body.full;
             alive = not body.dead;
+            aims_at = Option.bind body.mind Mind.aiming_at;
             aboard = Option.is_some body.rides;
             move = body.doing;
             tool = body.held;

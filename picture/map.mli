@@ -7,8 +7,14 @@ val draw :
 (** Every tile in the file's order, but the hidden ones, whose picture's name
     begins with ['-'], as a ruin does until its house is blown up. *)
 
-val hidden : Formats.Volumes.tile -> bool
-(** Whether the tile is one of the hidden ones. *)
+val draw_changed :
+  Canvas.t ->
+  Formats.Volumes.t ->
+  Formats.Wad.t ->
+  where:Formats.Volumes.tile list ->
+  (Canvas.t, [ `No_picture of string ]) result
+(** As {!draw}, from the picture of a map that is another only [where] those
+    tiles are. That picture stays as it is. *)
 
 val pixel :
   Formats.Sprite.t ->

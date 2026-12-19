@@ -12,7 +12,8 @@ val error_to_string : error -> string
 
 val open_ : title:string -> width:int -> height:int -> (t, error) result
 (** A window that shows [width] by [height] of a picture's pixels, scaled to the
-    window's size. *)
+    window's size. The mouse has no pointer over it: the picture is to show one.
+*)
 
 val close : t -> unit
 
@@ -32,7 +33,8 @@ type input = {
       (** where in what is shown, while the mouse is over the window *)
   click : click option;  (** the left button's last *)
   marking : bool;  (** the right button is held down *)
-  typed : string;  (** letters and digits, in small letters, each once *)
+  typed : string;
+      (** letters, in small ones, digits, and ['\n'] for Enter, each once *)
 }
 
 val input : t -> input

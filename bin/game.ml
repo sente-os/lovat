@@ -6,22 +6,24 @@ module Scene = Picture.Scene
 module Ground = Play.Ground
 module Led = Set.Make (Int)
 module Wad = Formats.Wad
+module Volumes = Formats.Volumes
 module Walk = Play.Walk
 module Watch = Play.Watch
+module World = Play.World
 module Looks = Map.Make (String)
 
 type look = { animation : Animation.t; pictures : Wad.t }
 
 type t = {
+  whole : Scene.t;  (** the map as the mission begins *)
   scene : Scene.t;
+  ruins : int;  (** how many changes of the map [scene] shows *)
   looks : look Looks.t;
-  ground : Ground.t;
-  ones : Mission.one list;
+  world : World.t;
   mission : Mission.t;  (** as it began *)
   desk : Desk.t;
-  led : Led.t;  (** the commandos the player leads, by their place in [ones] *)
-  shown : int option;  (** the guard whose view is shown, by his *)
-  since_look : float;  (** ticks since the guards last looked, below 1 *)
+  led : Led.t;  (** the commandos the player leads, by their numbers *)
+  shown : int option;  (** the guard whose view is shown *)
 }
 
 let ( let* ) = Result.bind
@@ -55,13 +57,16 @@ let rec in_folder folder = function
 
 let wad bytes = Result.map_error Wad.error_to_string (Wad.of_string bytes)
 
+let missing =
+  Result.map_error (fun (`No_picture name) ->
+      Printf.sprintf "the map's picture %s is missing" name)
+
 let scene archive ~folder ~mission =
   let* volumes =
     in_archive archive (Printf.sprintf "DATOS/MISIONES/MAPA%04d.VOL" mission)
   in
   let* volumes =
-    Result.map_error Formats.Volumes.error_to_string
-      (Formats.Volumes.of_string volumes)
+    Result.map_error Volumes.error_to_string (Volumes.of_string volumes)
   in
   let pictures =
     Printf.sprintf "DATOS/RECURSOS/BMPS/MAP/FASE%04d.WAD" mission
@@ -72,11 +77,8 @@ let scene archive ~folder ~mission =
     | None ->
         Result.bind (in_folder folder (String.split_on_char '/' pictures)) read
   in
-  let* pictures = wad bytes in
-  Result.map_error
-    (fun (`No_picture name) ->
-      Printf.sprintf "the map's picture %s is missing" name)
-    (Scene.make volumes pictures)
+  let* tiles = wad bytes in
+  missing (Scene.make volumes tiles)
 
 let ground archive ~mission =
   let* sectors =
@@ -119,6 +121,8 @@ let look archive name =
   let* pictures = wad pictures in
   Ok { animation; pictures }
 
+let blast_look = "EXPLOS1"
+
 let load ~folder ~mission =
   let* path = in_folder folder [ "WARGAME.DIR" ] in
   let* bytes = read path in
@@ -133,132 +137,127 @@ let load ~folder ~mission =
         let* bytes = in_archive archive path in
         wad bytes)
   in
+  let names =
+    List.map (fun (one : Mission.one) -> one.animation) mission.ones
+  in
   let* looks =
     List.fold_left
-      (fun looks (one : Mission.one) ->
+      (fun looks name ->
         let* looks = looks in
-        if String.equal one.animation "" || Looks.mem one.animation looks then
-          Ok looks
+        if String.equal name "" || Looks.mem name looks then Ok looks
         else
-          let* look = look archive one.animation in
-          Ok (Looks.add one.animation look looks))
-      (Ok Looks.empty) mission.ones
+          let* look = look archive name in
+          Ok (Looks.add name look looks))
+      (Ok Looks.empty) (blast_look :: names)
   in
   Ok
-    {
-      scene;
-      looks;
-      ground;
-      ones = mission.ones;
-      mission;
-      desk;
-      led = Led.empty;
-      shown = None;
-      since_look = 0.;
-    }
+    ( {
+        whole = scene;
+        scene;
+        ruins = 0;
+        looks;
+        world = World.make ground ~objectives:mission.objectives mission.ones;
+        mission;
+        desk;
+        led = Led.empty;
+        shown = None;
+      },
+      archive )
+
+let again t =
+  {
+    t with
+    scene = t.whole;
+    ruins = 0;
+    world =
+      World.make (World.ground t.world) ~objectives:t.mission.objectives
+        t.mission.ones;
+    led = Led.empty;
+    shown = None;
+  }
 
 let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
+let outcome t = World.outcome t.world
+let cues t = World.cues t.world
+let is_ours (person : World.person) = Mission.ours person.one
+
+let ours t =
+  List.filter
+    (fun (person : World.person) -> is_ours person && person.alive)
+    (World.people t.world)
+
+let led t =
+  List.filter
+    (fun (person : World.person) -> Led.mem person.number t.led)
+    (ours t)
+
+let place (person : World.person) = Walk.at person.one.walk
 
 let start t =
-  match List.find_opt (fun (one : Mission.one) -> Mission.ours one) t.ones with
-  | Some one -> Formats.Place.on_map (Walk.at one.walk)
-  | None -> (width t / 2, height t / 2)
+  match ours t with
+  | person :: _ -> Formats.Place.on_map (place person)
+  | [] -> (width t / 2, height t / 2)
 
 let ticks_in_a_second = 20.
 
-let walk_on ticks t =
-  let on (one : Mission.one) = { one with walk = Walk.after ticks one.walk } in
-  { t with ones = List.map on t.ones }
+(* A map that cannot be drawn changed stays as it was, and says so once. *)
+let changed t =
+  let ruins = World.ruins t.world in
+  let count = List.length ruins in
+  if count = t.ruins then t
+  else
+    match missing (Scene.change t.whole ruins) with
+    | Ok scene -> { t with scene; ruins = count }
+    | Error message ->
+        prerr_endline ("commandos: " ^ message);
+        { t with ruins = count }
 
-let look t =
-  let men =
-    List.filter_map
-      (fun (one : Mission.one) ->
-        if Mission.ours one then
-          let lying =
-            match one.gait with Crawling -> true | Walking | Running -> false
-          in
-          Some { Watch.at = Walk.at one.walk; lying }
-        else None)
-      t.ones
-  in
-  let guard (one : Mission.one) =
-    let looked watch =
-      let sees =
-        Watch.sees t.ground watch ~at:(Walk.at one.walk)
-          ~body:(Walk.angle one.walk)
-      in
-      Watch.look watch
-        (Option.map (fun (man : Watch.seen) -> man.at) (List.find_opt sees men))
-    in
-    { one with watch = Option.map looked one.watch }
-  in
-  { t with ones = List.map guard t.ones }
+let after seconds t =
+  changed { t with world = World.after (seconds *. ticks_in_a_second) t.world }
 
-(* The guards look at each whole tick, however long a frame was. *)
-let rec pass ticks t =
-  let left = 1. -. t.since_look in
-  if ticks < left then
-    { (walk_on ticks t) with since_look = t.since_look +. ticks }
-  else pass (ticks -. left) { (look (walk_on left t)) with since_look = 0. }
-
-let after seconds t = pass (seconds *. ticks_in_a_second) t
-
-let figure t (one : Mission.one) =
+let drawn t name ~at ~angle ~beneath choose =
   let ( let* ) = Option.bind in
-  let* { animation; pictures } = Looks.find_opt one.animation t.looks in
-  let named name = Animation.find animation name in
-  let moves =
-    match one.gait with
-    | Walking -> "ANDAR"
-    | Running -> "CORRE"
-    | Crawling -> "ARRASTRARSE"
-  in
-  let* sequence, frame =
-    match named moves with
-    | Some walking when Walk.moving one.walk && Animation.distance walking > 0.
-      ->
-        let part = Walk.walked one.walk /. Animation.distance walking in
-        let frames = float_of_int (Animation.frames walking) in
-        Some (walking, Float.to_int (part *. frames))
-    | Some _ | None ->
-        let still =
-          let rest =
-            match one.gait with
-            | Crawling -> moves
-            | Walking | Running -> "REPOSO"
-          in
-          match named rest with
-          | Some rest -> Some rest
-          | None -> Animation.first animation
-        in
-        Option.map (fun sequence -> (sequence, 0)) still
-  in
-  let* picture =
-    Animation.picture sequence ~frame ~angle:(Walk.angle one.walk)
-  in
+  let* { animation; pictures } = Looks.find_opt name t.looks in
+  let* sequence, frame = choose animation in
+  let* picture = Animation.picture sequence ~frame ~angle in
   let* sprite = Wad.find pictures picture.name in
   Some
     {
-      Scene.at = Walk.at one.walk;
+      Scene.at;
       sprite;
       dx = picture.dx;
       dy = picture.dy;
       mirrored = picture.mirrored;
+      beneath;
     }
 
-let numbered t = List.mapi (fun n one -> (n, one)) t.ones
+let figure t (person : World.person) =
+  let beneath =
+    match person.one.role with
+    | Boat _ -> true
+    | Commando | Soldier _ -> not person.alive
+    | Barrel | Station _ | Scenery -> false
+  in
+  drawn t person.one.animation ~at:(place person)
+    ~angle:(Walk.angle person.one.walk) ~beneath (fun animation ->
+      Play.Pose.of_person animation person)
 
-let ours t =
-  List.filter (fun (_, (one : Mission.one)) -> Mission.ours one) (numbered t)
+let blast t (blast : World.blast) =
+  drawn t blast_look ~at:blast.at ~angle:0. ~beneath:false (fun animation ->
+      Option.bind (Animation.first animation) (fun sequence ->
+          let part = blast.since /. Animation.ticks sequence in
+          if part < 1. then
+            let frames = float_of_int (Animation.frames sequence) in
+            Some (sequence, Float.to_int (part *. frames))
+          else None))
 
-(* Whose face is at that place in the panel, where he is in the mission. *)
+(* Whose face is at that place in the panel. *)
 let of_face t number =
   Option.bind (List.nth_opt t.mission.knapsacks number) (fun (man, _) ->
       List.find_map
-        (fun (n, (one : Mission.one)) ->
-          if String.equal man one.name then Some n else None)
+        (fun (person : World.person) ->
+          if String.equal man person.one.name then Some person.number else None)
         (ours t))
 
 let lead t number =
@@ -272,19 +271,70 @@ let choose t n =
     led = (if Led.mem n t.led then Led.remove n t.led else Led.singleton n);
   }
 
+(* Each of those who are led is told the same. *)
+let order f t =
+  {
+    t with
+    world =
+      List.fold_left
+        (fun world (person : World.person) -> f world person.number)
+        t.world (led t);
+  }
+
+(* {1 What they have in hand} *)
+
+(* What all of those who are led hold. *)
+let tool t =
+  match led t with
+  | [] -> None
+  | first :: rest ->
+      let same (person : World.person) =
+        Option.equal String.equal person.tool first.tool
+      in
+      if List.for_all same rest then first.tool else None
+
+let men t =
+  List.filter_map
+    (fun (person : World.person) ->
+      if is_ours person then
+        Some
+          {
+            Desk.name = person.one.name;
+            health = person.health;
+            led = person.alive && Led.mem person.number t.led;
+          }
+      else None)
+    (World.people t.world)
+
 let panel t ~width ~height =
-  let led =
-    List.filter_map
-      (fun (n, (one : Mission.one)) ->
-        if Led.mem n t.led then Some one.name else None)
-      (ours t)
-  in
-  Desk.panel t.desk t.mission ~led ~width ~height
+  Desk.panel t.desk t.mission ~men:(men t) ~tool:(tool t) ~width ~height
+
+(* The things there are rules for yet. *)
+let known = function
+  | "IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON" | "IT_CUCHILLO" | "IT_MANO" ->
+      true
+  | _ -> false
+
+let put_away t = order (fun world n -> World.take world n None) t
+
+let take_item t kind =
+  if Option.equal String.equal (tool t) (Some kind) then put_away t
+  else if known kind then
+    order (fun world n -> World.take world n (Some kind)) t
+  else t
+
+let items t = Desk.items t.desk t.mission ~men:(men t)
+
+let take t kind =
+  if List.exists (String.equal kind) (items t) then take_item t kind else t
 
 let click_panel t = function
   | Picture.Panel.Face number ->
       Option.fold (of_face t number) ~none:t ~some:(choose t)
-  | Item _ -> t
+  | Item number ->
+      Option.fold (List.nth_opt (items t) number) ~none:t ~some:(take_item t)
+
+(* {1 What is clicked on} *)
 
 (* The edges of the picture one is drawn with, on the map. *)
 let edges t one =
@@ -299,63 +349,173 @@ let edges t one =
     (figure t one)
 
 let lead_within t ~left ~top ~right ~bottom =
-  let within (_, one) =
-    match edges t one with
+  let within person =
+    match edges t person with
     | Some (its_left, its_top, its_right, its_bottom) ->
         its_left < right && left < its_right && its_top < bottom
         && top < its_bottom
     | None -> false
   in
-  { t with led = Led.of_list (List.map fst (List.filter within (ours t))) }
+  let number (person : World.person) = person.number in
+  { t with led = Led.of_list (List.map number (List.filter within (ours t))) }
 
-(* Each of those who are led, in their order, as [f] of them all gives them. *)
-let order f t =
-  let is_led (n, _) = Led.mem n t.led in
-  let told = f (List.map snd (List.filter is_led (numbered t))) in
-  let rec put ones told =
-    match (ones, told) with
-    | (n, _) :: ones, new_one :: told when Led.mem n t.led ->
-        new_one :: put ones told
-    | (_, one) :: ones, _ -> one :: put ones told
-    | [], _ -> []
-  in
-  { t with ones = put (numbered t) told }
-
-let under t ones ~x ~y =
-  let holds (_, one) =
-    match edges t one with
+let under t people ~x ~y =
+  let holds person =
+    match edges t person with
     | Some (left, top, right, bottom) ->
         left <= x && x < right && top <= y && y < bottom
     | None -> false
   in
-  let nearest_first (_, (a : Mission.one)) (_, (b : Mission.one)) =
-    Float.compare (Walk.at b.walk).y (Walk.at a.walk).y
+  let nearest_first a b = Float.compare (place b).y (place a).y in
+  List.sort nearest_first (List.filter holds people)
+
+type aim =
+  | Man of int  (** of the player's, to be led *)
+  | Target of { number : int; reached : bool }
+      (** for what is in hand; a gun may not reach it *)
+  | Boat_at of int
+  | Ground_there
+  | Nothing
+
+(* What each thing is used on. *)
+let is_for kind (person : World.person) =
+  match (kind, person.one.role) with
+  | "IT_CUCHILLO", Soldier _ -> person.alive
+  | "IT_MANO", Soldier _ -> not person.alive
+  | "IT_MANO", Barrel -> true
+  | ("IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON"), (Soldier _ | Barrel) ->
+      person.alive
+  | _, (Commando | Soldier _ | Barrel | Station _ | Boat _ | Scenery) -> false
+
+let is_gun = function
+  | "IT_PISTOLA" | "IT_METRALLETA" | "IT_ARPON" -> true
+  | _ -> false
+
+let aim t ~x ~y =
+  let people = World.people t.world in
+  let first keep =
+    match under t (List.filter keep people) ~x ~y with
+    | person :: _ -> Some person.number
+    | [] -> None
   in
-  List.sort nearest_first (List.filter holds ones)
+  let chosen = tool t and men = led t in
+  let target =
+    Option.bind chosen (fun kind ->
+        Option.map
+          (fun number ->
+            let hits (man : World.person) =
+              match World.aims t.world man.number ~at:number with
+              | Some `No -> false
+              | Some `Yes | None -> true
+            in
+            Target { number; reached = List.exists hits men })
+          (first (is_for kind)))
+  in
+  let otherwise next found =
+    match found with Some _ -> found | None -> next ()
+  in
+  (* Whoever sits in a boat is in the way of a click on it. *)
+  let boarding =
+    List.exists (fun (person : World.person) -> not person.aboard) men
+  in
+  let man () =
+    Option.map
+      (fun number -> Man number)
+      (first (fun person ->
+           is_ours person && person.alive && not (boarding && person.aboard)))
+  in
+  let boat () =
+    if List.is_empty men then None
+    else
+      Option.map
+        (fun number -> Boat_at number)
+        (first (fun person ->
+             match person.one.role with
+             | Boat _ -> true
+             | Commando | Soldier _ | Barrel | Station _ | Scenery -> false))
+  in
+  let found = target |> otherwise man |> otherwise boat in
+  match found with
+  | Some aim -> aim
+  | None ->
+      if List.is_empty men || Option.fold chosen ~none:false ~some:is_gun then
+        Nothing
+      else Ground_there
 
 let click t ~x ~y ~double =
-  match under t (ours t) ~x ~y with
+  match aim t ~x ~y with
   (* The first click of a double one has chosen him already. *)
-  | (_ : int * Mission.one) :: _ when double -> t
-  | (n, _) :: _ -> choose t n
-  | [] ->
-      let places = Ground.shown_at t.ground ~x ~y in
-      order (Play.Order.go_together t.ground ~run:double places) t
+  | Man (_ : int) when double -> t
+  | Man number -> choose t number
+  | Target { number; reached = _ } ->
+      order (fun world n -> World.use world n ~on:number ~run:double) t
+  | Boat_at boat ->
+      order (fun world n -> World.embark world n ~boat ~run:double) t
+  | Nothing -> t
+  | Ground_there ->
+      let ground = World.ground t.world in
+      let numbers = List.map (fun (p : World.person) -> p.number) (led t) in
+      {
+        t with
+        world =
+          World.go t.world numbers ~run:double
+            ?water:(Ground.water_at ground ~x ~y)
+            (Ground.shown_at ground ~x ~y);
+      }
+
+(* The sight is green, and red on what it would hit. *)
+let pointer t ~x ~y =
+  let picture =
+    match (tool t, aim t ~x ~y) with
+    | (Some _ | None), Man _ | None, _ -> None
+    | Some kind, Target { reached = true; _ } when is_gun kind ->
+        Some "C_MIRA2.RLE"
+    | Some kind, Target { reached = false; _ } when is_gun kind ->
+        Some "C_NMIRA2.RLE"
+    | Some kind, (Nothing | Boat_at _ | Ground_there | Target _)
+      when is_gun kind ->
+        Some "C_MIRA1.RLE"
+    | Some "IT_CUCHILLO", Target _ -> Some "C_FACA.RLE"
+    | Some "IT_CUCHILLO", (Nothing | Boat_at _ | Ground_there) ->
+        Some "C_NFACA.RLE"
+    | Some "IT_MANO", Target _ -> Some "C_MANO1.RLE"
+    | Some "IT_MANO", (Nothing | Boat_at _ | Ground_there) -> Some "C_NMANO.RLE"
+    | Some _, (Nothing | Boat_at _ | Ground_there | Target _) -> None
+  in
+  let sprite = Option.bind picture (Desk.pointer t.desk) in
+  match sprite with
+  | Some sprite ->
+      let half side = side / 2 in
+      Some
+        ( sprite,
+          half (Formats.Sprite.width sprite),
+          half (Formats.Sprite.height sprite) )
+  | None ->
+      Option.map
+        (fun sprite -> (sprite, 0, 0))
+        (Desk.pointer t.desk "C_FLECHA.RLE")
+
+(* {1 What the guards see} *)
 
 let guards t =
   List.filter
-    (fun (_, (one : Mission.one)) -> Option.is_some one.watch)
-    (numbered t)
+    (fun (person : World.person) ->
+      person.alive && Option.is_some person.one.watch)
+    (World.people t.world)
 
 let view_of t number =
-  let guard = List.filteri (fun n _ -> n = number - 1) (guards t) in
-  { t with shown = List.find_map (fun (n, _) -> Some n) guard }
+  let shown =
+    Option.map
+      (fun (person : World.person) -> person.number)
+      (if number > 0 then List.nth_opt (guards t) (number - 1) else None)
+  in
+  { t with shown }
 
 let show_view t ~x ~y =
   let shown =
     match (under t (guards t) ~x ~y, t.shown) with
-    | (n, _) :: _, Some shown when n = shown -> None
-    | (n, _) :: _, (Some _ | None) -> Some n
+    | person :: _, Some shown when person.number = shown -> None
+    | person :: _, (Some _ | None) -> Some person.number
     | [], (Some _ | None) -> None
   in
   { t with shown }
@@ -374,26 +534,24 @@ let view t =
     List.map
       (fun ({ outline; near } : Watch.patch) ->
         { Scene.outline; colour = view_colour ~watching ~near })
-      (Watch.view t.ground watch ~at:(Walk.at one.walk)
+      (Watch.view (World.ground t.world) watch ~at:(Walk.at one.walk)
          ~body:(Walk.angle one.walk))
   in
   let shown =
     Option.bind t.shown (fun shown ->
-        List.find_opt (fun (n, _) -> n = shown) (numbered t))
+        List.find_opt
+          (fun (person : World.person) -> person.number = shown)
+          (guards t))
   in
   match shown with
-  | Some (_, ({ watch = Some watch; _ } as one)) -> patches one watch
-  | Some (_, { watch = None; _ }) | None -> []
+  | Some { one = { watch = Some watch; _ } as one; _ } -> patches one watch
+  | Some { one = { watch = None; _ }; _ } | None -> []
 
-let lie_down t = order (List.map Play.Order.lie_down) t
-let stand_up t = order (List.map Play.Order.stand_up) t
+let lie_down t = order World.lie_down t
+let stand_up t = order World.stand_up t
 
 let draw t canvas ~x ~y =
-  let rings =
-    List.filter_map
-      (fun (n, (one : Mission.one)) ->
-        if Led.mem n t.led then Some (Walk.at one.walk) else None)
-      (numbered t)
-  in
-  Scene.draw t.scene canvas ~x ~y ~patches:(view t) ~rings
-    (List.filter_map (figure t) t.ones)
+  Scene.draw t.scene canvas ~x ~y ~patches:(view t)
+    ~rings:(List.map place (led t))
+    (List.filter_map (figure t) (World.people t.world)
+    @ List.filter_map (blast t) (World.blasts t.world))

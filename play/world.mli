@@ -26,6 +26,7 @@ type person = {
   move : move option;  (** instead of standing or walking *)
   tool : string option;  (** what he has in hand, as a knapsack names it *)
   load : Mission.role option;  (** what he carries *)
+  aims_at : int option;  (** whom a soldier holds at gunpoint *)
   aboard : bool;  (** he sits in a boat *)
 }
 

@@ -8,10 +8,17 @@ type figure = {
   dx : int;  (** the picture's left side from where the figure stands *)
   dy : int;  (** its top from there *)
   mirrored : bool;
+  beneath : bool;
+      (** the others, as a boat is whoever sits in it, and a body whoever steps
+          over it *)
 }
 
 val make :
   Formats.Volumes.t -> Formats.Wad.t -> (t, [ `No_picture of string ]) result
+
+val change :
+  t -> Formats.Volumes.swap list -> (t, [ `No_picture of string ]) result
+(** The scene once the map has changed so. *)
 
 val map : t -> Canvas.t
 (** The map with nobody on it. Not a copy. *)

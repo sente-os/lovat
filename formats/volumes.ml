@@ -9,6 +9,7 @@ type tile = {
   mirrored : bool;
   flipped : bool;
   light : bool;
+  hidden : bool;
 }
 
 type outline = Round of int | Corners of (int * int) list
@@ -74,6 +75,7 @@ let tile fields =
               mirrored = how.[0] = 'X';
               flipped = how.[1] = 'Y';
               light = how.[2] = 'L';
+              hidden = String.starts_with ~prefix:"-" picture;
             }
       | _ -> None)
   | _ -> None
@@ -170,11 +172,8 @@ let swap t swaps =
             List.find_opt (fun (old, _) -> same old tile.picture) pictures
           with
           | Some (_, None) -> None
-          | Some (_, Some picture) -> Some { tile with picture }
-          | None when String.starts_with ~prefix:"-" tile.picture ->
-              let shown = String.length tile.picture - 1 in
-              Some { tile with picture = String.sub tile.picture 1 shown }
-          | None -> Some tile
+          | Some (_, Some picture) -> Some { tile with picture; hidden = false }
+          | None -> Some { tile with hidden = false }
         in
         { volume with tiles = List.filter_map tile volume.tiles }
   in

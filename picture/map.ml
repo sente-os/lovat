@@ -28,14 +28,20 @@ let pixel sprite (tile : Volumes.tile) ~x ~y =
     | Whole colour when tile.light -> Half colour
     | (Clear | Half _ | Whole _) as pixel -> pixel
 
-let draw_tile canvas sprite (tile : Volumes.tile) =
-  for y = tile.y to tile.y + tile.height - 1 do
-    for x = tile.x to tile.x + tile.width - 1 do
+type area = { left : int; top : int; right : int; bottom : int }
+
+let draw_tile canvas sprite (tile : Volumes.tile) ~within =
+  for
+    y = Int.max within.top tile.y
+    to Int.min within.bottom (tile.y + tile.height) - 1
+  do
+    for
+      x = Int.max within.left tile.x
+      to Int.min within.right (tile.x + tile.width) - 1
+    do
       Canvas.lay canvas ~x ~y (pixel sprite tile ~x ~y)
     done
   done
-
-let hidden (tile : Volumes.tile) = String.starts_with ~prefix:"-" tile.picture
 
 (* The file's order is no order to draw in. The ground and the water are below
    zero, the lowest the furthest; what lies flat, as a shadow, is on them; the
@@ -51,8 +57,7 @@ let furthest_first (a : Volumes.volume) (b : Volumes.volume) =
   | 0 -> Int.compare depth_a depth_b
   | order -> order
 
-let draw (map : Volumes.t) wad =
-  let canvas = Canvas.create ~width:map.width ~height:map.height in
+let draw_within canvas (map : Volumes.t) wad ~within =
   let tiles =
     List.concat_map
       (fun (volume : Volumes.volume) -> volume.tiles)
@@ -60,12 +65,39 @@ let draw (map : Volumes.t) wad =
   in
   let rec draw_all = function
     | [] -> Ok canvas
-    | tile :: rest when hidden tile -> draw_all rest
+    | ({ hidden = true; _ } : Volumes.tile) :: rest -> draw_all rest
     | (tile : Volumes.tile) :: rest -> (
         match Formats.Wad.find wad tile.picture with
         | None -> Error (`No_picture tile.picture)
         | Some sprite ->
-            draw_tile canvas sprite tile;
+            draw_tile canvas sprite tile ~within;
             draw_all rest)
   in
   draw_all tiles
+
+let draw (map : Volumes.t) wad =
+  draw_within
+    (Canvas.create ~width:map.width ~height:map.height)
+    map wad
+    ~within:{ left = 0; top = 0; right = map.width; bottom = map.height }
+
+let draw_changed canvas map wad ~where =
+  let width = Canvas.width canvas and height = Canvas.height canvas in
+  let copy = Canvas.create ~width ~height in
+  Canvas.copy_part ~from:canvas ~x:0 ~y:0 copy;
+  let none = { left = width; top = height; right = 0; bottom = 0 } in
+  let with_tile area (tile : Volumes.tile) =
+    {
+      left = Int.max 0 (Int.min area.left tile.x);
+      top = Int.max 0 (Int.min area.top tile.y);
+      right = Int.min width (Int.max area.right (tile.x + tile.width));
+      bottom = Int.min height (Int.max area.bottom (tile.y + tile.height));
+    }
+  in
+  let within = List.fold_left with_tile none where in
+  for y = within.top to within.bottom - 1 do
+    for x = within.left to within.right - 1 do
+      Canvas.set copy ~x ~y 0
+    done
+  done;
+  draw_within copy map wad ~within

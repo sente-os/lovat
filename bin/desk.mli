@@ -2,6 +2,12 @@
 
 type t
 
+type man = {
+  name : string;
+  health : float;  (** what is left of it, from 0 to 1 *)
+  led : bool;
+}
+
 val load :
   wad:(string -> (Formats.Wad.t, string) result) ->
   Play.Mission.t ->
@@ -12,9 +18,17 @@ val load :
 val panel :
   t ->
   Play.Mission.t ->
-  led:string list ->
+  men:man list ->
+  tool:string option ->
   width:int ->
   height:int ->
   Picture.Panel.t
-(** Its faces are the mission's knapsacks' men, in their order; its items, what
-    all of those [led], by name, have at hand. *)
+(** Its faces are the mission's knapsacks' men, in their order; its items,
+    {!items}, with the [tool] in hand as chosen. *)
+
+val items : t -> Play.Mission.t -> men:man list -> string list
+(** What all of those who are led have at hand and has a picture, in the order
+    the panel shows it. *)
+
+val pointer : t -> string -> Formats.Sprite.t option
+(** The picture of that name for the mouse, as [C_FACA.RLE]. *)

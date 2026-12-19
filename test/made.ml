@@ -51,10 +51,10 @@ let map tiles =
     @ ("\tPOLY \"HOUSE\",1,2,0,10,0,1\t\t;Nombre" :: tiles)
     @ [ "}"; "}" ])
 
-(* Squares 100 wide, four across and three down, each of the height, surface and
+(* Squares 100 wide unless told, four across and three down, each of the height, surface and
    flags given for its place, from the top left. *)
-let sectors squares =
-  let point n = Printf.sprintf "%d %d" (n mod 5 * 100) (n / 5 * 100) in
+let sectors ?(side = 100) squares =
+  let point n = Printf.sprintf "%d %d" (n mod 5 * side) (n / 5 * side) in
   let square n (slope, surface, flags) =
     let corner = (n / 4 * 5) + (n mod 4) in
     Printf.sprintf "4 %s %d 0 0 %d\n%d\n%d\n%d\n%d\n" slope surface flags corner

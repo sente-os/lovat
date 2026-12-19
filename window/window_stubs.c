@@ -61,6 +61,7 @@ value commandos_window_open(value title, value width, value height) {
                                      high))) {
     v = caml_alloc_custom(&window_operations, sizeof(struct window), 0, 1);
     *Window_val(v) = w;
+    SDL_ShowCursor(SDL_DISABLE); /* the picture has its own */
     CAMLreturn(result(v, 0));
   }
   v = caml_copy_string(SDL_GetError());
@@ -94,6 +95,8 @@ value commandos_window_input(value window) {
     } else if (event.type == SDL_KEYDOWN && !event.key.repeat) {
       const SDL_Keycode key = event.key.keysym.sym;
       if (key == SDLK_ESCAPE) quit = 1;
+      if (key == SDLK_RETURN && letters < sizeof typed - 1)
+        typed[letters++] = '\n';
       if (((key >= SDLK_a && key <= SDLK_z) ||
            (key >= SDLK_0 && key <= SDLK_9)) &&
           letters < sizeof typed - 1)

@@ -25,6 +25,9 @@ val distance : sequence -> float
 (** How far one goes over the whole sequence; zero where it is played in time
     instead. *)
 
+val ticks : sequence -> float
+(** How long the whole sequence takes, where it is played in time. *)
+
 val frames : sequence -> int
 
 val picture : sequence -> frame:int -> angle:float -> picture option

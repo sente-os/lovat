@@ -3,6 +3,7 @@ type picture = { name : string; dx : int; dy : int; mirrored : bool }
 type sequence = {
   name : string;
   distance : float;
+  ticks : float;
   frames : picture array array;
 }
 
@@ -26,15 +27,26 @@ let words line =
       ( String.sub line 0 stop,
         List.map unquoted (String.split_on_char ',' fields) )
 
-type reading = { title : string; length : float; shown : picture list list }
+type reading = {
+  title : string;
+  length : float;
+  lasts : float;
+  shown : picture list list;
+}
 (** A sequence being read: its frames, and each one's pictures, last first. *)
 
 let line_into read line =
   match (words line, read) with
-  | ( (("SEQUENCE" | "NLSEQUENCE" | "CHAINSEQUENCE"), title :: _ :: length :: _),
+  | ( ( ("SEQUENCE" | "NLSEQUENCE" | "CHAINSEQUENCE"),
+        title :: _ :: length :: rest ),
       _ ) ->
+      let lasts =
+        match rest with
+        | ticks :: _ -> Option.value (float_of_string_opt ticks) ~default:0.
+        | [] -> 0.
+      in
       Option.map
-        (fun length -> { title; length; shown = [] } :: read)
+        (fun length -> { title; length; lasts; shown = [] } :: read)
         (float_of_string_opt length)
   | ("FRAME", _), sequence :: before ->
       Some ({ sequence with shown = [] :: sequence.shown } :: before)
@@ -59,10 +71,11 @@ let of_string s =
     | [] ->
         Ok
           (List.rev_map
-             (fun { title; length; shown } ->
+             (fun { title; length; lasts; shown } ->
                {
                  name = title;
                  distance = length;
+                 ticks = lasts;
                  frames = Array.map in_order (in_order shown);
                })
              read)
@@ -82,6 +95,7 @@ let find t name =
 
 let first = function [] -> None | sequence :: _ -> Some sequence
 let distance sequence = sequence.distance
+let ticks sequence = sequence.ticks
 let frames sequence = Array.length sequence.frames
 
 let round n ~count =

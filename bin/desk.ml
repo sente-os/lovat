@@ -4,6 +4,7 @@ module Pictures = Map.Make (String)
 module Sprite = Formats.Sprite
 module Wad = Formats.Wad
 
+type man = { name : string; health : float; led : bool }
 type button = { face : Sprite.t; outline : Sprite.t option }
 
 type t = {
@@ -11,6 +12,7 @@ type t = {
   blood : Sprite.t;
   portraits : Sprite.t Pictures.t;
   buttons : button Pictures.t;
+  pointers : Wad.t;
 }
 
 let ( let* ) = Result.bind
@@ -83,7 +85,8 @@ let load ~wad (mission : Mission.t) =
             Ok (Pictures.add kind { face; outline } buttons))
       (Ok Pictures.empty) kinds
   in
-  Ok { frame; blood; portraits; buttons }
+  let* pointers = wad (folder ^ "GLOBAL/CURSORES.WAD") in
+  Ok { frame; blood; portraits; buttons; pointers }
 
 let in_common = function
   | [] -> []
@@ -97,26 +100,37 @@ let in_common = function
           item.at_hand && List.for_all (has item) rest)
         first
 
-let panel t (mission : Mission.t) ~led ~width ~height =
-  let is_led man = List.exists (String.equal man) led in
-  let faces =
-    List.filter_map
-      (fun (man, _) ->
-        Option.map
-          (fun portrait -> { Panel.portrait; health = 1.; led = is_led man })
-          (Pictures.find_opt man t.portraits))
-      mission.knapsacks
+let items t (mission : Mission.t) ~men =
+  let is_led name =
+    List.exists (fun man -> man.led && String.equal man.name name) men
   in
-  let items =
-    List.filter_map
-      (fun (item : Mission.item) ->
-        Option.map
-          (fun { face; outline } ->
-            { Panel.button = face; outline; chosen = false })
-          (Pictures.find_opt item.kind t.buttons))
-      (in_common
-         (List.filter_map
-            (fun (man, items) -> if is_led man then Some items else None)
-            mission.knapsacks))
+  List.filter
+    (fun kind -> Pictures.mem kind t.buttons)
+    (List.map
+       (fun (item : Mission.item) -> item.kind)
+       (in_common
+          (List.filter_map
+             (fun (name, items) -> if is_led name then Some items else None)
+             mission.knapsacks)))
+
+let panel t (mission : Mission.t) ~men ~tool ~width ~height =
+  let face (name, _) =
+    Option.map
+      (fun portrait ->
+        match List.find_opt (fun man -> String.equal man.name name) men with
+        | Some { health; led; _ } -> { Panel.portrait; health; led }
+        | None -> { portrait; health = 0.; led = false })
+      (Pictures.find_opt name t.portraits)
   in
-  Panel.make ~frame:t.frame ~blood:t.blood ~width ~height faces items
+  let item kind =
+    Option.map
+      (fun { face; outline } ->
+        let chosen = Option.equal String.equal tool (Some kind) in
+        { Panel.button = face; outline; chosen })
+      (Pictures.find_opt kind t.buttons)
+  in
+  Panel.make ~frame:t.frame ~blood:t.blood ~width ~height
+    (List.filter_map face mission.knapsacks)
+    (List.filter_map item (items t mission ~men))
+
+let pointer t name = Wad.find t.pointers name

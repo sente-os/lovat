@@ -6,8 +6,8 @@ let place x y = { Formats.Place.x; y; z = 0. }
 let field = ("0 0 0", 0, 384)
 let rock = ("0 0 0", 0, 276)
 
-let ground squares =
-  match Formats.Sectors.of_string (Made.sectors squares) with
+let ground ?side squares =
+  match Formats.Sectors.of_string (Made.sectors ?side squares) with
   | Ok sectors -> Play.Ground.of_sectors sectors
   | Error error -> Alcotest.fail (Formats.Sectors.error_to_string error)
 
@@ -328,12 +328,41 @@ let test_climb () =
   Alcotest.check near "sent elsewhere from the wall" 350.
     (at (World.after 400. again) 0).x
 
+(* So far off that the bullets of a burst come down further apart than a man is
+   wide: only chance brings one to him. *)
+let test_far_burst () =
+  let gunner =
+    {
+      (soldier 100. 450.) with
+      role =
+        Soldier
+          {
+            temper = Nervous 50;
+            leaves = true;
+            weapon = Machine_gun;
+            patrol = None;
+          };
+    }
+  in
+  let ground = ground ~side:300 (List.init 12 (fun _ -> field)) in
+  let walks =
+    World.go
+      (world ~ground [ gunner; green_beret 840. 410. ])
+      [ 1 ] ~run:false
+      [ place 840. 450. ]
+  in
+  let stands = World.after 60. walks in
+  Alcotest.(check bool)
+    "he is hit where he stands" true
+    (health (World.after 600. stands) 1 < health stands 1)
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "world"
     [
       ( "the player's men",
         [
+          case "a machine gun from afar" test_far_burst;
           case "shoot" test_pistol;
           case "aim" test_aim;
           case "stab" test_knife;

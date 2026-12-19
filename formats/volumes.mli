@@ -12,6 +12,9 @@ type tile = {
   mirrored : bool;  (** left for right *)
   flipped : bool;  (** top for bottom *)
   light : bool;
+  hidden : bool;
+      (** shown once its volume has changed: its picture's name begins with
+          ["-"], in the pictures too *)
 }
 
 type outline =
@@ -50,7 +53,7 @@ type swap = {
 
 val swap : t -> swap list -> t
 (** The map once those have changed, as a house when it is a ruin: what was
-    hidden in those volumes, a picture whose name begins with ["-"], shows. *)
+    hidden in those volumes shows. *)
 
 val hides : volume -> Place.t -> bool
 (** Whether the volume is drawn over whoever stands at that place: they are
