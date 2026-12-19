@@ -14,7 +14,7 @@
 (package
  (name lovat)
  (allow_empty)
- (synopsis "An engine for Commandos: Behind Enemy Lines, for Haiku")
+ (synopsis "A Commandos: Behind Enemy Lines engine for Haiku")
  (depends
   (ocaml
    (>= 5.5))

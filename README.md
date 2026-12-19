@@ -1,6 +1,6 @@
 # Lovat
 
-**An engine for Commandos: Behind Enemy Lines, for [Haiku](https://www.haiku-os.org).**
+**A Commandos: Behind Enemy Lines engine for [Haiku](https://www.haiku-os.org).**
 
 Lovat plays the files of your own copy of the game, and has nothing of the
 game's in it.
