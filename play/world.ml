@@ -433,7 +433,7 @@ let hear_news (t : State.t) noises =
 
 let tick (t : State.t) =
   let noises = t.noises in
-  let t = { t with noises = []; honks = []; clock = t.clock + 1 } in
+  let t = { t with noises = []; clock = t.clock + 1 } in
   let t = hear_news t noises in
   let t = Rules.watch t in
   let t =
@@ -494,6 +494,8 @@ let tick (t : State.t) =
   let t = each (with_acting (Errands.hide_on sights)) t in
   let t = each (with_acting Guns.keep_watch) t in
   let t = each (with_acting Vehicles.travel) t in
+  (* Until here they were those of the last tick, for who keeps a barrier. *)
+  let t = { t with honks = [] } in
   let t = each (with_acting Vehicles.follow_route) t in
   let t = each (with_acting Rails.on) t in
   let t = each (with_acting Guns.on) t in

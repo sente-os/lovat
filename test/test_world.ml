@@ -899,6 +899,64 @@ let test_far_burst () =
     "he is hit where he stands" true
     (health (World.after 600. stands) 1 < health stands 1)
 
+(* A truck on its route to a barrier that is down, its guard, and a house. *)
+let test_barrier () =
+  let stop ?(does = []) x y = { (Walk.stop (place x y)) with does } in
+  let route =
+    Walk.along
+      [
+        stop 150. 450.;
+        stop 1000. 450. ~does:[ Walk.Board "CAMION" ];
+        stop 1000. 250. ~does:[ Walk.Go_in "BUNKER" ];
+      ]
+      Walk.Stay ~speed:5. ~from:(place 150. 450.) ~angle:0.
+  in
+  let laden = { (truck 150. 450.) with walk = route } in
+  let driver =
+    {
+      (soldier 150. 450.) with
+      duty = { Mission.at_large with inside = Some "CAMION" };
+    }
+  in
+  let guard =
+    {
+      (soldier ~angle:90. 700. 200.) with
+      job = Some (Keeper { barriers = [ "BARRERA" ]; control = None });
+    }
+  in
+  let barrier =
+    one ~name:"BARRERA"
+      (Device
+         {
+           does =
+             Barrier
+               {
+                 control = Some (place 650. 280.);
+                 part = Some (750., 450.);
+                 twin = None;
+                 automatic = false;
+                 volume = None;
+               };
+           explodes = None;
+           slide = None;
+         })
+      650. 320.
+  in
+  let bunker = { (house ()) with name = "BUNKER" } in
+  let began ones =
+    world ~ground:wide_field (laden :: driver :: barrier :: bunker :: ones)
+  in
+  let x ticks ones = (at (World.after ticks (began ones)) 0).x in
+  Alcotest.(check bool) "it waits" true (x 1000. [] < 700.);
+  Alcotest.(check bool) "until it is lifted" true (x 1000. [ guard ] > 950.);
+  let after = World.after 1000. (began [ guard ]) in
+  Alcotest.(check bool)
+    "and stays where he leaves it" true ((at after 0).x < 1010.);
+  Alcotest.check near "the guard is back at his post" 200. (at after 4).y;
+  Alcotest.(check (option bool))
+    "and he is in the house" (Some true)
+    (Option.map (fun (man : World.person) -> man.indoors) (person after 1))
+
 let () =
   let case name f = Alcotest.test_case name `Quick f in
   Alcotest.run "world"
@@ -932,5 +990,10 @@ let () =
         ] );
       ( "soldiers",
         [ case "shoot" test_shot_at; case "go to look, and back" test_round ] );
-      ("a mission", [ case "has barrels" test_barrels; case "ends" test_end ]);
+      ( "a mission",
+        [
+          case "has barrels" test_barrels;
+          case "has a barrier" test_barrier;
+          case "ends" test_end;
+        ] );
     ]

@@ -232,9 +232,34 @@ let go_inside (t : State.t) n name walk =
           })
   | Some _ | None -> t
 
+(* What is asked on a vehicle's route of one who can walk is for who drives it:
+   he takes the rest of the route over. *)
+let hand_over (t : State.t) n walk =
+  let drives (body : State.body) =
+    match body.rides with
+    | Some (its, 0) -> Int.equal its n
+    | Some (_, _) | None -> false
+  in
+  match
+    List.find_opt (fun (_, body) -> drives body) (People.bindings t.bodies)
+  with
+  | None -> None
+  | Some (driver, _) ->
+      let t = State.change t n (fun body -> { body with drives = None }) in
+      Some
+        (State.change t driver (fun body -> { body with drives = Some walk }))
+
+let for_a_man (ask : Walk.errand) =
+  match ask with Board _ | Go_in _ -> true | Send _ -> false
+
 let asked (t : State.t) n (body : State.body) =
   match the_walk body with
   | None -> t
+  | Some walk
+    when Harm.is_vehicle body && List.exists for_a_man (Walk.asks walk) ->
+      Option.value (hand_over t n walk)
+        ~default:
+          (State.change t n (fun body -> with_walk body (Walk.answered walk)))
   | Some walk when List.is_empty (Walk.asks walk) ->
       if Walk.left walk then
         (* With all that are in it. *)

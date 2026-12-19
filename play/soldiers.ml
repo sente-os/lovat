@@ -314,11 +314,20 @@ let think noises sights (t : State.t) n =
       List.fold_left (act n) t does
   | Some _ | None -> t
 
+(* One whose job has taken him from his round goes back when it is done. *)
+let off_on_a_job (body : State.body) =
+  match body.man.job with
+  | Some (Engineer _ | Keeper _ | Answers_telephone _) -> body.temper > 0
+  | Some (Follows _ | Listens _ | Crew) | None -> false
+
 (* Back on his round, once all of his patrol are. *)
 let resume (t : State.t) n (body : State.body) =
   match (body.round, body.mind) with
   | Some round, Some mind
-    when Mind.calm mind && Option.is_none body.listens && all_calm t body ->
+    when Mind.calm mind
+         && Option.is_none body.listens
+         && (not (off_on_a_job body))
+         && all_calm t body ->
       State.change t n (fun body ->
           {
             body with
