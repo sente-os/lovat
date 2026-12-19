@@ -23,10 +23,12 @@ type t = {
   mouse : (int * int) option;
   rested : float;  (** for how many seconds the mouse has been there *)
   cues : Play.World.cue list;
+  said : (string * Play.Voice.line) list;
 }
 
 let game t = t.game
 let cues t = t.cues
+let said t = t.said
 
 (* How near an edge the mouse scrolls from, and how far in a second. *)
 let edge = 12
@@ -109,6 +111,7 @@ let make game ~briefed size =
     mouse = None;
     rested = 0.;
     cues = [];
+    said = [];
   }
 
 (* What was in the middle stays there. *)
@@ -381,7 +384,8 @@ let pointed t seconds (input : Window.input) =
 let after seconds (input : Window.input) t =
   let t = pointed (resized t input.size) seconds input in
   match t.page with
-  | Some page -> { (on_page t page input) with marked = None; cues = [] }
+  | Some page ->
+      { (on_page t page input) with marked = None; cues = []; said = [] }
   | None ->
       let over = on_notebook (Option.bind input.mouse (part_at t)) in
       let t =
@@ -392,7 +396,7 @@ let after seconds (input : Window.input) t =
             Notebook.after (seconds *. ticks_in_a_second) ~over t.notebook;
         }
       in
-      let t = { t with cues = Game.cues t.game } in
+      let t = { t with cues = Game.cues t.game; said = Game.said t.game } in
       let t = List.fold_left typed t input.typed in
       let t = Option.fold input.click ~none:t ~some:(click t) in
       scrolled (nearer (mark t input) seconds input) seconds input

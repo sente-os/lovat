@@ -22,6 +22,9 @@ val look_along : t -> float -> t
 val cues : t -> Play.World.cue list
 (** What is heard of the time the last {!after} took. *)
 
+val said : t -> (string * Play.Voice.line) list
+(** As {!Game.said}, of that time. *)
+
 val middle : t -> int * int
 (** On the map's picture, of what is seen. *)
 

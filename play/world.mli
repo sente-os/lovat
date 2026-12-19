@@ -106,6 +106,9 @@ val cues : t -> cue list
 (** What the player hears of the time the last {!after} took, and of what he
     ordered before it. *)
 
+val said : t -> (int * Voice.line) list
+(** What the player's men say in that time, in turn. *)
+
 type blast = { at : Formats.Place.t; since : float }
 
 val blasts : t -> blast list

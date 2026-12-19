@@ -175,6 +175,33 @@ value commandos_sound_play(value number, value left, value right) {
   CAMLreturn(Val_unit);
 }
 
+static int is_of(const struct voice *voice, int n) {
+  return n >= 0 && n < sound_count && voice->sound == sounds[n];
+}
+
+value commandos_sound_sounds(value number) {
+  CAMLparam1(number);
+  int found = 0;
+  if (device) {
+    SDL_LockAudioDevice(device);
+    for (int v = 0; v < VOICES; v++)
+      found |= is_of(&voices[v], Int_val(number));
+    SDL_UnlockAudioDevice(device);
+  }
+  CAMLreturn(Val_bool(found));
+}
+
+value commandos_sound_stop(value number) {
+  CAMLparam1(number);
+  if (device) {
+    SDL_LockAudioDevice(device);
+    for (int v = 0; v < VOICES; v++)
+      if (is_of(&voices[v], Int_val(number))) voices[v].sound = NULL;
+    SDL_UnlockAudioDevice(device);
+  }
+  CAMLreturn(Val_unit);
+}
+
 value commandos_sound_playing(value unit) {
   CAMLparam1(unit);
   int count = 0;

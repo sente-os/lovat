@@ -53,6 +53,16 @@ let full sound =
   done;
   count sound 32 "no more than 32"
 
+let stopped sound =
+  let long = get (Sound.load sound (wav 110250)) in
+  let other = get (Sound.load sound (wav 110250)) in
+  List.iter (fun one -> Sound.play sound one ~left:1. ~right:1.) [ long; other ];
+  Alcotest.(check bool) "it plays" true (Sound.sounds sound long);
+  Sound.stop sound long;
+  Alcotest.(check (list bool))
+    "it alone has stopped" [ false; true ]
+    (List.map (Sound.sounds sound) [ long; other ])
+
 let refused sound =
   let is_error bytes = Result.is_error (Sound.load sound bytes) in
   Alcotest.(check bool) "empty" true (is_error "");
@@ -67,6 +77,7 @@ let () =
         [
           test "plays several at once, each to its end" ends;
           test "leaves out what there is no room for" full;
+          test "stops one" stopped;
           test "says what it can't read" refused;
         ] );
     ]

@@ -323,6 +323,30 @@ held, and star shows it at its own size again.
   of digits too, as many keyboards have no pad.
 - How fast the view scrolls at another size is a guess: as fast on the screen.
 
+## What the men say
+
+The sounds are in `SONIDO/WAVE/ESA`, as `GBMV02`: two letters for the man, two
+for when he says it, and a number from 01.
+
+| Letters | The man | Letters | When |
+|---|---|---|---|
+| `GB` | `COMANDO` | `SE` | he is chosen |
+| `SN` | `FRANCOT` | `MV` | he is told to walk somewhere, and can |
+| `MA` | `LANCHERO` | `NM` | he is told to do anything else |
+| `SA` | `ARTIFIC` | `IM` | he can't |
+| `DR` | `CONDUC` | `SD` | he is wounded |
+| `SP` | `ESPIA` | `DI` | he dies |
+| `PI`, `PR` | `PILOTO`, `PRESO` | | |
+
+- Only one line is heard at a time. What would be said meanwhile is not, but
+  that one who dies breaks off his own.
+- The second click of two, which makes him run, is not answered again.
+- A man has up to four sounds for each. They come in a fixed order of 16: 1, 2,
+  3, 4, 2, 4, 1, 3, 4, 2, 3, 1, 3, 1, 4, 2, passing over those he hasn't. Each
+  man begins one further on in it, in the order of the table, down its first
+  column, then its last row.
+- One of the player's men who is wounded says so, and `HERIDO` is the others'.
+
 ## Houses
 
 - A thing made of the macro `CASA` is a house's door, at the place where men go
@@ -358,8 +382,7 @@ prisoner is among them, and patrols that should still be indoors may be.
 ## Not in the engine yet
 
 Of the first mission: the truck, footprints in the
-snow, folding the dinghy, the flames and the crater of an explosion, and what
-the men answer.
+snow, folding the dinghy, the flames and the crater of an explosion.
 
 Of houses: the soldiers who come out of a barracks, prisons, the door's own
 picture where a map has one, and the photograph in the knapsack that brings a

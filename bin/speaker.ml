@@ -4,6 +4,8 @@ type device = {
   device : Sound.t;
   mutable loaded : Sound.sound option Sounds.t;
   archive : Formats.Archive.t;
+  mutable voices : Play.Voice.t;
+  mutable speaks : (string * Sound.sound) option;  (** the last who did *)
 }
 
 type t = device option
@@ -12,19 +14,28 @@ let complain message = prerr_endline ("commandos: no sound: " ^ message)
 
 let open_ archive =
   match Sound.open_ () with
-  | Ok device -> Some { device; loaded = Sounds.empty; archive }
+  | Ok device ->
+      Some
+        {
+          device;
+          loaded = Sounds.empty;
+          archive;
+          voices = Play.Voice.start;
+          speaks = None;
+        }
   | Error error ->
       complain (Sound.error_to_string error);
       None
 
 let close = Option.iter (fun t -> Sound.close t.device)
+let path name = Printf.sprintf "DATOS/RECURSOS/SONIDO/WAVE/%s.WAV" name
 
 (* Each is read the first time it is heard. *)
 let sound t name =
   match Sounds.find_opt name t.loaded with
   | Some sound -> sound
   | None ->
-      let path = Printf.sprintf "DATOS/RECURSOS/SONIDO/WAVE/%s.WAV" name in
+      let path = path name in
       let sound =
         match Formats.Archive.find t.archive path with
         | None ->
@@ -39,6 +50,33 @@ let sound t name =
       in
       t.loaded <- Sounds.add name sound t.loaded;
       sound
+
+let voice name = "ESA/" ^ name
+
+let say_one t (man, (line : Play.Voice.line)) =
+  let silent =
+    match t.speaks with
+    | Some (who, sound) when Sound.sounds t.device sound -> (
+        match line with
+        | Dies when String.equal who man ->
+            Sound.stop t.device sound;
+            true
+        | Dies | Chosen | Goes | Does | Refuses | Hurt -> false)
+    | Some _ | None -> true
+  in
+  if silent then (
+    let has name =
+      Option.is_some (Formats.Archive.find t.archive (path (voice name)))
+    in
+    let voices, said = Play.Voice.next t.voices ~has man line in
+    t.voices <- voices;
+    Option.iter
+      (fun sound ->
+        t.speaks <- Some (man, sound);
+        Sound.play t.device sound ~left:1. ~right:1.)
+      (Option.bind said (fun name -> sound t (voice name))))
+
+let say t lines = Option.iter (fun t -> List.iter (say_one t) lines) t
 
 (* A guess: full within the view, and gone two views away. *)
 let play t cues ~x ~y ~width =

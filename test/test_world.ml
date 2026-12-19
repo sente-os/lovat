@@ -410,6 +410,63 @@ let test_house_searched () =
     "nobody stays in an empty one" false
     (indoors (World.after 1000. left) 2)
 
+let says = Alcotest.(list (pair int string))
+
+let said world =
+  let name : Play.Voice.line -> string = function
+    | Chosen -> "chosen"
+    | Goes -> "goes"
+    | Does -> "does"
+    | Refuses -> "refuses"
+    | Hurt -> "hurt"
+    | Dies -> "dies"
+  in
+  List.map (fun (n, line) -> (n, name line)) (World.said (World.after 1. world))
+
+let test_said () =
+  let began =
+    world
+      ~things:[ ("COMANDO", [ "IT_PISTOLA" ]) ]
+      ~ground:river
+      [ green_beret 50. 150.; soldier 390. 150. ]
+  in
+  let go ?(run = false) x = World.go began [ 0 ] ~run [ place x 150. ] in
+  Alcotest.check says "he goes" [ (0, "goes") ] (said (go 50.));
+  Alcotest.check says "but not over water" [ (0, "refuses") ] (said (go 350.));
+  Alcotest.check says "the second click of two" [] (said (go ~run:true 50.));
+  Alcotest.check says "once" [] (said (World.after 1. (go 50.)));
+  Alcotest.check says "he takes it"
+    [ (0, "does") ]
+    (said (World.take began 0 (Some "IT_PISTOLA")));
+  let held = World.after 10. (World.take began 0 (Some "IT_PISTOLA")) in
+  Alcotest.check says "he is out of range"
+    [ (0, "does"); (0, "refuses") ]
+    (said (World.use (World.stand_up held 0) 0 ~on:1 ~run:false))
+
+(* Each man begins at his own place in the order, and what there is no sound for
+   is passed over. *)
+let test_lines () =
+  let lines ~has name line count =
+    let rec go t left =
+      if left = 0 then []
+      else
+        let t, said = Play.Voice.next t ~has name line in
+        Option.value said ~default:"" :: go t (left - 1)
+    in
+    go Play.Voice.start count
+  in
+  let check = Alcotest.(check (list string)) in
+  check "in the original's order"
+    [ "GBMV01"; "GBMV02"; "GBMV03"; "GBMV04"; "GBMV02"; "GBMV04" ]
+    (lines ~has:(fun _ -> true) "COMANDO" Goes 6);
+  check "one that is missing"
+    [ "MASD03"; "MASD02"; "MASD01" ]
+    (lines
+       ~has:(fun name -> not (String.equal name "MASD04"))
+       "LANCHERO" Hurt 3);
+  check "nothing to say" [ "" ] (lines ~has:(fun _ -> false) "CONDUC" Dies 1);
+  check "nobody" [ "" ] (lines ~has:(fun _ -> true) "PERRO" Dies 1)
+
 (* A ridge right across, 70 high, that can be climbed. *)
 let ridge =
   ground
@@ -661,6 +718,8 @@ let () =
           case "carry" test_load;
           case "cross water" test_boat;
           case "hide in a house" test_house;
+          case "answer" test_said;
+          case "in their own words" test_lines;
           case "safe in it" test_house_shelters;
           case "followed into it" test_house_searched;
           case "climb" test_climb;

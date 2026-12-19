@@ -21,5 +21,11 @@ val play : t -> sound -> left:float -> right:float -> unit
 (** Once, at that part of its loudness in each ear, from 0 to 1. Where 32 play
     already, not at all. *)
 
+val sounds : t -> sound -> bool
+(** It plays now. *)
+
+val stop : t -> sound -> unit
+(** Wherever it has come to. *)
+
 val playing : t -> int
 (** How many play now. *)

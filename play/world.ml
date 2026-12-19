@@ -77,6 +77,8 @@ type t = {
   noises : noise list;
   cues : cue list;  (** since the last {!after} *)
   heard : cue list;  (** up to its end *)
+  says : (int * Voice.line) list;  (** since the last {!after}, last first *)
+  said : (int * Voice.line) list;  (** up to its end, in turn *)
   blasts : blast list;
 }
 
@@ -212,6 +214,8 @@ let make ground ~objectives ?(knapsacks = []) ones =
     noises = [];
     cues = [];
     heard = [];
+    says = [];
+    said = [];
     blasts = [];
   }
 
@@ -219,6 +223,7 @@ let ground t = t.ground
 let find t n = People.find_opt n t.bodies
 let change t n f = { t with bodies = People.update n (Option.map f) t.bodies }
 let cue t sound at = { t with cues = { sound; at } :: t.cues }
+let say t n line = { t with says = (n, line) :: t.says }
 
 let noise t ~by place radius =
   { t with noises = { place; radius; by; decoy = false } :: t.noises }
@@ -302,8 +307,11 @@ let hit ?(indoors = false) t n ~damage harm =
           let at = place body in
           let t = drop t n in
           let left = body.life - damage in
+          let ours = is_ours body in
+          let say t line = if ours then say t n line else t in
           if left > 0 then
-            cue
+            let cry t = if ours then say t Voice.Hurt else cue t "HERIDO" at in
+            cry
               (change t n (fun body ->
                    let body =
                      if is_ours body then
@@ -320,13 +328,12 @@ let hit ?(indoors = false) t n ~damage harm =
                    in
                    let body = { body with life = left; hurt = true } in
                    if lying body then body else play "HERIDO1" 5. body))
-              "HERIDO" at
           else
             let fall =
               if (n + t.clock) mod 2 = 0 then "MUERTE1" else "MUERTE2"
             in
             cue
-              (change t n (fun body ->
+              (change (say t Voice.Dies) n (fun body ->
                    {
                      (play fall Float.infinity (still body)) with
                      life = 0;
@@ -413,6 +420,13 @@ let explode t n body =
 
 (* {1 The player's men} *)
 
+let refuse t n =
+  match find t n with
+  | Some body -> say (cue t "NODISP" (place body)) n Voice.Refuses
+  | None -> t
+
+(* He answers the first click of two alone. *)
+let answer t n ~run line = if run then t else say t n line
 let pistol = "IT_PISTOLA"
 let machine_gun = "IT_METRALLETA"
 let harpoon = "IT_ARPON"
@@ -703,7 +717,7 @@ let come_outside t n house ~places =
         follows = None;
       })
 
-let go t numbers ~run ?water places =
+let sent t numbers ~run ~water places =
   let t = order_out t numbers ~run places in
   let t =
     match water with
@@ -724,6 +738,37 @@ let go t numbers ~run ?water places =
   List.fold_left
     (fun t n -> go_by_boat t n ~run ~water places)
     (walk t afoot ~run places) aboard
+
+(* Whether he is on his way, or there already. *)
+let obeys t n ~water places =
+  match find t n with
+  | None -> false
+  | Some body -> (
+      match (body.indoors, body.rides) with
+      | Some stay, _ -> Option.is_some stay.out
+      | None, Some (boat, _) -> (
+          match find t boat with
+          | Some boat -> Option.is_some boat.bound
+          | None -> false)
+      | None, None ->
+          Walk.moving body.man.walk
+          || (not (List.is_empty body.legs))
+          || Option.is_some body.climbs
+          || (Option.is_some body.cover && Option.is_some body.bound)
+          || List.exists
+               (fun at -> distance at (place body) <= 2. *. wide)
+               (Option.to_list water @ places))
+
+let go t numbers ~run ?water places =
+  let t = sent t numbers ~run ~water places in
+  List.fold_left
+    (fun t n ->
+      match find t n with
+      | Some body when is_ours body && acts body ->
+          answer t n ~run
+            (if obeys t n ~water places then Voice.Goes else Refuses)
+      | Some _ | None -> t)
+    t numbers
 
 (* {2 Up a wall, and down} *)
 
@@ -856,7 +901,8 @@ let carry_along t n body =
           | None -> t)
       | Some _ | None -> t)
 
-let on_ours t n f = match ours t n with Some _ -> change t n f | None -> t
+let on_ours t n f =
+  match ours t n with Some _ -> say (change t n f) n Voice.Does | None -> t
 
 let lie_down t n =
   on_ours t n (fun body ->
@@ -873,9 +919,6 @@ let camouflage = "IT_CAMUFLARSE"
 let diving_gear = "IT_TRAJEBUZO"
 let first_aid = "IT_BOTIQUIN"
 let has (body : body) thing = List.exists (String.equal thing) body.things
-
-let refuse t n =
-  match find t n with Some body -> cue t "NODISP" (place body) | None -> t
 
 let swap_things (body : body) ~out ~into =
   let kept =
@@ -958,17 +1001,19 @@ let come_out t n body =
 (* What is used as soon as it is taken, where he has it: [None], it is held. *)
 let at_once t n (body : body) thing =
   let is it = String.equal thing it && has body it in
-  if is decoy then Some (leave_decoy t n body)
-  else if is decoy_off then Some (turn_decoy t n ~on:true)
-  else if is decoy_on then Some (turn_decoy t n ~on:false)
+  let does t = Some (say t n Voice.Does) in
+  if is decoy then does (leave_decoy t n body)
+  else if is decoy_off then does (turn_decoy t n ~on:true)
+  else if is decoy_on then does (turn_decoy t n ~on:false)
   else if is camouflage then
     Some
       (if Ground.snow t.ground (place body) && Option.is_none body.rides then
-         hide t n `Snow
+         say (hide t n `Snow) n Voice.Does
        else refuse t n)
   else if is diving_gear then
     Some
-      (if in_water t body && Option.is_none body.rides then hide t n `Water
+      (if in_water t body && Option.is_none body.rides then
+         say (hide t n `Water) n Voice.Does
        else refuse t n)
   else None
 
@@ -1000,7 +1045,7 @@ let take t n tool =
       | Some body -> (
           match at_once t n body thing with
           | Some t -> t
-          | None -> in_hand t n tool))
+          | None -> say (in_hand t n tool) n Voice.Does))
 
 let in_reach t body (gun : gun) target =
   let from = place body and at = place target in
@@ -1038,10 +1083,8 @@ let spray t body target =
     t [ -10.; -5.; 0.; 5.; 10. ]
 
 let shoot t n body tool (gun : gun) target_number target =
-  if body.rest > 0 || not (in_reach t body gun target) then
-    cue t "NODISP" (place body)
-  else if String.equal tool machine_gun && body.rounds < 5 then
-    cue t "NODISP" (place body)
+  if body.rest > 0 || not (in_reach t body gun target) then refuse t n
+  else if String.equal tool machine_gun && body.rounds < 5 then refuse t n
   else
     let from = place body in
     let t =
@@ -1089,13 +1132,15 @@ let enter t n ~house ~run =
   | ( Some { rides = None; carries = None; _ },
       Some ({ man = { role = House { hides = true; _ }; _ }; _ } as its) )
     when there its ->
-      change t n (fun body ->
-          {
-            body with
-            legs = [];
-            errand = Some (Enter, house, run);
-            bound = None;
-          })
+      answer
+        (change t n (fun body ->
+             {
+               body with
+               legs = [];
+               errand = Some (Enter, house, run);
+               bound = None;
+             }))
+        n ~run Voice.Does
   | Some { rides = None; carries = Some _; _ }, Some _ -> refuse t n
   | _, _ -> t
 
@@ -1104,8 +1149,10 @@ let use t n ~on ~run =
   | Some ({ held = Some tool; _ } as body), Some target when not (busy body)
     -> (
       let sent errand =
-        change t n (fun body ->
-            { body with legs = []; errand = Some (errand, on, run) })
+        answer
+          (change t n (fun body ->
+               { body with legs = []; errand = Some (errand, on, run) }))
+          n ~run Voice.Does
       in
       match gun tool with
       | None when String.equal tool first_aid ->
@@ -1118,12 +1165,14 @@ let use t n ~on ~run =
             sent Stab
           else if String.equal tool hand && can_lift body target then
             (* He never runs to a barrel. *)
-            change t n (fun body ->
-                {
-                  body with
-                  legs = [];
-                  errand = Some (Lift, on, run && not (is_barrel target));
-                })
+            answer
+              (change t n (fun body ->
+                   {
+                     body with
+                     legs = [];
+                     errand = Some (Lift, on, run && not (is_barrel target));
+                   }))
+              n ~run Voice.Does
           else t)
   | _, _ -> t
 
@@ -1137,13 +1186,15 @@ let embark t n ~boat ~run =
             bound = Some (place its);
           })
   | Some { rides = None; _ }, Some { man = { role = Boat _; _ }; _ } ->
-      change t n (fun body ->
-          {
-            body with
-            legs = [];
-            errand = Some (Board, boat, run);
-            bound = None;
-          })
+      answer
+        (change t n (fun body ->
+             {
+               body with
+               legs = [];
+               errand = Some (Board, boat, run);
+               bound = None;
+             }))
+        n ~run Voice.Does
   | _, _ -> t
 
 (* A tick on the way to whom he is sent to, and what he does there. *)
@@ -1940,9 +1991,10 @@ let rec pass ticks t =
 
 let after ticks t =
   let t = pass ticks t in
-  { t with heard = t.cues; cues = [] }
+  { t with heard = t.cues; cues = []; said = List.rev t.says; says = [] }
 
 let cues t = t.heard
+let said t = t.said
 let blasts t = t.blasts
 
 let people t =

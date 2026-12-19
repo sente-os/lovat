@@ -24,6 +24,10 @@ val outcome : t -> Play.World.outcome option
 val cues : t -> Play.World.cue list
 (** What is heard, as {!Play.World.cues}. *)
 
+val said : t -> (string * Play.Voice.line) list
+(** What the player's men say in that time, each by his name: those who were
+    chosen, and as {!Play.World.said}. *)
+
 val lead : t -> int -> t
 (** [lead t n] is [t] with the player leading the commando of key [n] alone, as
     the original has them: 1 the Green Beret, 2 the Sniper, 3 the Marine, 4 the

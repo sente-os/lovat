@@ -25,6 +25,8 @@ type t = {
   mission : Mission.t;  (** as it began *)
   desk : Desk.t;
   led : Led.t;  (** the commandos the player leads, by their numbers *)
+  chosen : int list;  (** since the last {!after} *)
+  said : (string * Play.Voice.line) list;
   shown : int option;  (** the guard whose view is shown *)
   followed : int option;  (** whom the player's view goes with *)
   reach : reach option;  (** what the next click on the map is for *)
@@ -174,6 +176,8 @@ let load ~folder ~mission =
         mission;
         desk;
         led = Led.empty;
+        chosen = [];
+        said = [];
         shown = None;
         followed = None;
         reach = None;
@@ -191,6 +195,8 @@ let again t =
       World.make (World.ground t.world) ~objectives:t.mission.objectives
         ~knapsacks:t.mission.knapsacks t.mission.ones;
     led = Led.empty;
+    chosen = [];
+    said = [];
     shown = None;
     followed = None;
     reach = None;
@@ -201,6 +207,13 @@ let width t = Canvas.width (Scene.map t.scene)
 let height t = Canvas.height (Scene.map t.scene)
 let outcome t = World.outcome t.world
 let cues t = World.cues t.world
+let said t = t.said
+
+(* They are led now, and whoever was not before says so. *)
+let leading t led =
+  let news = Led.elements (Led.diff led t.led) in
+  { t with led; chosen = t.chosen @ news }
+
 let is_ours (person : World.person) = Mission.ours person.one
 
 let ours t =
@@ -255,9 +268,18 @@ let turn ticks t =
 
 let after seconds t =
   let ticks = seconds *. ticks_in_a_second in
+  let world = World.after ticks t.world in
+  let chosen = List.map (fun n -> (n, Play.Voice.Chosen)) t.chosen in
+  let by_name (n, line) =
+    Option.map
+      (fun (person : World.person) -> (person.one.name, line))
+      (List.find_opt
+         (fun (person : World.person) -> person.number = n)
+         (World.people world))
+  in
+  let said = List.filter_map by_name (chosen @ World.said world) in
   changed
-    (turn ticks
-       { t with world = World.after ticks t.world; clock = t.clock +. ticks })
+    (turn ticks { t with world; said; chosen = []; clock = t.clock +. ticks })
 
 let drawn t name ~at ~angle ~beneath choose =
   let ( let* ) = Option.bind in
@@ -327,17 +349,14 @@ let lead t key =
       (List.find_opt his (ours t))
       ~none:t
       ~some:(fun (person : World.person) ->
-        { t with led = Led.singleton person.number })
+        leading t (Led.singleton person.number))
 
 (* Alone, or nobody where he was led; [too], besides the others. *)
 let choose t ~too n =
-  {
-    t with
-    led =
-      (if Led.mem n t.led then if too then Led.remove n t.led else Led.empty
-       else if too then Led.add n t.led
-       else Led.singleton n);
-  }
+  leading t
+    (if Led.mem n t.led then if too then Led.remove n t.led else Led.empty
+     else if too then Led.add n t.led
+     else Led.singleton n)
 
 (* Each of those who are led is told the same. *)
 let order f t =
@@ -488,7 +507,7 @@ let lead_within t ~left ~top ~right ~bottom =
     | None -> false
   in
   let number (person : World.person) = person.number in
-  { t with led = Led.of_list (List.map number (List.filter within (ours t))) }
+  leading t (Led.of_list (List.map number (List.filter within (ours t))))
 
 let under t people ~x ~y =
   let holds person =

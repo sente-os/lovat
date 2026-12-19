@@ -43,6 +43,7 @@ let play game speaker ~zoom ~frames =
       in
       let canvas = Screen.draw screen in
       let x, y = Screen.middle screen in
+      Speaker.say speaker (Screen.said screen);
       Speaker.play speaker (Screen.cues screen) ~x ~y
         ~width:(Screen.across screen);
       let* () =
