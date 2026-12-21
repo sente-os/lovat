@@ -732,6 +732,62 @@ let test_climb () =
   Alcotest.check near "sent elsewhere from the wall" 350.
     (at (World.after 400. again) 0).x
 
+(* A terrace from 100 to 200 down, 70 high, whose near side is seen: from 75 to
+   129 down the map's picture. *)
+let terrace =
+  ground
+    (List.init 12 (fun n -> if n / 4 = 1 then ("0 0 70", 0, 448) else field))
+
+let test_walls_at () =
+  let count what expected ~x ~y =
+    Alcotest.(check int)
+      what expected
+      (List.length (Play.Ground.walls_at terrace ~x ~y))
+  in
+  count "on its side" 1 ~x:150 ~y:100;
+  count "on the ground before it" 0 ~x:150 ~y:140;
+  count "on its top, before the side behind it" 0 ~x:150 ~y:40;
+  count "a side seen edge on is none" 0 ~x:100 ~y:300;
+  match Play.Ground.walls_at terrace ~x:130 ~y:100 with
+  | [ { foot; top } ] ->
+      Alcotest.check near "where it is pointed at" 130. foot.x;
+      Alcotest.check near "from before it" 205. foot.y;
+      Alcotest.check near "onto it" 195. top.y;
+      Alcotest.check near "70 up" 70. top.z
+  | [] | _ :: _ -> Alcotest.fail "one wall is there"
+
+(* Neither has the flag: the file's last list names two of them. *)
+let test_wall_between_a_pair () =
+  let ground =
+    ground
+      ~pairs:[ (5, 9) ]
+      (List.init 12 (fun n -> if n / 4 = 1 then ("0 0 70", 0, 384) else field))
+  in
+  let count x = List.length (Play.Ground.walls_at ground ~x ~y:100) in
+  Alcotest.(check int) "between the two" 1 (count 150);
+  Alcotest.(check int) "and nowhere else" 0 (count 250)
+
+let test_climb_pointed_at () =
+  let walls = Play.Ground.walls_at terrace ~x:130 ~y:100 in
+  let began =
+    world ~ground:terrace [ green_beret 150. 250.; marine 50. 250. ]
+  in
+  let climb who world = World.climb world who walls ~run:false in
+  Alcotest.(check bool) "he can" true (World.can_climb began 0);
+  Alcotest.(check bool) "the marine can't" false (World.can_climb began 1);
+  Alcotest.(check bool)
+    "on the wall" true
+    (World.on_wall (World.after 35. (climb 0 began)) 0);
+  let up = World.after 200. (climb 0 began) in
+  Alcotest.check near "up" 70. (at up 0).z;
+  Alcotest.check near "there" 130. (at up 0).x;
+  Alcotest.(check bool) "and off it" false (World.on_wall up 0);
+  let down = World.after 200. (climb 0 up) in
+  Alcotest.check near "and down again" 0. (at down 0).z;
+  Alcotest.check near "before it" 205. (at down 0).y;
+  let stays = World.after 200. (climb 1 began) in
+  Alcotest.check near "nobody else is told" 250. (at stays 1).y
+
 (* A gunner at his nest shoots at whoever he sees, standing too; all ten bullets
    go to one place, and five are enough for a man of a hundred and thirty. *)
 let test_nest () =
@@ -1087,6 +1143,9 @@ let () =
           case "safe in it" test_house_shelters;
           case "followed into it" test_house_searched;
           case "climb" test_climb;
+          case "walls pointed at" test_walls_at;
+          case "a wall between a pair" test_wall_between_a_pair;
+          case "climbing a wall pointed at" test_climb_pointed_at;
         ] );
       ( "soldiers",
         [ case "shoot" test_shot_at; case "go to look, and back" test_round ] );

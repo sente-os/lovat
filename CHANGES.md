@@ -1,5 +1,19 @@
 # Changes
 
+## 0.2.0 (2026-12-21)
+
+### Changed
+
+- A game together needs this version on every computer.
+
+### Fixed
+
+- The pointer turns into the ice axe over a wall the Green Beret can climb, and
+  a click there sends him over it.
+- A man chosen by his key or his face is brought into view, where he is out of
+  sight, and the camera lets go of whom it followed.
+- Blind Justice: the cliff that can be climbed there can be.
+
 ## 0.1.2 (2026-12-19)
 
 ### Fixed

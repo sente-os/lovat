@@ -14,6 +14,7 @@ type t = {
   sectors : sector array;
   first_above : int;
   zones : (string * int list) list;
+  climbed_between : (int * int) list;
 }
 
 type error = Ends_early | Not_a_number of string | Bad_sector of int
@@ -104,6 +105,11 @@ let zone ~first_above _ words =
   let* sectors, words = many count one words in
   Ok ((name, sectors), words)
 
+let pair _ words =
+  let* one, words = whole words in
+  let* other, words = whole words in
+  Ok ((one, other), words)
+
 let of_string s =
   let words =
     List.filter
@@ -117,14 +123,20 @@ let of_string s =
   let* count, words = whole words in
   let* sectors, words = many count sector words in
   let first_above = List.length sectors in
-  let* above, zones =
-    if List.is_empty words then Ok ([], [])
+  let* above, zones, climbed_between =
+    if List.is_empty words then Ok ([], [], [])
     else
       let* count, words = whole words in
       let* above, words = many count sector words in
       let* count, words = whole words in
-      let* zones, _ = many count (zone ~first_above) words in
-      Ok (above, zones)
+      let* zones, words = many count (zone ~first_above) words in
+      let* pairs =
+        if List.is_empty words then Ok []
+        else
+          let* count, words = whole words in
+          Result.map fst (many count pair words)
+      in
+      Ok (above, zones, pairs)
   in
   Ok
     {
@@ -132,4 +144,5 @@ let of_string s =
       sectors = Array.of_list (sectors @ above);
       first_above;
       zones;
+      climbed_between;
     }

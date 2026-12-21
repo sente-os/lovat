@@ -11,6 +11,7 @@ type deed =
   | Embark of { vehicle : int; run : bool }
   | Enter of { house : int; run : bool }
   | Work of { on : int; run : bool }
+  | Climb of { walls : Ground.wall list; run : bool }
   | Fire of Formats.Place.t
 
 type t =

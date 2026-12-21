@@ -1,6 +1,6 @@
 module Form = Play.Form
 
-let version = 1
+let version = 2
 
 type refusal = Other_version | Started | Full | Name_in_use | Too_slow
 

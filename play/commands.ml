@@ -481,6 +481,28 @@ let work (t : State.t) n ~on ~run =
         n ~run Voice.Does
   | Some _, _ | None, _ -> t
 
+let climb (t : State.t) n walls ~run =
+  match State.ours t n with
+  | Some ({ rides = None; indoors = None; climbs = None; _ } as body)
+    when Moves.climber body && not (State.busy body) -> (
+      let from = State.place body in
+      match List.find_map (Ground.up_or_down t.ground ~from) walls with
+      | None -> Harm.refuse t n
+      | Some legs ->
+          let halted (body : State.body) =
+            let angle = Walk.angle body.man.walk in
+            let walk = Walk.standing (State.place body) ~angle in
+            {
+              body with
+              man = { body.man with walk };
+              legs;
+              errand = None;
+              bound = None;
+            }
+          in
+          Harm.answer (State.change t n halted) n ~run Voice.Goes)
+  | Some _ | None -> t
+
 (* Whoever drives it aims its gun; at a gun that stands, whoever is at it. *)
 let fire (t : State.t) n ~at =
   match Option.bind (State.ours t n) (Vehicles.vehicle_of t) with

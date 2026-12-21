@@ -42,6 +42,18 @@ let use = Commands.use
 let enter = Commands.enter
 let embark = Commands.embark
 let work = Commands.work
+let climb = Commands.climb
+
+let on_wall t n =
+  match State.find t n with
+  | Some body -> Option.is_some body.climbs
+  | None -> false
+
+let can_climb t n =
+  match State.ours t n with
+  | Some ({ rides = None; indoors = None; _ } as body) -> Moves.climber body
+  | Some _ | None -> false
+
 let fire = Commands.fire
 let has_gun = Commands.has_gun
 

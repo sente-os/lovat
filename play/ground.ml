@@ -47,15 +47,24 @@ type block = {
   snow : bool;
 }
 
-(* The middle of a side one climbs: where he stands under it and on top. *)
 type wall = { foot : Place.t; top : Place.t }
+
+(* A side one climbs, from its left end on the map's picture to its right one. *)
+type face = {
+  west_end : float * float;
+  east_end : float * float;
+  stands : float -> wall;
+      (** under it and on top, that part of the way along it *)
+  drawn_at : float -> float * float;
+      (** how far down the picture it begins and ends there *)
+}
 
 type t = {
   drawn : Sectors.t;  (** what all else here is made of *)
   blocks : block array;  (** every sector *)
   sectors : sector option array;  (** [None] where one cannot stand *)
   bends : bend array;
-  walls : wall list;
+  faces : face list;
 }
 
 (* A guess: in the original's missions, sectors side by side differ by at most
@@ -333,17 +342,22 @@ let from_wall = 5.
 (* A lower wall than this is a step. *)
 let least_wall = 8.
 
-let walls ({ points; sectors; _ } : Sectors.t) =
+let faces ({ points; sectors; climbed_between; _ } : Sectors.t) =
+  let is_pair n other =
+    List.exists (fun (a, b) -> a = n && b = other) climbed_between
+  in
   let beside = Hashtbl.create (Array.length points * 2) in
   let key (a, b) = (Int.min a b, Int.max a b) in
   Array.iteri
     (fun n sector ->
       List.iter (fun side -> Hashtbl.add beside (key side) n) (sides sector))
     sectors;
-  let wall n (a, b) other =
+  let face n (a, b) other =
+    let a, b = if fst points.(a) <= fst points.(b) then (a, b) else (b, a) in
     let (ax, ay), (bx, by) = (points.(a), points.(b)) in
-    let x = (ax +. bx) /. 2. and y = (ay +. by) /. 2. in
-    let stand n =
+    let along part = (ax +. (part *. (bx -. ax)), ay +. (part *. (by -. ay))) in
+    let stand n part =
+      let x, y = along part in
       let sector = sectors.(n) in
       let inside =
         middle
@@ -354,8 +368,8 @@ let walls ({ points; sectors; _ } : Sectors.t) =
              sector.corners)
       in
       (* Straight away from the wall, to the side the sector is on. *)
-      let along = Float.max 0.001 (Float.hypot (bx -. ax) (by -. ay)) in
-      let dx = (by -. ay) /. along and dy = (ax -. bx) /. along in
+      let long = Float.max 0.001 (Float.hypot (bx -. ax) (by -. ay)) in
+      let dx = (by -. ay) /. long and dy = (ax -. bx) /. long in
       let way =
         if ((inside.x -. x) *. dx) +. ((inside.y -. y) *. dy) > 0. then
           from_wall
@@ -363,21 +377,36 @@ let walls ({ points; sectors; _ } : Sectors.t) =
       in
       on sector.slope ~x:(x +. (way *. dx)) ~y:(y +. (way *. dy))
     in
-    let one = stand n and two = stand other in
+    let one = stand n 0.5 and two = stand other 0.5 in
     if Float.abs (one.z -. two.z) <= least_wall then None
-    else if one.z < two.z then Some { foot = one; top = two }
-    else Some { foot = two; top = one }
+    else
+      let low, high = if one.z < two.z then (n, other) else (other, n) in
+      let down n part =
+        let x, y = along part in
+        snd (Place.projected (on sectors.(n).slope ~x ~y))
+      in
+      Some
+        {
+          west_end = (ax, ay);
+          east_end = (bx, by);
+          stands =
+            (fun part -> { foot = stand low part; top = stand high part });
+          drawn_at = (fun part -> (down high part, down low part));
+        }
   in
   List.concat
     (List.mapi
        (fun n (sector : Sectors.sector) ->
-         if sector.climbed && can_stand sector then
+         if can_stand sector then
            List.concat_map
              (fun side ->
                List.filter_map
                  (fun other ->
-                   if other <> n && can_stand sectors.(other) then
-                     wall n side other
+                   if
+                     (sector.climbed || is_pair n other)
+                     && other <> n
+                     && can_stand sectors.(other)
+                   then face n side other
                    else None)
                  (Hashtbl.find_all beside (key side)))
              (sides sector)
@@ -420,7 +449,7 @@ let of_sectors (ground : Sectors.t) =
     blocks = blocks ground;
     sectors;
     bends = Array.of_list (List.mapi bend corners);
-    walls = walls ground;
+    faces = faces ground;
   }
 
 (* A look's way through one sector, as distances along it. Below [horizon], as
@@ -823,7 +852,32 @@ let way_over t ~from goal =
             | None -> climb ~up:false top foot)
           (List.sort nearest walls)
   in
-  over from t.walls
+  over from (List.map (fun face -> face.stands 0.5) t.faces)
+
+(* The furthest down the picture is the nearest to whoever looks at it. *)
+let walls_at t ~x ~y =
+  let across = float_of_int x and down = float_of_int y in
+  let shown face =
+    let west = fst face.west_end and east = fst face.east_end in
+    if across < west || across > east || east -. west < 1. then None
+    else
+      let part = (across -. west) /. (east -. west) in
+      let top, foot = face.drawn_at part in
+      let wall = face.stands part in
+      (* From behind, its top is what is seen there. *)
+      if down >= top && down <= foot && wall.foot.y > wall.top.y then
+        Some (foot, wall)
+      else None
+  in
+  List.filter_map shown t.faces
+  |> List.sort (fun (a, _) (b, _) -> Float.compare b a)
+  |> List.map snd
+
+let up_or_down t ~from { foot; top } =
+  let up = from.Place.z <= (foot.z +. top.z) /. 2. in
+  Option.map
+    (fun there -> [ On_foot there; Climb { foot; top; up } ])
+    (way t ~from (if up then foot else top))
 
 (* {1 In a kept game} *)
 

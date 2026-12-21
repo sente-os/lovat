@@ -53,7 +53,7 @@ let map tiles =
 
 (* Squares 100 wide unless told, four across and three down, each of the height, surface and
    flags given for its place, from the top left. *)
-let sectors ?(side = 100) squares =
+let sectors ?(side = 100) ?(pairs = []) squares =
   let point n = Printf.sprintf "%d %d" (n mod 5 * side) (n / 5 * side) in
   let square n (slope, surface, flags) =
     let corner = (n / 4 * 5) + (n mod 4) in
@@ -63,7 +63,8 @@ let sectors ?(side = 100) squares =
   String.concat "\n"
     (("20" :: List.init 20 point)
     @ (string_of_int (List.length squares) :: List.mapi square squares)
-    @ [ "0"; "1"; "1 ZONE"; "0 3" ])
+    @ [ "0"; "1"; "1 ZONE"; "0 3"; string_of_int (List.length pairs) ]
+    @ List.map (fun (a, b) -> Printf.sprintf "%d %d" a b) pairs)
 
 let u16 n = String.sub (u32 n) 0 2
 
