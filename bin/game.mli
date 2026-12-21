@@ -139,6 +139,9 @@ val click : t -> x:int -> y:int -> double:bool -> too:bool -> t
     in; on the ground, they walk there, and run if it is [double]. With a gun in
     hand nobody walks. *)
 
+val led_alone : t -> (int * int) option
+(** Where on the map's picture the man is, where one alone is led. *)
+
 val follow : t -> x:int -> y:int -> t
 (** Whoever is there, the view goes with; with nobody, where there is none. *)
 

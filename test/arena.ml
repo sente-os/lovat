@@ -8,8 +8,8 @@ let place x y = { Formats.Place.x; y; z = 0. }
 let field = ("0 0 0", 0, 384)
 let rock = ("0 0 0", 0, 276)
 
-let ground ?side squares =
-  match Formats.Sectors.of_string (Made.sectors ?side squares) with
+let ground ?side ?pairs squares =
+  match Formats.Sectors.of_string (Made.sectors ?side ?pairs squares) with
   | Ok sectors -> Play.Ground.of_sectors sectors
   | Error error -> Alcotest.fail (Formats.Sectors.error_to_string error)
 

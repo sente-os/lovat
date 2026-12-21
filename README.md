@@ -66,7 +66,7 @@ names every key.
 | go back to it | Ctrl+L, or Q once a mission is lost; or Load game in the menu |
 | go on from a password | New game ▸ Password; each mission won gives one for the next |
 | play as somebody else, with settings and kept games of their own | Options ▸ User profile name, between missions |
-| choose a man | click him or his face, or press his number: 1 the Green Beret, 3 the Marine, 5 the Driver; 0 chooses nobody |
+| choose a man | click him or his face, or press his number, and the view goes to him if he is out of sight: 1 the Green Beret, 3 the Marine, 5 the Driver; 0 chooses nobody |
 | choose several | Control-click their faces, or drag round them with the right button |
 | walk somewhere | click there; double-click to run |
 | lie down, and crawl | C, or the man lying on the bar |
@@ -79,7 +79,7 @@ names every key.
 | take something in hand | click it in the knapsack, or press its key |
 | use it | click who or what it is for; double-click to run there |
 | put it away, put down what he carries, come out of hiding | click with the right button |
-| climb a wall, with the Green Beret | click on top of it |
+| climb a wall, with the Green Beret | click its side, where the pointer turns into an ice axe; or click on top of it |
 | hide in a house | click its door; then click outside to come out. One who was seen going in is followed |
 | get into the dinghy or the truck | click it; the Marine rows and the Driver drives, faster after a double click |
 | fold the dinghy, and put it out | `H`, then click it; from shallow water, click it in the knapsack |

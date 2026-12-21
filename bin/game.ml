@@ -289,7 +289,8 @@ let why t = Option.fold (words t (World.why t.world)) ~none:[] ~some:lines
 let cues t = t.cues
 let said t = t.said
 
-(* They are led now, and whoever was not before says so. *)
+(* They are led now, and whoever was not before says so. The view lets go of
+   whom it went with. *)
 let leading t led =
   let led, together =
     match t.together with
@@ -305,7 +306,8 @@ let leading t led =
   in
   let t = { t with together } in
   let news = Led.elements (Led.diff led t.led) in
-  { t with led; chosen = t.chosen @ news }
+  let followed = if Led.is_empty led then t.followed else None in
+  { t with led; followed; chosen = t.chosen @ news }
 
 let is_ours (person : World.person) = Mission.ours person.one
 
@@ -940,6 +942,7 @@ type aim =
   | Vehicle_at of int
   | House_at of int
   | Works_at of int  (** a switch, a gate, a ladder *)
+  | Walls_at of Ground.wall list  (** for one who climbs *)
   | Fire_at of Formats.Place.t  (** with the gun of what he is in *)
   | Ground_there
   | Nothing
@@ -1061,6 +1064,17 @@ let aim t ~too ~x ~y =
     in
     Option.map (fun number -> Works_at number) (first one_can)
   in
+  let walls () =
+    match chosen with
+    | Some kind when not (String.equal kind "IT_PIOLET") -> None
+    | Some _ | None -> (
+        let climbs (man : World.person) = World.can_climb t.world man.number in
+        if not (List.exists climbs men) then None
+        else
+          match Ground.walls_at (World.ground t.world) ~x ~y with
+          | [] -> None
+          | walls -> Some (Walls_at walls))
+  in
   (* What can go somewhere shoots only when it is told to. *)
   let shoots =
     List.exists
@@ -1080,7 +1094,7 @@ let aim t ~too ~x ~y =
         | Some _ | None -> Option.map (fun at -> Fire_at at) (spot ()))
     | Some _ | None ->
         target |> otherwise man |> otherwise from |> otherwise works
-        |> otherwise vehicle |> otherwise house
+        |> otherwise vehicle |> otherwise house |> otherwise walls
   in
   match found with
   | Some aim -> aim
@@ -1098,6 +1112,12 @@ let follow t ~x ~y =
 
 let stop_following t = { t with followed = None }
 let follows t = t.followed
+
+let led_alone t =
+  match led t with
+  | [ man ] -> Some (Formats.Place.on_map (place man))
+  | [] | _ :: _ :: _ -> None
+
 let following t followed = { t with followed }
 
 let followed t =
@@ -1122,6 +1142,7 @@ let act t ~x ~y ~double ~too =
   | Vehicle_at vehicle -> order (Embark { vehicle; run = double }) t
   | House_at house -> order (Enter { house; run = double }) t
   | Works_at on -> order (Work { on; run = double }) t
+  | Walls_at walls -> order (Climb { walls; run = double }) t
   | Fire_at at -> order (Fire at) t
   | Nothing -> t
   | Ground_there ->
@@ -1262,13 +1283,13 @@ let aiming t ~x ~y =
         Some "C_NMIRA2.RLE"
     | ( Some kind,
         ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
-        | Fire_at _ | Ground_there | Target _ | Throw_to _ ) )
+        | Walls_at _ | Fire_at _ | Ground_there | Target _ | Throw_to _ ) )
       when is_gun kind ->
         Some "C_MIRA1.RLE"
     | Some "IT_CUCHILLO", Target _ -> Some "C_FACA.RLE"
     | ( Some "IT_CUCHILLO",
         ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
-        | Fire_at _ | Ground_there | Throw_to _ ) ) ->
+        | Walls_at _ | Fire_at _ | Ground_there | Throw_to _ ) ) ->
         Some "C_NFACA.RLE"
     | Some "IT_BOTIQUIN", _ -> Some "C_MEDIC.RLE"
     | Some "IT_GRANADA", Throw_to { reached = true; _ } -> Some "C_GRANA.RLE"
@@ -1286,11 +1307,11 @@ let aiming t ~x ~y =
     | Some "IT_MANO", Target _ -> Some "C_MANO1.RLE"
     | ( Some "IT_MANO",
         ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
-        | Fire_at _ | Ground_there | Throw_to _ ) ) ->
+        | Walls_at _ | Fire_at _ | Ground_there | Throw_to _ ) ) ->
         Some "C_NMANO.RLE"
     | ( Some _,
         ( Nothing | Take_from _ | Vehicle_at _ | House_at _ | Works_at _
-        | Fire_at _ | Ground_there | Target _ | Throw_to _ ) ) ->
+        | Walls_at _ | Fire_at _ | Ground_there | Target _ | Throw_to _ ) ) ->
         None
   in
   match Option.bind picture (named t ~middle:true) with
@@ -1301,8 +1322,15 @@ let aiming t ~x ~y =
       in
       match aimed with
       | Fire_at _ -> named t ~middle:true "C_MIRA1.RLE"
+      | Walls_at _ -> named t ~middle:true "C_PICO.RLE"
       | Take_from _ | Vehicle_at _ | House_at _ | Works_at _ ->
           named t ~middle:true "C_USAR1.RLE"
+      (* He keeps the axe out until he is off the wall, wherever the mouse is. *)
+      | Ground_there
+        when List.exists
+               (fun (man : World.person) -> World.on_wall t.world man.number)
+               (led t) ->
+          named t ~middle:true "C_PICO.RLE"
       | Ground_there ->
           named t ~middle:false
             (if aboard then "C_AGUA.RLE" else "C_TIERRA.RLE")

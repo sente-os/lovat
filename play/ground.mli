@@ -94,6 +94,17 @@ val way_over : t -> from:Formats.Place.t -> Formats.Place.t -> stage list option
 (** As {!way}, for one who climbs the walls that can be climbed: those only
     where there is no way round. *)
 
+type wall = { foot : Formats.Place.t; top : Formats.Place.t }
+(** Where one stands under it to climb it, and on top. *)
+
+val walls_at : t -> x:int -> y:int -> wall list
+(** Those that can be climbed whose sides the map's picture shows there, nearest
+    to whoever looks at it first, each at that place along it. *)
+
+val up_or_down : t -> from:Formats.Place.t -> wall -> stage list option
+(** To the wall and over it, from whichever of its two ends one is level with.
+    [None] where there is no way to it. *)
+
 (** {1 In a kept game} *)
 
 val changes : t -> from:t -> (int * bool * bool) list

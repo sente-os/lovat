@@ -28,6 +28,9 @@ val embark : State.t -> int -> vehicle:int -> run:bool -> State.t
 val work : State.t -> int -> on:int -> run:bool -> State.t
 (** He goes to it and throws the switch, opens the gate or climbs the ladder. *)
 
+val climb : State.t -> int -> Ground.wall list -> run:bool -> State.t
+(** He goes to the first of them that he can get to, and over it. *)
+
 val fire : State.t -> int -> at:Formats.Place.t -> State.t
 (** With the gun of what he is in. *)
 

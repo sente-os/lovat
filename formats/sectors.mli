@@ -26,6 +26,9 @@ type t = {
       (** from this place on they lie over others: bridges and floors *)
   zones : (string * int list) list;
       (** parts of the map, by name in capitals, as the places of sectors *)
+  climbed_between : (int * int) list;
+      (** sectors with a side in common that a climber gets up and down, though
+          neither is {!climbed} *)
 }
 
 type error =
@@ -34,6 +37,4 @@ type error =
   | Bad_sector of int  (** by its place in the file, from 0 *)
 
 val error_to_string : error -> string
-
 val of_string : string -> (t, error) result
-(** The pairs of sectors at the end of some files are left. *)

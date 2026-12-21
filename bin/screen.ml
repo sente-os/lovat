@@ -280,6 +280,15 @@ let help t n =
 
 let with_game t game = { t with game }
 
+(* As the original does: at once, and not where he is in sight already. *)
+let show_led t =
+  match Game.led_alone t.game with
+  | Some (x, y) ->
+      let left, top, width, height = View.seen t.view in
+      if x >= left && x < left + width && y >= top && y < top + height then t
+      else look_at t (x, y)
+  | None -> t
+
 let other_side t =
   let side = match t.side with Panel.Left -> Panel.Right | Right -> Left in
   in_rooms { t with side; notebook = away t.game }
@@ -310,7 +319,8 @@ let typed t (key : Window.key) =
   | Char 'p' when Game.is_shared t.game -> { t with asks = Some Hold }
   | Char 'p' -> { t with page = Some Paused }
   | Char ('0' .. '9' as digit) ->
-      with_game t (Game.lead t.game (Char.code digit - Char.code '0'))
+      show_led
+        (with_game t (Game.lead t.game (Char.code digit - Char.code '0')))
   | Escape -> { t with asks = Some For_menu }
   | Control 's' -> { t with asks = Some Keep }
   | Control 'l' -> { t with asks = Some Take_up }
@@ -374,6 +384,8 @@ let clicked t ({ at; double; shift; control; alt } : Window.click) =
           (with_game t (Game.stop_following t.game))
           (Desk.on_map (Game.desk t.game) (x, y))
       else { t with notebook = Notebook.pull t.notebook }
+  | Some (Face _ as part) when not control ->
+      show_led (with_game t (Game.click_panel t.game ~too:false part))
   | Some
       ((Face _ | Item _ | Lie_down | Stand_up | Help | Camera | Eye | Bare) as
        part) ->

@@ -96,6 +96,16 @@ val can_work : t -> int -> on:int -> bool
 val work : t -> int -> on:int -> run:bool -> t
 (** He goes to it, and throws, opens or climbs it. *)
 
+val can_climb : t -> int -> bool
+(** Whether he is one who climbs walls, on foot and with his hands free. *)
+
+val on_wall : t -> int -> bool
+(** Whether he is on a wall or a ladder. *)
+
+val climb : t -> int -> Ground.wall list -> run:bool -> t
+(** He goes to the first of them that he can get to, and over it: up from its
+    foot, or down from its top. *)
+
 val has_gun : t -> int -> [ `Stands | `Goes ] option
 (** Whether what he is in has a gun, and whether it can go anywhere. *)
 

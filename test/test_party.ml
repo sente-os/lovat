@@ -298,6 +298,7 @@ let test_wire () =
         Embark { vehicle = 5; run = true };
         Enter { house = 6; run = true };
         Work { on = 7; run = false };
+        Climb { walls = [ { foot = at; top = at } ]; run = true };
         Fire at;
       ]
   in

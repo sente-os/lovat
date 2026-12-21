@@ -8,6 +8,7 @@ type deed =
   | Embark of { vehicle : int; run : bool }
   | Enter of { house : int; run : bool }
   | Work of { on : int; run : bool }
+  | Climb of { walls : Ground.wall list; run : bool }
   | Fire of Formats.Place.t
 
 type t =
@@ -34,6 +35,7 @@ let carry_out world = function
       | Embark { vehicle; run } -> World.embark world who ~vehicle ~run
       | Enter { house; run } -> World.enter world who ~house ~run
       | Work { on; run } -> World.work world who ~on ~run
+      | Climb { walls; run } -> World.climb world who walls ~run
       | Fire at -> World.fire world who ~at)
 
 let thing = Form.option Form.word
@@ -41,6 +43,7 @@ let whom = Form.pair Form.int Form.bool
 let people = Form.list Form.int
 let places = Form.list Form.place
 let water = Form.option Form.place
+let walls = Form.list (Form.pair Form.place Form.place)
 
 let write_deed = function
   | Take kind -> [ Form.Word "take"; thing.write kind ]
@@ -52,6 +55,9 @@ let write_deed = function
   | Embark { vehicle; run } -> [ Word "embark"; whom.write (vehicle, run) ]
   | Enter { house; run } -> [ Word "enter"; whom.write (house, run) ]
   | Work { on; run } -> [ Word "work"; whom.write (on, run) ]
+  | Climb { walls = those; run } ->
+      let ends ({ foot; top } : Ground.wall) = (foot, top) in
+      [ Word "climb"; walls.write (List.map ends those); Form.bool.write run ]
   | Fire at -> [ Word "fire"; Form.place.write at ]
 
 let read_deed parts =
@@ -69,6 +75,12 @@ let read_deed parts =
   | [ Word "embark"; it ] -> on it (fun vehicle run -> Embark { vehicle; run })
   | [ Word "enter"; it ] -> on it (fun house run -> Enter { house; run })
   | [ Word "work"; it ] -> on it (fun on run -> Work { on; run })
+  | [ Word "climb"; those; run ] ->
+      let ( let* ) = Option.bind in
+      let* ends = walls.read those in
+      let* run = Form.bool.read run in
+      let wall (foot, top) = { Ground.foot; top } in
+      Some (Climb { walls = List.map wall ends; run })
   | [ Word "fire"; at ] -> Option.map (fun at -> Fire at) (Form.place.read at)
   | _ -> None
 

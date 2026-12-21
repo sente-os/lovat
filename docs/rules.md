@@ -181,7 +181,18 @@ gives him more.
 
 ## Climbing
 
-- The Green Beret alone climbs, at an edge of a sector with flag 64.
+- The Green Beret alone climbs, at an edge of a sector with flag 64, or
+  between two that the last list of the mission's `.SEC` file names as a pair.
+- The pointer is the ice axe, `C_PICO`, over the side of a wall he can climb,
+  with nothing in hand. A click there sends him to the wall at that place, to
+  its foot, or to its top where he is nearer to that in height, and over it. A
+  double click runs there; ours walks.
+- That a side facing away from whoever looks at the map gets no axe is a guess.
+- The axe stays while he is on the wall: read off a picture of the original.
+- The thing `IT_PIOLET` is in his knapsack in missions 2 and 4 alone, and does
+  no more than the pointer does by itself.
+- Ours also takes him over a wall where he is sent to a place that has no other
+  way to it.
 - Up, he does 2 a tick until his head is 15 over the edge, then 4, then 5 ticks
   over it. Down, he backs over it, then does 4 for the first 15, then 3.
 
@@ -501,6 +512,11 @@ with the words that `.BRIEFING` names, `MB00.STR` for the first mission.
 Beret, 2 the Sniper, 3 the Marine, 4 the Sapper, 5 the Driver, 6 the Spy, 7 a
 guest; 0 nobody. A click on a face leads him alone, or nobody where he was
 led; with Control it adds him, or takes him away.
+
+- By his key or his face, the view goes to him where he is out of sight: at
+  once, with him in the middle, and not by gliding there. In sight, it stays.
+- Choosing anybody, in any way, ends the camera's following.
+- The view glides from man to man in the briefing alone.
 
 **The eye, the camera and the question mark** each change the pointer for the
 next click.
