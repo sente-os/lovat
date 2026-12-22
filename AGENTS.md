@@ -14,7 +14,14 @@ make lint
 ```
 
 It is made for Haiku: build it, test it and look at it in the guest. `make
-lint` runs wherever litany does.
+lint` runs wherever litany does. To play a mission from the source:
+
+```sh
+dune exec bin/lovat.exe -- <the game's folder> --mission 0
+```
+
+The folder holds `WARGAME.DIR` and `DATOS`. The free demo of 1998 has two
+missions, 0 and 3, and shows their maps alone, with nobody on them.
 
 ## Layout
 
